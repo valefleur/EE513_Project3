@@ -2,7 +2,7 @@
 
 Track A, bracketed-exposure HDR pipeline. Working document: update it as work happens, and use it as the source for the decisions-and-verification statement and the report.
 
-Last updated: 2026-11-28
+Last updated: 2026-11-29
 
 **How to use this file**
 - One section per part of the project. Each has the same headings: *Decided*, *Rejected*, *Verification*, *Open questions*, *Code*.
@@ -47,12 +47,12 @@ Outputs (written under the `--out` folder; the default is `output/Project3/linea
 | | Set A (old) | Set B (new) |
 |---|---|---|
 | Folder | `images/iPhone16/Lightroom/ISO64_Sunset/` | `images/iPhone16/Lightroom/Project3/linearity/` |
-| Purpose | HW3 noise and linear light flat fields | Project 3 linearity test |
+| Purpose | HW3 noise and linear light flat fields. These are also the flat fields Project 1's 10.93-stop dynamic range was measured on | Project 3 linearity test |
 | ISO | 64 | 200 |
 | Files / shutter times | 54 / 27 | 53 / 22 |
 | Light | Sunset daylight (changing) | One non-LED, non-dimming bulb |
 | Camera handling | not recorded here | Tripod, remote trigger; I touched the phone to change shutter speed, but not during exposure |
-| Lightroom state | Older version, visible sharpening seen on other images from this period | Updated to reduce processing on DNG (version and setting: **TODO record**) |
+| Lightroom state | Older version, visible sharpening seen on other images from this period | Updated to reduce processing on DNG (version and setting: **TODO record**). **Neighbor correlation did not change** (see Noise-processing check) |
 | Capture order | unknown (files sorted by name) | **TODO**: confirm file-name order matches capture order |
 
 ### Decided
@@ -82,6 +82,7 @@ Outputs (written under the `--out` folder; the default is `output/Project3/linea
 - **Trusting the sunset set (Set A) as a clean test.** The light was changing. It can't separate lighting from DNG processing.
 - **Reading the absent `NoiseReductionApplied` tag as "no noise reduction was applied."** The tag is missing from the file, so the file declares nothing either way, and I do not know what the DNG spec implies when it is absent.
 - **Treating the `NoiseProfile` tag as a measurement.** It is a noise model written into the file by the camera pipeline. It does not say whether the pixels were filtered.
+- **Expecting the Lightroom setting change to remove the sharpening-like processing.** I changed the setting and tested it: the neighbor correlation is the same in the old and new sets (about -0.08 in both). The visible sharpening I saw earlier did not change either.
 - **Reusing Project 1 ISO 64 dark pairs for Set B.** Noise floor and conversion gain depend on ISO. Set B is ISO 200.
 
 ### Verification
@@ -143,7 +144,7 @@ Outputs (written under the `--out` folder; the default is `output/Project3/linea
 **Derived from those numbers (my arithmetic, assumed correct, not a PTC fit):**
 - Full well about 3,876 e- (span / K). The SNR >= 1 signal with read noise 3.13 e- and shot noise is about 3.7 e-, so single-frame dynamic range at ISO 200 is about **10.0 stops**. Project 1 measured 10.93 stops at ISO 64 with a different method (PTC fit). This is only a sanity check on direction and size.
 - If gain scales in proportion to ISO (an assumption), K at ISO 64 should be about 0.29 DN/e-. **TODO: compare with my Project 1 PTC K and record both.**
-- The Project 1 / HW3 flat fields had visible processing. The 10.93 stops may have come from files like those, so the single-frame number in the headline must be **remeasured on files from the current setup**, as the proposal already says.
+- The Project 1 / HW3 flat fields (Set A) had visible processing, and the 10.93 stops was measured on them. Set A and Set B show the same neighbor correlation (see below), so the processing is of the same kind in both. The single-frame number in the headline must still be **remeasured on files from the current setup** (ISO, light), as the proposal already says.
 
 **Neighbor correlation (`neighbor_correlation_test.py`), tested on synthetic data (`tests/test_neighbor_correlation_test.py`, 12 tests):**
 
@@ -160,16 +161,33 @@ Outputs (written under the `--out` folder; the default is `output/Project3/linea
 
 Limit of these tests: my synthetic sharpening kernel gave a correlation near -0.44, far stronger than I would expect from a phone. They show the test can detect the sign and the difference, not what size to expect on real files.
 
-**Not yet run on real files.**
+**Measured on real files** (`neighbor_correlation_test.py`, plane-removed difference of one same-shutter pair per set, 128 x 128 patches, 3 x 3 grid x 2 green planes = 18 estimates, 95% bootstrap CI over those estimates, pure-noise band +/-0.0154 for one patch):
 
 | Set | Pair (shutter time, signal) | rho_x [95% CI] | rho_y [95% CI] | Reading |
 |---|---|---|---|---|
-| B (new, ISO 200) | *TODO* | *TODO* | *TODO* | *TODO* |
-| A (old, ISO 64) | *TODO* | *TODO* | *TODO* | *TODO* |
+| B (new, ISO 200) | `APC_0912` / `APC_0913`, 0.1667 s (20 cycles of 1/120 s), 0.53 of span | -0.0816 [-0.0841, -0.0788] | -0.0843 [-0.0882, -0.0804] | NEGATIVE: sharpening-like |
+| A (old, ISO 64) | `APC_0081` / `APC_0082`, 0.125 s (15 cycles), 0.56 of span | -0.0846 [-0.0877, -0.0815] | -0.0843 [-0.0880, -0.0806] | NEGATIVE: sharpening-like |
 
-Record the pair the script chose, the pure-noise band it printed, and the capture gap and mean difference between the two frames. The two sets differ in ISO and in light as well as in Lightroom settings, so a difference between them is evidence, not proof.
+The frames of each pair were captured 1.2 s apart (B) and 0.7 s apart (A), and their center-patch means differ by +0.07% and +0.02%, so light drift between the two frames is small.
 
-What a clean result would and would not show: about 0 at lag 1 says no spatial filtering of the noise in the green plane at that signal level. It does not rule out processing that acts at other scales or only at other signal levels.
+**What this shows:**
+- **Both sets have negatively correlated noise between neighboring samples, in rows and in columns.** The correlation is about -0.08, roughly 5 times the pure-noise band, and the CIs are only about 0.003 to 0.004 wide, so this is not sampling noise. This is the signature of a high-pass step such as sharpening.
+- **The sets are nearly identical.** The CIs overlap in both directions, so the Lightroom setting I changed did not reduce it. That agrees with my own observation that the sharpening looked the same.
+- **Where it sits:** from the autocorrelation maps (read from the plot), the correlation is strongest at the four nearest neighbors, weaker at the diagonals, and close to zero beyond. Adjacent samples in one green plane are two full-resolution pixels apart.
+- **Size:** about -0.08 is modest, much weaker than the -0.44 my synthetic sharpening gave.
+
+**What this does not show:**
+- **Cause.** The test cannot say whether the correlation comes from sharpening in the capture pipeline, from the DNG writer, or from a sensor or readout effect. I have no evidence on that, and the absent `NoiseReductionApplied` tag does not settle it.
+- **Equal processing in the two sets.** They differ in ISO (64 vs 200), light (daylight vs a mains lamp), and signal level (0.56 vs 0.53). Their similarity suggests a stable property of this camera and capture mode, not of the light or gain, but it is not proof.
+- **Other scales or other signal levels.** The test looks only at lag 1 and 2 near mid-signal (see below).
+
+**Decided from this result:**
+- **Do not call these files unprocessed raw in the report.** State the neighbor correlation of about -0.08 as a limitation, with the figure.
+- **The noise model for the merge is the noise of the files as delivered**, since that is what the merge sees. Measure the PTC from pairs made the same way (same ISO, app, and DNG mode). Its K and read noise may be biased relative to the sensor, because filtering changes pixel variance, so label them "as delivered" and compare with the vendor tag.
+- **This does not block the bracket.** Proceed.
+- **The Project 1 single-frame range (10.93 stops) was measured on the Set A flat fields**, which show the same neighbor correlation as Set B (about -0.08), so it is processed like the current files in that respect. It is still not a like-for-like baseline: Set A is ISO 64 under changing sunset light, and the bracket will use a different ISO (not yet chosen) and a steady lamp. Remeasure the single-frame range on current-setup files at the bracket ISO, as the proposal says, and report the Project 1 figure only as context.
+
+Limit of the test, stated as in the write-up: a value near 0 would have said no spatial filtering of the noise at lag 1 in the green plane at that signal level. It would not have ruled out processing at other scales or only at other signal levels, and this nonzero result is a real effect with an unidentified cause.
 
 ### Open questions
 
@@ -178,7 +196,10 @@ What a clean result would and would not show: about 0 at lag 1 says no spatial f
   2. **If the swings persist under steady light:** measure the effective exposure time for each shutter value from a flat-field series, and use those in the merge instead of the EXIF values. That would be a real finding for the report.
   3. Dark frames with the lens covered at the same shutter times. If black stays near 527.4 DN at every shutter value, an exposure-dependent offset is ruled out.
   4. In the retest, shuffle the shutter order and repeat one mid-range exposure at the start, middle, and end, so drift (follows capture order) separates from an exposure or processing error (follows exposure).
-- **Noise processing (does not block shooting the bracket, but does block trusting the noise model):** the `NoiseProfile` tag has been read (see above). Still to do: run `neighbor_correlation_test.py` on Set B and on Set A (`--compare-folder`), record the table above, and compare Set B's `measure_ptc` K and read noise to the tag values with `vendor_noise_profile`. Set B has repeats at every shutter time, but 53 files is odd and some groups have 3, 4, or 6 frames, so the pairs must be chosen, not taken as consecutive files.
+- **Noise processing (does not block shooting the bracket):** the `NoiseProfile` tag has been read and the neighbor correlation has been measured on both sets (see above). Still to do:
+  1. Compare Set B's `measure_ptc` K and read noise to the tag values with `vendor_noise_profile`. Set B has repeats at every shutter time, but 53 files is odd and some groups have 3, 4, or 6 frames, so the pairs must be chosen, not taken as consecutive files.
+  2. Check whether the correlation depends on signal level. Processing may be signal-dependent, and I only tested near mid-signal. Rerun with `--target-signal` at a low and a high value, or `--exposure`, and record the table.
+  3. Optionally, try a different raw capture mode or app and rerun the test, if that is cheap. I do not know that any option avoids this processing; the Lightroom setting I changed did not.
 - Decide the bracket ISO (64 or 200), then shoot the PTC pairs and dark frames at that ISO.
 - The drift check has limited power. In a synthetic shuffled test, 3% ripple scatter hid a real 1.5% drift. Do not read a flat trend as proof the light was steady.
 - The p-values printed by `drift_report` are not corrected for multiple tests.
@@ -190,7 +211,7 @@ What a clean result would and would not show: about 0 at lag 1 says no spatial f
 - Failure modes 1 to 3 as examples of finding my own tool wrong, and failure mode 4 as an example of a heuristic that sounded stronger than it was.
 - The linearity result stated with its limits: linear above about 88 DN (roughly 5 stops, about +/-2.5%), with a dim-end error of up to 13% at 2 to 4 ms whose cause is not yet known, and about 2% session drift at the 0.25 s bookend.
 - Honest statement of what remains unexplained (dim-end anomaly) and what would settle it.
-- The noise-processing check: the vendor tag result with its limits, and the Set A vs Set B neighbor-correlation figure (`neighbor_correlation.png`) once run.
+- The noise-processing check: the vendor tag result with its limits, and the Set A vs Set B neighbor-correlation figure (`neighbor_correlation.png`). Both sets show a neighbor correlation of about -0.08 (5 times the pure-noise band), unchanged by the Lightroom setting. State it as a limitation, and do not describe the files as unprocessed raw.
 
 ---
 
@@ -243,7 +264,7 @@ What a clean result would and would not show: about 0 at lag 1 says no spatial f
 *(fill in)*
 
 - **Decided:** headline is usable dynamic range at SNR >= 1 (same as Project 1: 10.93 +/- 0.01 stops), secondary at SNR >= 10. Noise floor from a PTC fitted below 10% saturation, from flat-field and dark-field pairs.
-- **TODO:** state which ISO each number was measured at. Project 1 was ISO 64 (PTC and dark pairs); Set B is ISO 200.
+- **TODO:** state which ISO each number was measured at. Project 1 was ISO 64 (PTC from the Set A flat fields, and dark pairs); Set B is ISO 200.
 - **Verification:**
 - **Open questions:**
 - **Code:**
@@ -260,9 +281,10 @@ What a clean result would and would not show: about 0 at lag 1 says no spatial f
 
 ## Still unsure about (running list for the statement)
 
-- Whether the DNG processing is now low enough for the PTC and noise model to hold (see Part 0 open questions).
+- Whether a noise model measured on files with a neighbor correlation of about -0.08 is the right one for the merge weights and the dynamic-range numbers (see Part 0).
 - Whether EXIF exposure times are accurate at the short end (one candidate for the dim-end swing, not yet tested).
 - Whether the roughly 2% session drift matters for a 12-frame bracket, and whether better lighting removes it.
 - What an absent `NoiseReductionApplied` tag means for this DNG.
-- Whether the Project 1 single-frame dynamic range (10.93 stops) came from processed files, and so whether it is a fair baseline for the merged result.
+- What causes the neighbor correlation (capture-pipeline sharpening, DNG writer, or a sensor or readout effect), and whether it changes with signal level.
+- Whether the Project 1 single-frame dynamic range (10.93 stops, measured on Set A at ISO 64 under changing light) is a usable comparison point for a bracket at a different ISO. It is processed like the current files, but it was not measured under the same conditions.
 - *(add as they come up)*
