@@ -1,5 +1,6 @@
 # VSCode
 .vscode/
+*.code-workspace
 
 # Input and output data
 images
