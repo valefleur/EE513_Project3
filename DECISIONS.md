@@ -28,15 +28,19 @@ Last updated: 2026-11-28
 - Statistics: `fit_linearity`, `bootstrap_fit_ci`, `bootstrap_patch_ci`, `build_curves`, `analyze_curves`
 - Light and drift checks: `check_series`, `frame_ratios`, `drift_report`
 - Output: `print_report`, `plot_results`
+- Vendor noise model check: `linearity_test.py :: main` calls `my_library.image_metadata.compare_noise_profile` on the first file
+- Spatial-processing check: `neighbor_correlation_test.py :: main`, with `file_table`, `group_table`, `choose_group`, `pick_pair`, `pair_correlations`, `center_autocorrelation`, `summarize`; built on `my_library.noise_measurement` (`neighbor_correlation`, `remove_plane`, `autocorrelation`)
 - Reused from Project 2: `my_library.image_metadata` (`get_image_paths`, `raw_metadata`, `assert_one_camera`), `my_library.linear_light.green_plane_from_raw`, `my_library.camera_specs.IPHONE_16_PRO_MAX`
-- Tests: `tests/test_linearity_test.py`
+- Tests: `tests/test_linearity_test.py`, `tests/test_neighbor_correlation_test.py`
 
 **Run**
 ```
 uv run linearity_test.py <folder of flat white DNGs>
 uv run linearity_test.py <folder> --grid 3        # also bootstrap over patches
+uv run neighbor_correlation_test.py <folder>      # sharpening / smoothing check on a pair
+uv run neighbor_correlation_test.py <new folder> --compare-folder <old folder>
 ```
-Outputs (written under the `--out` folder): `linearity.png`, `linearity_fits.csv`, `linearity_levels.csv`, `linearity_responsivity.csv`.
+Outputs (written under the `--out` folder; the default is `output/Project3/linearity`): `linearity.png`, `linearity_fits.csv`, `linearity_levels.csv`, `linearity_responsivity.csv`. The neighbor-correlation script writes `neighbor_correlation.png` and `neighbor_correlation_patches.csv` under `output/Project3/neighbor_correlation`.
 
 ### Captures
 
@@ -62,6 +66,13 @@ Outputs (written under the `--out` folder): `linearity.png`, `linearity_fits.csv
 - **Drop exposures above 0.9 mean signal** (`build_curves(max_level=0.9)`) so shoulder compression near saturation does not bend the fit. *(assumed; not tested whether 0.9 is the right cutoff)*
 - **Order frames by EXIF capture time, falling back to file name** (`collect_levels`, `capture_time`). The printed output states which was used.
 - **Report repeat spread in DN, and in percent only where the signal is at least 20 DN above black** (`check_series(min_dn=20)`). See failure mode 3.
+- **Go: proceed to the scene bracket with the current Lightroom setup (decided after the Set B rerun).** The DNG is linear to within about 0.5% of full scale and the fitted black level matches the dark frames. Nothing about linearity requires changing Lightroom. Conditions: run the noise-tag check on one Set B file (still open, see Open questions), and treat short exposures as lower-trust (next item).
+- **Provisional trust rule: radiance from exposures shorter than about 8 ms under a mains lamp is lower-trust until the dim-end retest.** Weight it down or exclude it in the merge, and say so in the report. This is a working rule from the Set B dim-point result, not a measured cutoff.
+- **Judge sharpening and smoothing from the noise, not from the flat-field mean.** The linearity test is nearly blind to spatial processing (a flat-field mean barely changes under sharpening or denoising). Independent pixel noise has zero neighbor correlation, so `neighbor_correlation_test.py` measures the lag-1 correlation of the difference of two same-shutter frames: negative means sharpening-like, positive means smoothing-like.
+- **Neighbor correlation is computed on the plane-removed difference** (`noise_measurement.remove_plane`, then `neighbor_correlation`). A smooth light change between the two frames is positively correlated on its own and would be mistaken for smoothing. Tested with a synthetic gradient.
+- **Pair choice (`choose_group`, `pick_pair`):** two frames at a shutter time that is a whole multiple of 1/120 s (within 0.05) and at least 2 cycles long, so mains ripple averages out, with the mean signal near 0.5 of the span above black, where shot noise dominates. The two frames adjacent in EXIF capture time are used, to keep light drift small. For a second folder (the old Set A), the group closest in signal level to the main pair is used instead, and the ripple filter is off unless requested, since that set was not shot under a mains lamp.
+- **Report the mean with a bootstrap 95% CI over patches and green planes (3 x 3 patches x 2 planes by default), next to the pure-noise band** of 1.96 / sqrt(number of pixel pairs). The reading is by CI only (excludes 0 on the negative or positive side, or indistinguishable from 0). I did not set a magnitude threshold.
+- **One ISO for the bracket, the PTC pairs, and the dark frames.** Set B is ISO 200 and the Project 1 PTC and darks were ISO 64. *Which ISO to use is still open.* ISO 64 gives more single-frame range and matches Project 1, but needs more light and, if the old files were processed, the darks must be reshot anyway.
 
 ### Rejected
 
@@ -69,6 +80,8 @@ Outputs (written under the `--out` folder): `linearity.png`, `linearity_fits.csv
 - **Bootstrapping over pixels.** Gives an uselessly tiny interval.
 - **One "NOT LINEAR" verdict for both offsets and curves.** My first version did this and mislabeled a 12 DN black-level error as a curve (failure mode 2).
 - **Trusting the sunset set (Set A) as a clean test.** The light was changing. It can't separate lighting from DNG processing.
+- **Reading the absent `NoiseReductionApplied` tag as "no noise reduction was applied."** The tag is missing from the file, so the file declares nothing either way, and I do not know what the DNG spec implies when it is absent.
+- **Treating the `NoiseProfile` tag as a measurement.** It is a noise model written into the file by the camera pipeline. It does not say whether the pixels were filtered.
 - **Reusing Project 1 ISO 64 dark pairs for Set B.** Noise floor and conversion gain depend on ISO. Set B is ISO 200.
 
 ### Verification
@@ -99,29 +112,74 @@ Outputs (written under the `--out` folder): `linearity.png`, `linearity_fits.csv
 - Repeat spread within pairs maximum 0.40%, which only compares frames shot back to back and cannot see drift across the sweep.
 - Conclusion: borderline. **Not** evidence of a tone curve. The changing light is a confound I can't remove from this set.
 
-*Set B, ISO 200, steady bulb:*
-- Verdict `LINEAR` for both green planes: exponent 0.9903 [0.9663, 1.0084], intercept -0.81 DN [-2.80, +0.50], black-level estimate 527.2 DN (declared 528, my HW3 dark frames about 527.4), residual rms 0.16% and max 0.51% of top-of-range signal. 20 points used, 2 excluded.
-- The black level now agrees with the independent dark-frame value. That is the strongest single check so far.
-- **Unresolved (not yet explained):** the signal rises only 1.5% from 0.002 s (0.0071342) to 0.0025 s (0.0072387), for a 25% longer exposure, and 22% from 0.002 s to 0.003125 s for a 56% longer exposure. These are dim points (about 25 to 31 DN above black) where the full-scale residual hides relative errors. The updated script now reports the worst relative error among dim points; **TODO: rerun Set B with it and record the number.**
+*Set B, ISO 200, steady bulb (latest run, with the updated script):*
+- Verdict `LINEAR` for both green planes: exponent 0.9903 [0.9655, 1.0083], intercept -0.81 DN [-2.63, +0.42], black-level estimate 527.2 DN (declared 528, my HW3 dark frames about 527.4), residual rms 0.16% and max 0.51% of top-of-range signal (free-intercept line max 0.50%). 20 points used, 2 excluded. The two longest exposures (0.333 s and 0.5 s) plateau at about 3549 DN above black, which is the sensor ceiling, and are the 2 excluded points.
+- The fitted black level agrees with the independent dark-frame value. That is the strongest single check so far.
+- **Bright and mid range (about 88 DN to 2,800 DN above black, roughly 5 stops): responsivity within about +/-2.5% of a straight line** (read from the responsivity-vs-exposure panel, not a computed bound).
+- **Dim end, measured:** the script's dim-point check reports a worst relative error of **+13.3% at 0.002 s (25 DN above black)**, over 13 points at or above the 20 DN floor. In the responsivity panels the frames at 2 to 4 ms swing between about 0.88 and 1.14 (read from the plot). Both frames of each pair agree closely (0.14 DN apart at 0.002 s), so the error repeats at a given shutter value and is not random noise. The earlier hand arithmetic from the table agrees: signal rises 1.5% from 0.002 s to 0.0025 s for a 25% longer exposure.
+- **Cause not yet identified.** Candidates: ripple from the lamp, EXIF `ExposureTime` not matching the real integration time, or a low-signal effect. Why it matters: the merge divides by exposure time, so a 10% error here becomes a 10% radiance error in the brightest regions of a scene.
+- **Repeat spread:** worst case 2.53% (0.65 DN) at 0.0025 s. The 14.5% from the first run is gone (failure mode 3).
+- **Drift (bookend groups):** the 6 frames at 0.25 s spread 1.01% (28 DN) and the 4 frames at 0.025 s spread 0.76%. At 0.25 s about 30 ripple cycles average out, so this is drift or movement, not flicker. In the responsivity-vs-capture-order panel the 0.25 s frames go from about 1.009 early to about 0.996 mid-session to about 0.987 late (read from the plot). That is roughly 2% over about 50 frames; if the drift were linear, it would be about 0.5% over a 12-frame bracket (my extrapolation, assumed).
+- **Numbers I am not using:** the script's overall responsivity scatter (5.55%) and fitted change over the session (-1.78%, Spearman rho -0.43, p = 0.0153) are dominated by the dim-point cluster, which has its own problem. The bookend reading is the cleaner drift estimate. Order and exposure were only weakly related here (rho -0.25), so the order/exposure comparison is informative.
 
 **Failure modes I actually hit, in order:**
 1. **Clip detection blind to the real ceiling.** Set A's top exposures plateau at a mean signal of 0.9949, which I derive as about 4077 DN. It is not the 4095 in `camera_specs.py`. My first clip check looked for 1.0, so it missed these frames. The four excluded points were caught by the 0.9 cutoff. Fixed with `clip_level=0.99`. **TODO: recheck the saturation value in `camera_specs.py`.**
 2. **Black-level error labeled as a tone curve.** A synthetic 12 DN offset biased the exponent to 1.037 and was called `NOT LINEAR`. Fixed by adding `line_resid` and the `LINEAR WITH OFFSET` verdict in `analyze_curves`, with a test.
-3. **False flicker warning on Set B.** The 14.5% spread at 0.0001 s was 0.07 DN on a signal of about 0.5 DN above black, so a percentage meant nothing there. Fixed by reporting DN, and a percent only above `min_dn`, in `check_series`.
-4. **Possible mains ripple in Set B (not confirmed).** From the table I computed that pair spread looks small near whole multiples of 1/120 s and larger elsewhere. This is a pattern, not a flicker measurement. The updated script prints the heuristic in `check_series`. **TODO: rerun and record whether it fires.**
+3. **False flicker warning on Set B.** The 14.5% spread at 0.0001 s was 0.07 DN on a signal of about 0.5 DN above black, so a percentage meant nothing there. Fixed by reporting DN, and a percent only above `min_dn`, in `check_series`. **Verified on the rerun:** the spurious 14.5% no longer appears.
+4. **Possible mains ripple in Set B (suggestive only, and weaker than it looks).** The ripple heuristic in `check_series` fired: median spread 0.04% at whole multiples of 1/120 s versus 0.54% elsewhere. But every whole-multiple exposure in this set is also a long exposure, so "low spread at whole multiples" is confounded with "ripple averages out in a longer exposure". The whole-multiple points also are not exactly zero (0.025 s: 0.76%, 0.25 s: 1.01%), and those two are the multi-frame groups, which point to drift. Not a flicker measurement. To separate it, test short exposures that are whole multiples of 1/120 s (for example 1/120 s itself) against nearby non-multiples.
+5. **Bookend drift of about 2% over the session.** Found from the 0.25 s and 0.025 s repeat groups, not from the sweep itself (see above). The drift check's own summary statistics were misleading here because the dim-point cluster dominates them.
 
 **Assumed, not checked:**
-- That `ExposureTime` in the EXIF matches the actual integration time at short shutter values. This is the most likely cause of the dim-point anomaly above, and it matters for HDR since a bright window lands at short exposures.
+- That `ExposureTime` in the EXIF matches the actual integration time at short shutter values. This is one candidate for the dim-point anomaly above (I have no evidence yet that it is the main one), and it matters for HDR since a bright window lands at short exposures.
 - That Lightroom's updated setting actually removed sharpening and noise reduction. The linearity test is nearly blind to both because a flat-field mean is barely changed by sharpening.
-- Real-DNG behavior of the new drift and responsivity code. Only synthetic data has exercised it.
+- Real-DNG behavior of the drift and responsivity code now has one real run (Set B) behind it. Its summary statistics were dominated by the dim-point cluster, so I rely on the bookend groups and the plots instead.
+
+### Noise-processing check (vendor `NoiseProfile` and neighbor correlation)
+
+**Vendor tag, measured on one Set B file (`APC_0907.dng`, ISO 200, white 4095, black 528, span 3567 DN):**
+- No `NoiseReductionApplied` line was printed, so that tag is absent (see Rejected).
+- `NoiseProfile` (tag 51041) found, 1 pair: S = 2.5800e-04, O = 6.5373e-07, giving K = 0.9203 DN/e-, read noise sigma_r = 3.13 e-, knee = 9.8 e-. This is the vendor's model, not my measurement.
+
+**Derived from those numbers (my arithmetic, assumed correct, not a PTC fit):**
+- Full well about 3,876 e- (span / K). The SNR >= 1 signal with read noise 3.13 e- and shot noise is about 3.7 e-, so single-frame dynamic range at ISO 200 is about **10.0 stops**. Project 1 measured 10.93 stops at ISO 64 with a different method (PTC fit). This is only a sanity check on direction and size.
+- If gain scales in proportion to ISO (an assumption), K at ISO 64 should be about 0.29 DN/e-. **TODO: compare with my Project 1 PTC K and record both.**
+- The Project 1 / HW3 flat fields had visible processing. The 10.93 stops may have come from files like those, so the single-frame number in the headline must be **remeasured on files from the current setup**, as the proposal already says.
+
+**Neighbor correlation (`neighbor_correlation_test.py`), tested on synthetic data (`tests/test_neighbor_correlation_test.py`, 12 tests):**
+
+| Test | What it checks |
+|---|---|
+| `test_white_noise_gives_zero_correlation_inside_the_pure_noise_band` | Independent noise reads as indistinguishable from 0 |
+| `test_sharpened_noise_is_negative_and_smoothed_noise_is_positive` | Sign is right for a high-pass and a blur |
+| `test_smooth_light_change_between_frames_does_not_look_like_smoothing` | Gradient plus offset between frames is removed by plane subtraction |
+| `test_center_autocorrelation_is_one_at_zero_lag_and_small_elsewhere_for_white_noise` | Autocorrelation panel behaves for white noise |
+| `test_ci_is_nan_with_too_few_estimates` | Too few patches gives no CI instead of a wrong one |
+| `test_choose_group_wants_a_whole_multiple_of_1_120_s_near_mid_signal` and 3 related `choose_group` tests | Pair selection: ripple filter, minimum cycles, target signal, forced exposure, errors |
+| `test_pick_pair_takes_the_two_frames_closest_in_time`, `test_pick_pair_falls_back_to_file_names_without_exif_times` | Frame pairing |
+| `test_main_reports_clean_new_set_and_sharpened_old_set` | Whole script on fake folders: a clean main set and a sharpened compare set are told apart, signal-matched, and the CSV and PNG are written |
+
+Limit of these tests: my synthetic sharpening kernel gave a correlation near -0.44, far stronger than I would expect from a phone. They show the test can detect the sign and the difference, not what size to expect on real files.
+
+**Not yet run on real files.**
+
+| Set | Pair (shutter time, signal) | rho_x [95% CI] | rho_y [95% CI] | Reading |
+|---|---|---|---|---|
+| B (new, ISO 200) | *TODO* | *TODO* | *TODO* | *TODO* |
+| A (old, ISO 64) | *TODO* | *TODO* | *TODO* | *TODO* |
+
+Record the pair the script chose, the pure-noise band it printed, and the capture gap and mean difference between the two frames. The two sets differ in ISO and in light as well as in Lightroom settings, so a difference between them is evidence, not proof.
+
+What a clean result would and would not show: about 0 at lag 1 says no spatial filtering of the noise in the green plane at that signal level. It does not rule out processing that acts at other scales or only at other signal levels.
 
 ### Open questions
 
-- Is the dim-end behavior (small signal growth between 0.002 s and 0.0025 s) from EXIF exposure time, mains ripple, an exposure-dependent offset, or processing? Planned separation, in order of cost:
-  1. Dark frames with the lens covered at the same shutter times. If black stays near 527.4 DN at every shutter value, the offset explanation is out.
-  2. Repeat the sweep in shuffled order, with one mid-range exposure repeated at start, middle, and end. This separates drift (follows capture order) from an exposure or processing error (follows exposure).
-  3. A brighter lamp, or the bulb closer, so short exposures reach mid-signal, and ideally a DC or battery source with no mains ripple.
-- Check `NoiseReductionApplied` (tag 50935) and `NoiseProfile` (tag 51041) on Set B with `my_library.image_metadata.read_tiff_tags` and `compare_noise_profile`. Also compare the spatial correlation of pair differences against Set A, since sharpening and denoising show up there.
+- What causes the dim-end swing (+13.3% at 0.002 s, responsivity 0.88 to 1.14 at 2 to 4 ms)? Candidates: lamp ripple, EXIF `ExposureTime` not matching the real integration time, or a low-signal effect. Planned separation, in order of cost:
+  1. **Retest only the 1/1000 s to 1/125 s range under better, steadier light** (about 10 minutes). If the swings vanish, it was ripple, and a steadier source fixes it. A DC or battery light is the safest choice for any bright source inside the bracket scene.
+  2. **If the swings persist under steady light:** measure the effective exposure time for each shutter value from a flat-field series, and use those in the merge instead of the EXIF values. That would be a real finding for the report.
+  3. Dark frames with the lens covered at the same shutter times. If black stays near 527.4 DN at every shutter value, an exposure-dependent offset is ruled out.
+  4. In the retest, shuffle the shutter order and repeat one mid-range exposure at the start, middle, and end, so drift (follows capture order) separates from an exposure or processing error (follows exposure).
+- **Noise processing (does not block shooting the bracket, but does block trusting the noise model):** the `NoiseProfile` tag has been read (see above). Still to do: run `neighbor_correlation_test.py` on Set B and on Set A (`--compare-folder`), record the table above, and compare Set B's `measure_ptc` K and read noise to the tag values with `vendor_noise_profile`. Set B has repeats at every shutter time, but 53 files is odd and some groups have 3, 4, or 6 frames, so the pairs must be chosen, not taken as consecutive files.
+- Decide the bracket ISO (64 or 200), then shoot the PTC pairs and dark frames at that ISO.
 - The drift check has limited power. In a synthetic shuffled test, 3% ripple scatter hid a real 1.5% drift. Do not read a flat trend as proof the light was steady.
 - The p-values printed by `drift_report` are not corrected for multiple tests.
 
@@ -129,8 +187,10 @@ Outputs (written under the `--out` folder): `linearity.png`, `linearity_fits.csv
 
 - Linearity plot (`linearity.png`) and the Set B numbers above, with the black-level cross-check against the dark frames.
 - The Set A vs Set B contrast as a worked example: a 1% "curve" that went away when the light was steady.
-- Failure modes 1 to 3 as examples of finding my own tool wrong.
+- Failure modes 1 to 3 as examples of finding my own tool wrong, and failure mode 4 as an example of a heuristic that sounded stronger than it was.
+- The linearity result stated with its limits: linear above about 88 DN (roughly 5 stops, about +/-2.5%), with a dim-end error of up to 13% at 2 to 4 ms whose cause is not yet known, and about 2% session drift at the 0.25 s bookend.
 - Honest statement of what remains unexplained (dim-end anomaly) and what would settle it.
+- The noise-processing check: the vendor tag result with its limits, and the Set A vs Set B neighbor-correlation figure (`neighbor_correlation.png`) once run.
 
 ---
 
@@ -201,5 +261,8 @@ Outputs (written under the `--out` folder): `linearity.png`, `linearity_fits.csv
 ## Still unsure about (running list for the statement)
 
 - Whether the DNG processing is now low enough for the PTC and noise model to hold (see Part 0 open questions).
-- Whether EXIF exposure times are accurate at the short end.
+- Whether EXIF exposure times are accurate at the short end (one candidate for the dim-end swing, not yet tested).
+- Whether the roughly 2% session drift matters for a 12-frame bracket, and whether better lighting removes it.
+- What an absent `NoiseReductionApplied` tag means for this DNG.
+- Whether the Project 1 single-frame dynamic range (10.93 stops) came from processed files, and so whether it is a fair baseline for the merged result.
 - *(add as they come up)*
