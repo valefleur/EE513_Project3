@@ -5,6 +5,7 @@ is checked by swapping in fake raw frames (same trick as test_burst.py), so no D
 are needed.
 """
 import types
+import warnings
 
 import numpy as np
 import pandas as pd
@@ -156,3 +157,27 @@ def test_sorted_sweep_is_flagged_as_unable_to_separate_drift_from_exposure(capsy
     res = lt.analyze_curves(curves, n_boot=100, min_dn=3.0)
     lt.drift_report(lt.frame_ratios(lv, curves, res, min_dn=3.0), min_points=5)
     assert "cannot be told apart" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("jitter", [0.0, 1e-15], ids=["exactly_constant", "float_roundoff_only"])
+@pytest.mark.parametrize("shuffled", [False, True], ids=["sorted_sweep", "shuffled_sweep"])
+def test_constant_responsivity_skips_the_ratio_correlations_without_a_warning(
+        capsys, shuffled, jitter):
+    # A perfectly linear, steady sweep gives responsivity 1.0 in every frame. A correlation
+    # with a constant is undefined, so the ratio correlations must be skipped (not printed
+    # as nan, and not raised as a SciPy ConstantInputWarning). The order-vs-exposure check
+    # does not involve the ratio, so it must still run.
+    order = (np.random.default_rng(3).permutation(EXPOSURES.size) if shuffled
+             else np.arange(EXPOSURES.size))
+    lv = _levels(EXPOSURES, lambda t, o: RATE * t * (1 + jitter * o), order)
+    curves = lt.build_curves(lv)
+    res = lt.analyze_curves(curves, n_boot=100, min_dn=3.0)
+    fr = lt.frame_ratios(lv, curves, res, min_dn=3.0)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")                      # any warning fails the test
+        lt.drift_report(fr, min_points=5)
+    out = capsys.readouterr().out
+    assert "is identical in all" in out
+    assert "vs capture order" not in out and "vs exposure time" not in out
+    assert "nan" not in out.lower()
+    assert ("cannot be told apart" in out) is (not shuffled)

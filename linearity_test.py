@@ -381,16 +381,24 @@ def drift_report(fr, min_points=8):
         print(f"\nFewer than {min_points} frames above the signal floor: drift check skipped.")
         return
     rho_ot = spearmanr(d["order"], d["exposure_s"]).statistic
-    ro = spearmanr(d["order"], d["ratio"])
-    rt = spearmanr(np.log(d["exposure_s"]), d["ratio"])
-    slope = np.polyfit(d["order"], d["ratio"], 1)[0]
-    change = 100 * slope * (d["order"].max() - d["order"].min()) / d["ratio"].mean()
     print("\n" + "-" * 78)
-    print(f"Responsivity (signal / (k * exposure)) over {len(d)} frames: "
-          f"scatter {100 * d['ratio'].std() / d['ratio'].mean():.2f}% (std)")
-    print(f"  vs capture order : Spearman rho {ro.statistic:+.2f} (p = {ro.pvalue:.3g}), "
-          f"fitted change over the session {change:+.2f}%")
-    print(f"  vs exposure time : Spearman rho {rt.statistic:+.2f} (p = {rt.pvalue:.3g})")
+    ratio = d["ratio"].to_numpy()
+    if np.ptp(ratio) <= 1e-9 * abs(ratio.mean()):
+        # A correlation with a constant is undefined (SciPy returns NaN and warns), and
+        # there is no trend to find, so say so instead of printing nan.
+        print(f"Responsivity (signal / (k * exposure)) is identical in all {len(d)} frames "
+              f"(spread under 1e-9 of the mean), so there is no trend with capture order "
+              f"or exposure; those correlations are not computed.")
+    else:
+        ro = spearmanr(d["order"], ratio)
+        rt = spearmanr(np.log(d["exposure_s"]), ratio)
+        slope = np.polyfit(d["order"], ratio, 1)[0]
+        change = 100 * slope * (d["order"].max() - d["order"].min()) / ratio.mean()
+        print(f"Responsivity (signal / (k * exposure)) over {len(d)} frames: "
+              f"scatter {100 * ratio.std(ddof=1) / ratio.mean():.2f}% (std)")
+        print(f"  vs capture order : Spearman rho {ro.statistic:+.2f} (p = {ro.pvalue:.3g}), "
+              f"fitted change over the session {change:+.2f}%")
+        print(f"  vs exposure time : Spearman rho {rt.statistic:+.2f} (p = {rt.pvalue:.3g})")
     if abs(rho_ot) > 0.8:
         print(f"  Capture order and exposure time are strongly related here (rho "
               f"{rho_ot:+.2f}), so drift and an exposure-dependent error cannot be told "
