@@ -6,18 +6,18 @@ from pathlib import Path
 
 DEFAULT_IMAGES = Path("images/iPhone16/Lightroom")
 PROJECT3_IMAGES = DEFAULT_IMAGES / "Project3"
-SET_NAMES = ["Burst_at_Dusk_ISO10000", "Burst_Dark_ISO200", "Burst_Dark_ISO400", "Burst_Dark_ISO400_Handheld", "Burst_Dark_ISO1000", "Burst_Dark_ISO2000"]
+BRACKET_SET_NAMES = ["Bracket_at_Dusk_ISO10000", "Bracket_Dark_ISO200", "Bracket_Dark_ISO400", "Bracket_Dark_ISO400_Handheld", "Bracket_Dark_ISO1000", "Bracket_Dark_ISO2000"]
 DEFAULT_OUTPUT = Path("output/project3")
 
 
 def main(argv=None):
     """
     To Do:
-    - Load one burst of images from a single set
-        - Start with "Burst_Dark_ISO400"
+    - Load one bracket of images from a single set
+        - Start with "Bracket_Dark_ISO400"
     - Find crop of ornament in Christmas tree
         - Patch starts at approx. row 738, col. 525 and is 1020x1020 pixels across the full sized landscape image
-    - Find crop of flat white (does not exist in ISO21000 or ISO400 handheld sets)
+    - Find crop of flat white (does not exist in ISO1000 or ISO400 handheld sets)
         - Patch starts at approx. row 668 and col. 3684 and is 254 rows by 240 columns across the full sized landscape image
         - This varies a little depending on the set; might need to be hand tuned for each set
     - Find crop of white window sill to use in place of flat white

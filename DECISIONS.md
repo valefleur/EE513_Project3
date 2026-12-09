@@ -2,7 +2,10 @@
 
 Track A, bracketed-exposure HDR pipeline. Working document: update it as work happens, and use it as the source for the decisions-and-verification statement and the report.
 
-Last updated: 2026-11-29
+Last updated: 2026-12-09
+
+Plan, photo shoots and open questions (Q1–Q13) are in [`PROJECT3_TRACKER.md`](PROJECT3_TRACKER.md). This file
+holds what was decided, what was verified and what I am still unsure about.
 
 **How to use this file**
 - One section per part of the project. Each has the same headings: *Decided*, *Rejected*, *Verification*, *Open questions*, *Code*.
@@ -12,6 +15,7 @@ Last updated: 2026-11-29
 
 **AI tools used (running list, for the statement)**
 - Claude (Anthropic chat interface): drafted the proposal; explained exposure bracketing, Mertens fusion, and bootstrap confidence intervals; wrote `linearity_test.py` and `tests/test_linearity_test.py`, building on my Project 2 `my_library`. I ran the script on my own captures and decided what to change next.
+- Claude (Anthropic, Claude Code): built `PROJECT3_TRACKER.md` from the `project3.py` To Do, the assignment and the proposal, including the gap and dependency review (G1–G12).
 - *(add tools and what they did for later parts)*
 
 **Credit.** Course material and code adapted from Professor James McNames' EE 513 notebooks and `psu_imaging.py` are credited in the source files where used.
@@ -53,7 +57,7 @@ Outputs (written under the `--out` folder; the default is `output/Project3/linea
 | Light | Sunset daylight (changing) | One non-LED, non-dimming bulb |
 | Camera handling | not recorded here | Tripod, remote trigger; I touched the phone to change shutter speed, but not during exposure |
 | Lightroom state | Older version, visible sharpening seen on other images from this period | Updated to reduce processing on DNG (version and setting: **TODO record**). **Neighbor correlation did not change** (see Noise-processing check) |
-| Capture order | unknown (files sorted by name) | **TODO**: confirm file-name order matches capture order |
+| Capture order | unknown (files sorted by name) | File-name order = capture order, per `misc/shutter_speed_log_linearity_set.txt`; the script also orders by EXIF capture time |
 
 ### Decided
 
@@ -277,6 +281,28 @@ Limit of the test, stated as in the write-up: a value near 0 would have said no 
 
 *(fill in)* At least three failure crops. Where could the merge invent or erase detail (averaging away moving objects, ghosting, color shifts from channels clipping at different exposures), and how did I check?
 
+## Verifications performed (index)
+
+One line per check, newest last. Details are in each part above. **Tested** = unit test or synthetic
+case; **measured** = run on my real captures; **planned** = in the tracker's verification plan, not
+done yet.
+
+| Status | Kind | Check | Compared against | Result | Where |
+| :-- | :-- | :-- | :-- | :-- | :-- |
+| ✅ | tested | Linearity fit, offset vs. curve verdict, clip exclusion, drift detection (13 tests) | Exact synthetic lines, 1/2.2 gamma, injected offsets and drift | All pass | `tests/test_linearity_test.py` |
+| ✅ | tested | Neighbor correlation sign, plane removal, pair choice (12 tests) | White, high-passed and blurred synthetic noise | All pass | `tests/test_neighbor_correlation_test.py` |
+| ✅ | measured | DNG linearity, Set B (ISO 200, steady bulb) | Best line through the origin; dark-frame black level | LINEAR; exponent 0.990 [0.966, 1.008]; black 527.2 vs. 527.4 DN | Part 0 |
+| ✅ | measured | Same test, Set A (ISO 64, sunset) | Set B | Borderline curve explained by changing light | Part 0 |
+| ✅ | measured | Spatial processing of the noise | Pure-noise band; Set A vs. Set B | ≈ −0.08 in both sets, 5× the band | Part 0 |
+| ✅ | measured | Vendor `NoiseProfile` tag read | Project 1 / 2 PTC (comparison still open) | K 0.920 DN/e⁻, read 3.13 e⁻ (vendor model) | Part 0 |
+| ⬜ | planned | Laplacian pyramid rebuild | Exact to float rounding | | `tests/test_hdr.py` |
+| ⬜ | planned | Radiance merge | Synthetic bracket with known E | | `tests/test_hdr.py` |
+| ⬜ | planned | Merged noise propagation | Monte Carlo over simulated brackets | | `tests/test_hdr.py` |
+| ⬜ | planned | Mertens fusion | OpenCV `createMergeMertens` | | `tests/test_hdr.py` |
+| ⬜ | planned | Reinhard global tone map | Closed form | | `tests/test_hdr.py` |
+| ⬜ | planned | Alignment on exposure-scaled frames | Known synthetic shifts | | `tests/test_hdr.py` |
+| ⬜ | planned | Merged noise on real data | Many-frame tripod reference, its residual noise reported | | Part 6 |
+
 ---
 
 ## Still unsure about (running list for the statement)
@@ -287,4 +313,7 @@ Limit of the test, stated as in the write-up: a value near 0 would have said no 
 - What an absent `NoiseReductionApplied` tag means for this DNG.
 - What causes the neighbor correlation (capture-pipeline sharpening, DNG writer, or a sensor or readout effect), and whether it changes with signal level.
 - Whether the Project 1 single-frame dynamic range (10.93 stops, measured on Set A at ISO 64 under changing light) is a usable comparison point for a bracket at a different ISO. It is processed like the current files, but it was not measured under the same conditions.
+- Whether Project 2's ISO 200 PTC and dark frames still describe the Project 3 captures (same camera and app; Lightroom may have updated since).
+- Whether any tree lights blink. In a bracket each channel clips at a different exposure, so a blinking light could come out a color that was never there.
+- Whether translation-only alignment is enough for the handheld set (the assignment reports up to 2° rotation from touching the screen).
 - *(add as they come up)*
