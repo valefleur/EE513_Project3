@@ -1,0 +1,24 @@
+Shutter speeds in order for the linearity set taken on Nov. 28th, rough.  For accuracy, look at image metadata.  Image order matches sequential filename.
+
+Order
+
+1/2
+1/3
+1/4
+1/6
+…
+1/40
+…
+1/640
+1/3
+1/4
+1/40
+1/800
+…
+1/2000…?
+1/3
+1/4
+1/40
+1/2500…?
+…
+1/10000
