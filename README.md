@@ -198,10 +198,13 @@ bound. Where that extra noise comes from is still open (see [DECISIONS.md](DECIS
 _For the report, the same tables as LaTeX: `11c_compare/11c_results.txt`,
 `07_noise/07_reference_check_flat.txt` and `07_noise/07_reference_control.txt`._
 
-> 🖼️ **Before and after here (required):** the best single frame next to the local tone map, on
-> the ornament zoom. `11c_compare/11c_compare_crops.png` has both in its "bright detail" and
-> "dark detail" rows; `10_localtone/10_local_ornament_zoom.png` is the after image on its own.
-> Check the crop against your privacy rule before committing it.
+<img width="800" alt="11c_chi_map_crop" src="https://github.com/user-attachments/assets/40b4ce43-757b-49cd-bf75-77ed7d5a9938" />
+
+> The local tone map next to the best single frame and the max |chi|, on the crop with the most movement.
+
+<img width="200" height="200" alt="10_local_ornament_zoom" src="https://github.com/user-attachments/assets/1a185b9d-f25f-454d-bfb9-1d4e6a2f32d6" />
+
+> Local tone mapped ornament, up close.
 
 ### What the numbers say
 
@@ -224,16 +227,17 @@ An exponent of 1 means signal is proportional to shutter time; an intercept near
 black level is right (the slides' first suspect when the line misses the origin). Each fit uses
 all 15 frames that leave the patch unclipped, weighted by their expected noise.
 
-> 📊 **Plot here:** `04_linearity/04_linearity_loglog.png` (six straight lines through the origin
-> on log-log axes) or `04_linearity_error.png` (the residuals, all within a fraction of a percent).
+<img width="800" alt="04_linearity_loglog" src="https://github.com/user-attachments/assets/3fa33e94-bf44-48e9-87a0-5798e1003c0d" />
+
+> Exposure time vs. the signal above the black level in digital numbers.
 
 #### Touching the phone moves it, and the merge has to undo that
 
 Between the first and last frame the tripod drifted 8 plane pixels (16 sensor pixels), in small
 steps each time I changed the shutter speed, with less than 0.06° of rotation. Without alignment
 every edge in the merge would be drawn several times.
-
-> 📊 **Plot here:** `05_align/05_alignment.png` (each frame's shift against the 1 s frame).
+<img width="1200" alt="05_alignment" src="https://github.com/user-attachments/assets/71e61f43-6fdd-44ce-a19b-1175fb20af14" />
+> Alignment with the first image in the bracket.
 
 #### Merging recovers about 13.5 stops, on paper
 
@@ -258,8 +262,10 @@ frame holds twice the light of the next, so it dominates either way and the weig
 about 5% in the darkest quarter; merging gains about 28% over that frame alone. The measured
 noise (table above) is about 1.7 times these.
 
-> 📊 **Plot here:** `07_noise/07_noise.png` (signal-to-noise against brightness for one frame and
-> for the merge, with the SNR = 1 and SNR = 10 lines).
+<img width="800" alt="07_noise" src="https://github.com/user-attachments/assets/8ea5762a-c913-4d21-8fa9-d9dfab61a8c2" />
+
+> SNR against brightness for one frame and for the merge, with the SNR = 1 and SNR = 10 lines).
+
 
 #### Shutter speeds are close to what EXIF says
 
@@ -304,9 +310,15 @@ can still push one channel to 255 (19.6% of pixels here; whether a color cast fr
 white-balance preset adds to that is still an open question). The linear curve set for the lights keeps every bulb but leaves the room nearly
 black.
 
-> 📊 **Plot here:** `08_tonemap/08_tonemap_ornament_zoom.png` (linear for the lights, linear for
-> the room, Reinhard, and the three curves) and `10_localtone/10_virtual_exposures_ornament_zoom.png`
-> (the virtual exposures the local tone map blends, and the result on the right).
+<img width="800" alt="08_tonemap_ornament_zoom" src="https://github.com/user-attachments/assets/3a9be009-0152-45c2-8fce-8aaf5e5423d8" />
+
+> Linear for the lights, linear for the room, Reinhard, and the three curves.
+
+
+<img width="800" alt="10_virtual_exposures_ornament" src="https://github.com/user-attachments/assets/c15b7eed-7ffe-4230-a9db-373b7d912d2d" />
+
+> The virtual exposures the local tone map blends, and the result on the right.
+
 
 #### Exposure fusion is a good-looking shortcut, but it measures nothing
 
@@ -320,9 +332,11 @@ zero on anything gray or white, which makes every weight there zero and turns th
 plain average. On a simulated bright white window, that average let the clipped frames win and
 kept 0.19 of the window's texture; without the saturation term, 0.77.
 
-> 📊 **Plot here:** `09_fusion/09_fusion_crops.png` (which frame each pixel comes from, and three
-> ways of blending: pixel by pixel, smoothed weights, band by band). A good teaching figure: the
-> seams and halos of the simple blends are easy to see.
+<img width="800" alt="09_fusion_crops" src="https://github.com/user-attachments/assets/0a5b4aa9-cdb8-4bd5-9650-dd9c5f084d15" />
+
+> A plot showing which frame each pixel comes from, and three ways of blending: pixel by pixel,
+> smoothed weights, band by band. Note the halo effect on the light in the pixel by pixel fusion.
+
 
 #### Which tone map I would ship
 
@@ -332,8 +346,10 @@ subtle and richer. It is the expensive stage, though: 16.0 ± 1.0 s of the 31.8 
 against 0.31 ± 0.05 s for Reinhard's curve, so for some applications the global tone map is the
 right choice.
 
-> 📊 **Plot here:** `10_localtone/10_localtone_crops.png` (global vs. local vs. Mertens on the
-> ornament crops).
+<img width="800" alt="10_localtone_crops" src="https://github.com/user-attachments/assets/13676c39-7799-4170-b88f-03bdb1650e65" />
+
+> Global with Reinhard vs. local vs. Mertens on the ornament crops.
+
 
 ## Failure analysis and fabrication
 
@@ -343,11 +359,15 @@ frames disagree, because something moved, the alignment is off, or a frame reads
 window where this happens most is the wind chime on the porch, above and to the right of the
 window, where 17.9% of the blocks disagree.
 
-> 🖼️ **Failure crop here (one is required):** `11c_compare/11c_chi_map_crop.png`, the wind chime:
-> the local tone map, the best single frame and the disagreement map side by side.
-> Movement is really only seen in the light; the same object's movement is hidden in the
-> shadows. Probably because of the Fourier shift, but the merged and local tone mapped crop
-> has less ghosting than the single best frame, though there was minimal ghosting in the first place.
+<img width="800" alt="11c_failures" src="https://github.com/user-attachments/assets/f949813d-27db-45eb-aa20-023857d51ced" />
+
+> The best single frame, Mertens fusion, the global tone map using Reinhard's, the local tone map,
+> the and the disagreement map side by side. Movement is really only seen in the light; the same
+> object's movement is hidden in the shadows. Probably because of the Fourier shift, but the merged
+> and local tone mapped crop has less ghosting than the single best frame, though there was minimal
+> ghosting in the first place. The red hue in the dark background shadows is actually part of the
+> scene -- a streetlight is filtering through red maple trees in the back background.
+
 
 Where this pipeline could show something that was not in the scene, and how I checked:
 
