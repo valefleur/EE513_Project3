@@ -1,0 +1,29 @@
+Reshoot Capture Log
+
+device, app, settings, scene and light, what moved, frame counts, file names
+
+Everything was taken on the iPhone 16 Pro Max 1x camera using the Lightroom app with ISO 200.
+
+The scene is the same ornament in a christmas tree in the foreground, house plants and a window
+in the mid-ground and a porch and more plants in the background.  The lights on the tree were on
+steady (no blinking) and the porch light and a street light are indirectly lighting the background.
+
+The brackets were taken in the correct order this time, shortest to longest starting at 1/10000 s,
+then 1/8000 s and going down by approximately 2 stops per exposure.  I took two shots at each exposure
+and then moved the duplicate into `Bracket2/` so there would be extras in case.  Each has 15 images.
+
+There are 30 bursts each at 1/8 s and 1/4 s.
+
+There is a tiny bit of background movement in the 1/8 s burst and a little more in the 1/4 s burst.
+Most of the scene is still, including the ornament crop.  The brackets have the same tiny bit of
+background movement in the same object (a wind chime on the porch in the background).
+
+tree -L 1 images/iPhone16/Lightroom/Project3/Reshoot_ISO200/
+images/iPhone16/Lightroom/Project3/Reshoot_ISO200/
+├── APC_1230.dng
+├── Bracket1
+├── Bracket2
+├── Burst_125ths
+└── Burst_25ths
+
+Don't use APC_1230.dng.

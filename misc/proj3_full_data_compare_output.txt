@@ -253,7 +253,7 @@ all images from the same camera: ('iPhone 16 Pro Max back camera 6.765mm f/1.78'
     4                           +0.4               36.1                 36.1
     5                           +2.3                8.7                  6.5
     6                           +4.2                0.8                  0.0
-  6 virtual exposures 2 stops apart, s = 0.00022 per DN/s (log-average at 0.18); fused in 17 s
+  6 virtual exposures 2 stops apart, s = 0.00022 per DN/s (log-average at 0.18); fused in 16 s
       with the weights of check 9a. A virtual exposure is the radiance map scaled, clipped at 1
       and gamma-encoded: the merge's low noise, no misalignment between exposures.
 
@@ -304,4 +304,5 @@ all images from the same camera: ('iPhone 16 Pro Max back camera 6.765mm f/1.78'
       passes |chi| > 5, the first window is arbitrary: nothing disagrees. Look at
       11c_failures.png at full resolution before calling any of these a failure.
   Wrote output/project3/11c_compare/: 11c_results.csv, 11c_results.txt, 11c_compare.png,
-      11c_failures.png, 11c_failures.csv, 11c_chi_map.png
+      11c_compare_crops.png, 11c_failures.png, 11c_failures.csv, 11c_chi_map.png,
+      11c_chi_map_crop.png

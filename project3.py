@@ -1346,7 +1346,8 @@ def run_compare(args, state):
     outputs: whole image, the most detailed dark window and the most detailed bright window.
 
     Writes to <output>/11c_compare/, each name prefixed 11c_: results.csv, results.txt (LaTeX),
-    compare.png, failures.png, failures.csv, chi_map.png.
+    compare.png, compare_crops.png (its two windows without the whole frame), failures.png,
+    failures.csv, chi_map.png, chi_map_crop.png (the "frames disagree" window only).
     """
     if "rgb" not in state:
         state.update(run_merge(args, state))
@@ -1450,6 +1451,12 @@ def run_compare(args, state):
                            "(Reinhard) and a local tone map (virtual exposures, fused). Rows 2 and 3: the dark and "
                            "the bright window with the most variation in log luminance, at full resolution.",
                            max_px=700, show=args.show)
+    hfig.plot_methods_grid(enc, {"dark detail": dark_win, "bright detail": bright_win},
+                           out / f"{n}_compare_crops.png",
+                           "The four outputs of one bracket in the dark and the bright window with the most variation in "
+                           "log luminance, at full resolution: the best single frame, exposure fusion of the bracket "
+                           "(Mertens, the baseline), and the radiance map under a global (Reinhard) and a local tone map "
+                           "(virtual exposures, fused).", show=args.show)
 
     _, chi_plane = hdr.frame_consistency(st["aligned"], frames, black, levels, merged, st["clipped_aligned"], K, read_e,
                                          var_scale=hdr.resample_variance_factor(st["shifts"]), return_map=True)
@@ -1498,7 +1505,18 @@ def run_compare(args, state):
                            "Largest |chi| over the frames at every block: how far the frame that disagrees most is from "
                            "the merge, in its own noise sd. Edges light up when alignment is off by a fraction of a "
                            "pixel; whole objects light up when they moved.", max_px=1200, show=args.show)
-    wrote(out, n, ["results.csv", "results.txt", "compare.png", "failures.png", "failures.csv", "chi_map.png"])
+    if "frames disagree" in wins:
+        hfig.plot_methods_grid({"merged + local (ours)": enc["merged + local (ours)"],
+                                "best single frame": next(v for k, v in enc.items() if k.startswith("best single")),
+                                f"max |chi| over frames (0 to {2 * COMPARE_CHI:g})": chi_rgb},
+                               {"frames disagree": wins["frames disagree"]}, out / f"{n}_chi_map_crop.png",
+                               "The window where frames disagree most with the merge, at full resolution: the local tone "
+                               "map, the best single frame, and the largest |chi| over the frames (yellow: a frame "
+                               f"{2 * COMPARE_CHI:g} or more of its noise sd from the merge). Whole objects that light up "
+                               "moved between exposures; thin lines along edges are sub-pixel misalignment.",
+                               show=args.show)
+    wrote(out, n, ["results.csv", "results.txt", "compare.png", "compare_crops.png", "failures.png", "failures.csv",
+                   "chi_map.png", *(["chi_map_crop.png"] if "frames disagree" in wins else [])])
     return dict(results=res, failures=fr)
 
 
@@ -1506,7 +1524,7 @@ def run_compare(args, state):
 # Critical path 11: speed
 # --------------------------------------------------------------------------------------------
 
-SPEED_REPEATS = 3            # counted runs after one discarded warm-up (--repeats)
+SPEED_REPEATS = 5            # counted runs after one discarded warm-up (--repeats)
 
 
 def run_speed(args, state):

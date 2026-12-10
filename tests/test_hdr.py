@@ -1188,7 +1188,8 @@ def test_compare_step_end_to_end(monkeypatch, tmp_path, capsys):
     monkeypatch.setattr(project3, "TONEMAP_CROPS", {})
     assert project3.main(["--compare", "--output", str(tmp_path), "--bracket-dir", "x"]) == 0
     out = StepOut(tmp_path, "compare")
-    for name in ("results.csv", "results.txt", "compare.png", "failures.png", "failures.csv", "chi_map.png"):
+    for name in ("results.csv", "results.txt", "compare.png", "compare_crops.png", "failures.png", "failures.csv",
+                 "chi_map.png", "chi_map_crop.png"):
         assert (out / name).stat().st_size > 0, name
     res = pd.read_csv(out / "results.csv")
     assert len(res) == 4 and res["dr_stops"].isna().sum() == 1            # fusion has no DR
