@@ -7,6 +7,8 @@ clip at the white level. On a synthetic bracket built with it, the clipped fract
 median signal of each frame are known in closed form, so the summary is checked against those.
 """
 
+import warnings
+
 import cv2
 import numpy as np
 import pandas as pd
@@ -60,6 +62,18 @@ def test_clip_level_finds_a_ceiling_below_the_declared_white_level():
 def test_clip_level_is_nan_when_nothing_clips():
     planes = synthetic_bracket(light_map())
     assert np.isnan(hdr.clip_level(planes[0, 1]))          # 1/64 s: brightest pixel at 16% of full well
+
+
+def test_a_plane_that_never_clips_falls_back_to_white_without_a_warning():
+    """On the real ISO 200 bracket green never forms a plateau; np.nanmedian used to warn there."""
+    L = light_map()
+    L[1:3] *= 0.05                          # greens at most half a full well at 1 s: they never clip
+    planes = synthetic_bracket(L, ceiling=4077)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        per_frame, levels = hdr.bracket_clip_levels(planes, psu.WHITE_LEVEL)
+    assert np.isnan(per_frame[:, 1:3]).all()
+    assert levels.tolist() == [4077, psu.WHITE_LEVEL, psu.WHITE_LEVEL, 4077]
 
 
 def test_bracket_clip_levels_use_the_frames_that_clip_and_fall_back_to_white():
@@ -275,13 +289,21 @@ def fake_bracket(monkeypatch, planes, times):
     monkeypatch.setattr(project3.cal, "load_calibration", lambda: {"dark": dark, "noise": noise})
     monkeypatch.setattr(project3, "ORNAMENT_CROP", (0, 0, 320, 320))
     monkeypatch.setattr(project3, "ORNAMENT_ZOOM", (40, 40, 64, 64))
-    monkeypatch.setattr(project3, "BULB_PROBES", [("bulb", 20, 20)])
+    monkeypatch.setattr(project3, "BULB_PROBES", [("bulb", 40, 40)])
     monkeypatch.setattr(project3, "LINEARITY_PATCHES", [("left", (0, 0, 60, 60)), ("right", (100, 100, 60, 60))])
     monkeypatch.setattr(project3, "LINEARITY_BOOT", 200)
     return frames
 
 
-def test_both_steps_end_to_end_share_one_load_and_stay_within_95_columns(monkeypatch, tmp_path, capsys):
+def test_named_crops_lists_every_crop_with_a_box_around_each_probe():
+    crops = project3.named_crops()
+    assert crops["ornament"] == project3.ORNAMENT_CROP and crops["ornament zoom"] == project3.ORNAMENT_ZOOM
+    name, r, c = project3.BULB_PROBES[0]
+    assert crops[f"probe {name}"] == (r - 16, c - 16, 34, 34)
+    assert all(n in crops for n, _ in project3.LINEARITY_PATCHES)
+
+
+def test_all_steps_end_to_end_share_one_load_and_stay_within_95_columns(monkeypatch, tmp_path, capsys):
     planes, frames = focus_bracket()
     fake_bracket(monkeypatch, planes, list(frames["exposure_s"]))
     loads = []
@@ -294,9 +316,12 @@ def test_both_steps_end_to_end_share_one_load_and_stay_within_95_columns(monkeyp
     for name in ("bracket_frames.csv", "bracket_frames.txt", "ceiling.csv", "focus_ratios.csv", "bracket.png",
                  "focus_frames.png", "focus_zoom.png"):
         assert (tmp_path / "bracket" / name).stat().st_size > 0, name
-    for name in ("linearity.png", "linearity_fits.csv", "linearity_fits.txt", "linearity_levels.csv",
-                 "linearity_responsivity.csv"):
+    for name in ("linearity_loglog.png", "linearity_error.png", "linearity_fits.csv", "linearity_fits.txt",
+                 "linearity_levels.csv", "linearity_responsivity.csv"):
         assert (tmp_path / "linearity" / name).stat().st_size > 0, name
+    for name in ("crop_overview.png", "crop_ornament.png", "crop_ornament_zoom.png", "crop_left.png",
+                 "crop_right.png", "crop_probe_bulb.png"):
+        assert (tmp_path / "crops" / name).stat().st_size > 0, name
     assert list(pd.read_csv(tmp_path / "bracket" / "bracket_frames.csv")["file"]) == list(frames["file"])
     assert "\\label{tab:linearity}" in (tmp_path / "linearity" / "linearity_fits.txt").read_text()
     printed = capsys.readouterr().out.splitlines()

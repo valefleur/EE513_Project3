@@ -1,4 +1,5 @@
-"""Figures for the HDR bracket: every frame with its clipped and dim pixels marked, and a focus check.
+"""Figures for the HDR bracket: frames with clipped and dim pixels marked, focus check, crop
+locations, and the bracket linearity check.
 
 Attribution: plot_bracket adapts the bracket figure of Professor James McNames'
 14_computational_photography_a.ipynb (part 2, function marked): each exposure shown with gamma
@@ -9,10 +10,12 @@ import math
 import textwrap
 
 import matplotlib.pyplot as plt
+from matplotlib.patches import Rectangle
 import numpy as np
 
 import my_library.burst_figures as bf
 import my_library.hdr as hdr
+import psu_imaging as psu   # Prof. James McNames: plot colors
 
 CLIPPED_RGB = (0.9, 0.5, 0.2)    # notebook A's orange
 DIM_RGB = (0.1, 0.45, 0.85)      # notebook A's blue
@@ -131,3 +134,196 @@ def plot_focus_frames(planes, frames, black, levels, K, rect, path, factor=1, ra
         plt.show()
     plt.close(fig)
     return path
+
+
+def rough_rgb(frame_planes, black, white_level, factor=1, wb_from=None):
+    """A quick color picture of one frame, for locating crops only (not the ISP).
+
+    R, mean of the two greens, and B, each above black, shrunk by `factor`; gray-world white
+    balance (each channel scaled so its mean over unclipped pixels matches green's), scaled so
+    this picture's own 99.5th percentile is white, gamma 1/2.2. `wb_from` reuses the gains from
+    another call so a crop's colors match its overview.
+
+    Returns
+    -------
+    (rgb float array (h, w, 3) in [0, 1], gains (3,))
+    """
+    f = np.asarray(frame_planes, np.float32)
+    ch = np.stack([f[0] - black[0], (f[1] - black[1] + f[2] - black[2]) / 2, f[3] - black[3]])
+    ok = ~hdr.clipped_mask(frame_planes, np.full(4, float(white_level)))
+    gains = wb_from if wb_from is not None else np.array(
+        [ch[1][ok].mean() / max(ch[c][ok].mean(), 1e-6) for c in range(3)])
+    rgb = np.stack([block_reduce(ch[c] * gains[c], factor) for c in range(3)], axis=-1)
+    top = np.percentile(rgb, 99.5)
+    return np.clip(rgb / max(top, 1e-6), 0, 1) ** (1 / GAMMA), gains
+
+
+def plot_crop_locations(planes, frames, black, white_level, crops, out_dir, overview_index, crop_index,
+                        thumb_width=900, show=False):
+    """Where each crop sits in the frame, and what is inside it, so crop numbers can be adjusted.
+
+    Writes crop_overview.png (every crop outlined on one frame) and crop_<name>.png per crop: the
+    frame with that crop outlined, and the crop itself at full plane resolution. Colors are a
+    rough gray-world balance (rough_rgb), for locating things only.
+
+    Parameters
+    ----------
+    crops : dict name -> (row, col, height, width) in sensor pixels.
+    overview_index : frame drawn as the overview.  crop_index : dict name -> frame drawn in the crop.
+
+    Returns
+    -------
+    list of paths written.
+    """
+    factor = max(1, planes.shape[-1] // thumb_width)
+    ov, gains = rough_rgb(planes[overview_index], black, white_level, factor)
+    scale = 2 * factor                                  # sensor px per overview px
+    colors = plt.cm.tab10(np.arange(len(crops)) % 10)
+    t_ov = shutter_label(frames["exposure_s"].iloc[overview_index])
+
+    def outline(ax, highlight=None):
+        ax.imshow(ov, interpolation="none")
+        for (name, (r, c, h, w)), col in zip(crops.items(), colors):
+            if highlight is not None and name != highlight:
+                continue
+            ax.add_patch(Rectangle((c / scale, r / scale), max(w / scale, 2), max(h / scale, 2),
+                                   fill=False, ec=col, lw=1.6))
+            ax.text(c / scale, r / scale - 4, name, color=col, fontsize=8, va="bottom",
+                    bbox=dict(fc="black", alpha=0.5, lw=0, pad=1))
+        ax.axis("off")
+
+    paths = []
+    fig, ax = plt.subplots(figsize=(ov.shape[1] / 100 + 0.2, ov.shape[0] / 100 + 0.6), constrained_layout=True)
+    outline(ax)
+    ax.set_title(textwrap.fill(f"Crop locations on {frames['file'].iloc[overview_index]} ({t_ov}); sensor "
+                               "coordinates in project3.py. Rough color, for locating only.",
+                               max(40, int(ov.shape[1] / 6.5))), fontsize=9)
+    paths.append(out_dir / "crop_overview.png")
+    fig.savefig(paths[-1], dpi=100)
+    plt.close(fig)
+
+    for name, rect in crops.items():
+        k = crop_index[name]
+        f = planes[k][(slice(None),) + hdr.sensor_to_plane(rect)]
+        crop, _ = rough_rgb(f, black, white_level, 1, wb_from=gains)
+        fig, axes = plt.subplots(1, 2, figsize=(12, 5.2), constrained_layout=True,
+                                 gridspec_kw=dict(width_ratios=[ov.shape[1] / ov.shape[0], max(crop.shape[1] / crop.shape[0], 0.3)]))
+        outline(axes[0], highlight=name)
+        axes[0].set_title(f"Where: sensor rows {rect[0]}:{rect[0] + rect[2]}, cols {rect[1]}:{rect[1] + rect[3]} "
+                          f"(overview {t_ov})", fontsize=9)
+        axes[1].imshow(crop, interpolation="none")
+        axes[1].axis("off")
+        axes[1].set_title(f"{name}: {frames['file'].iloc[k]}, {shutter_label(frames['exposure_s'].iloc[k])}, "
+                          f"{f.shape[1]} x {f.shape[2]} plane px (1 per 2 x 2 block), own brightness scale",
+                          fontsize=9)
+        slug = "".join(ch if ch.isalnum() else "_" for ch in name)
+        paths.append(out_dir / f"crop_{slug}.png")
+        fig.savefig(paths[-1], dpi=110)
+        if show:
+            plt.show()
+        plt.close(fig)
+    return paths
+
+
+def _caption(fig, text):
+    """Explanation under a figure, wrapped to its width."""
+    width = int(fig.get_figwidth() * 13)
+    fig.text(0.01, 0.005, textwrap.fill(text, width), fontsize=8.5, va="bottom", ha="left")
+
+
+def plot_linearity(levels_df, res, names, n_pixels, K, read_e, out_dir, min_dn=20.0, tol=0.01, show=False):
+    """Two figures for the bracket linearity check, one panel per patch.
+
+    linearity_loglog.png: signal above black vs. exposure time on log-log axes. A linear sensor is
+    a straight line of slope 1 (the dashed line is the best line through the origin, k t).
+    Filled points were fitted; hollow points were fitted but are under 1% of the span, so the
+    exponent ignores them; crosses were excluded (over 0.9 of the span or clipped pixels).
+
+    linearity_error.png: each point's relative error from that line, 100 (s / (k t) - 1) %, for
+    points at least `min_dn` above black (dimmer points are mostly noise). Error bars are the
+    expected 1-sigma noise of the patch mean from the photon transfer model,
+    sqrt((K s + (K read_e)^2) / n_pixels) / s. The band is the +/- `tol` verdict threshold.
+
+    Parameters
+    ----------
+    levels_df : from hdr.bracket_patch_levels.  res : from linearity_test.analyze_curves.
+    names : patch names by index.  n_pixels : pixels per patch and green plane, by index.
+    K, read_e : noise model.  out_dir : Path.
+
+    Returns
+    -------
+    [loglog path, error path]
+    """
+    n = len(names)
+    colors = {0: psu.PSU_BLUE, 1: psu.PSU_WARM}
+    fig1, ax1 = plt.subplots(1, n, figsize=(4.6 * n, 4.8), squeeze=False)
+    fig2, ax2 = plt.subplots(1, n, figsize=(4.6 * n, 4.6), squeeze=False)
+    for p in range(n):
+        a1, a2 = ax1[0, p], ax2[0, p]
+        for green in (0, 1):
+            d = levels_df[(levels_df["patch"] == p) & (levels_df["green"] == green)].sort_values("exposure_s")
+            span = float(d["saturation_dn"].iloc[0] - d["black_dn"].iloc[0])
+            t, s = d["exposure_s"].to_numpy(), d["level"].to_numpy() * span
+            used = (d["level"] <= 0.9).to_numpy() & (d["clip_frac"] <= 1e-3).to_numpy()
+            k = float(s[used] @ t[used] / (t[used] @ t[used])) if used.any() else np.nan
+            col = colors[green]
+            bright = used & (s > 0.01 * span)
+            lab = f"G{green + 1}"
+            a1.loglog(t[bright], s[bright], "o", color=col, ms=5, label=f"{lab} fitted")
+            a1.loglog(t[used & ~bright & (s > 0)], s[used & ~bright & (s > 0)], "o", mfc="none", color=col, ms=5,
+                      label=f"{lab} under 1% of span")
+            if (~used).any():
+                a1.loglog(t[~used], np.clip(s[~used], 0.1, None), "x", color=col, ms=6, label=f"{lab} excluded")
+            if np.isfinite(k) and green == 0:
+                tt = np.array([t.min(), t.max()])
+                a1.loglog(tt, k * tt, "k--", lw=0.9, label="k t (slope 1)")
+            ok = used & (s >= min_dn)
+            if ok.any() and np.isfinite(k):
+                err = 100 * (s[ok] / (k * t[ok]) - 1)
+                sd = 100 * np.sqrt((K * s[ok] + (K * read_e) ** 2) / n_pixels[p]) / s[ok]
+                a2.errorbar(t[ok] * (1.04 if green else 0.96), err, yerr=sd, fmt="o", color=col, ms=4, capsize=2,
+                            label=lab)
+        a1.axhline(min_dn, color="0.5", lw=0.8, ls=":")
+        a1.text(a1.get_xlim()[0] * 1.2, min_dn * 1.15, f"{min_dn:g} DN", color="0.4", fontsize=7)
+        a1.axhline(0.9 * span, color="0.5", lw=0.8, ls="-.")
+        r = res[(res["patch"] == p) & (res["green"] == 0)].iloc[0]
+        verdict = str(r["verdict"]).split(":")[0]
+        exp_txt = (f"exponent {r['exponent']:.3f} [{r['exponent_lo']:.3f}, {r['exponent_hi']:.3f}]"
+                   if np.isfinite(r.get("exponent", np.nan)) else "no exponent (too dim)")
+        a1.set(title=f"{names[p]} (G1): {exp_txt}\n{verdict}", xlabel="exposure time (s)",
+               ylabel="signal above black (DN)")
+        a1.title.set_fontsize(9)
+        a1.legend(fontsize=7, loc="upper left")
+        a2.axhspan(-100 * tol, 100 * tol, color="0.9", zorder=0)
+        a2.axhline(0, color="k", lw=0.8)
+        a2.set_xscale("log")
+        shown = np.unique(levels_df.loc[(levels_df["patch"] == p) & (levels_df["level"] * span >= min_dn),
+                                        "exposure_s"])
+        a2.set_xticks(shown, [shutter_label(x) for x in shown], rotation=45, fontsize=7)
+        a2.xaxis.set_minor_locator(plt.NullLocator())
+        a2.set(title=f"{names[p]}: points at least {min_dn:g} DN above black", xlabel="exposure time (s)",
+               ylabel="error from k t (% of the point's own value)")
+        a2.title.set_fontsize(9)
+        a2.legend(fontsize=7)
+    fig1.suptitle("Is signal proportional to exposure time? (log-log: linear = slope 1)", fontsize=11)
+    _caption(fig1, "Each point is one frame's mean signal over the patch, for the two green planes (they "
+                   "overlap). Dashed: the best line through the origin, signal = k t, which is slope 1 on "
+                   "log-log axes; bending away from it means a tone curve or a wrong black level. Filled: "
+                   "fitted. Hollow: fitted, but under 1% of the span, so not used for the exponent. Crosses: "
+                   "excluded (over 0.9 of the span, the dash-dot line, or clipped pixels). Dotted: the "
+                   f"{min_dn:g} DN floor of the error plot. Title: log-log slope with its bootstrap 95% CI, and "
+                   "linearity_test.py's verdict.")
+    _caption(fig2, "Relative error of each frame from the line through the origin, for frames at least "
+                   f"{min_dn:g} DN above black. Error bars: the 1-sigma noise expected in the patch mean "
+                   "from the photon transfer model (shot and read noise). Points inside their error bars "
+                   f"agree with a linear sensor; the gray band is the +/-{100 * tol:g}% verdict threshold. "
+                   "A trend with exposure would point to an exposure-time or processing error; because the "
+                   "bracket was shot in reverse exposure order, slow light drift would look the same.")
+    paths = [out_dir / "linearity_loglog.png", out_dir / "linearity_error.png"]
+    for fig, path in zip((fig1, fig2), paths):
+        fig.tight_layout(rect=(0, 0.13, 1, 1))
+        fig.savefig(path, dpi=130)
+        if show:
+            plt.show()
+        plt.close(fig)
+    return paths

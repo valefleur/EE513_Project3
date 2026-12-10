@@ -1,0 +1,23 @@
+
+=================== crops ===================
+all images from the same camera: ('iPhone 16 Pro Max back camera 6.765mm f/1.78', 6.765, 24, (256, 144))
+  Bracket: images/iPhone16/Lightroom/Project3/Bracket_Dark_ISO200, 15 frames, ISO 200, iPhone
+      16 Pro Max back camera 6.765mm f/1.78
+  Shutter 1/10000 s to 1 s: 13.3 stops; spacing 0.32 to 1.06 stops
+  Planes 1511 x 2015 per Bayer channel; black 527.52, 527.51, 527.51, 527.46 DN (dark frames,
+      ISO 200)
+  K = 0.7897 +/- 0.0032 DN/e- (photon transfer at ISO 200, calibration/); read noise 2.87 e-
+
+  CHECK crops -- crop locations (sensor px) and the frame shown for each
+  ======================================================================
+    crop                  row, col  height x width  shown at  clipped %  median e-
+    ------------------  ----------  --------------  --------  ---------  ---------
+    ornament              560, 450     1460 x 1100     1/4 s        1.0        155
+    ornament zoom        1150, 675       500 x 500     1/8 s        1.0         97
+    sill left           2475, 2298       118 x 200       1 s        0.0       1135
+    sill right          2550, 2530       100 x 180       1 s        0.0       1028
+    flat white          1060, 3690       254 x 230       1 s        0.0        945
+    probe bulb_340_506    594, 784         34 x 34  1/8000 s        0.0        107
+  Wrote output/project3/crops/: crop_overview.png and crop_<name>.png for each crop (overview:
+      1/2 s). Adjust ORNAMENT_CROP, ORNAMENT_ZOOM, LINEARITY_PATCHES and BULB_PROBES at the top
+      of project3.py.

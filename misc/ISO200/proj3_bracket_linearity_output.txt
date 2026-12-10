@@ -1,0 +1,153 @@
+
+=================== bracket ===================
+all images from the same camera: ('iPhone 16 Pro Max back camera 6.765mm f/1.78', 6.765, 24, (256, 144))
+  Bracket: images/iPhone16/Lightroom/Project3/Bracket_Dark_ISO200, 15 frames, ISO 200, iPhone
+      16 Pro Max back camera 6.765mm f/1.78
+  Shutter 1/10000 s to 1 s: 13.3 stops; spacing 0.32 to 1.06 stops
+  Planes 1511 x 2015 per Bayer channel; black 527.52, 527.51, 527.51, 527.46 DN (dark frames,
+      ISO 200)
+  K = 0.7897 +/- 0.0032 DN/e- (photon transfer at ISO 200, calibration/); read noise 2.87 e-
+
+  CHECK 3a -- clip plateau per frame and Bayer plane (DN; '-' = no plateau)
+  =========================================================================
+    shutter       R    G1    G2     B
+    ---------  ----  ----  ----  ----
+    1/10000 s     -     -     -     -
+    1/8000 s      -     -     -     -
+    1/4000 s      -     -     -     -
+    1/2000 s      -     -     -     -
+    1/1000 s      -     -     -     -
+    1/500 s       -     -     -     -
+    1/250 s       -     -     -     -
+    1/125 s       -     -     -     -
+    1/60 s        -     -     -     -
+    1/30 s        -     -     -     -
+    1/15 s        -     -     -     -
+    1/8 s         -     -     -     -
+    1/4 s         -     -     -  4095
+    1/2 s         -     -     -  4095
+    1 s        4095     -     -  4095
+    ---------  ----  ----  ----  ----
+    bracket    4095  4095  4095  4095
+  Using 4095 DN (the declared white level) as every plane's clip level (tracker Q17); pixels
+      within 8 DN of it count as clipped. A plateau needs 0.1% of a plane, so a small light can
+      clip without one: see the next table.
+
+  CHECK 3a+ -- largest value per plane, pixels within 8 DN of 4095, and the green bulb
+  ====================================================================================
+    shutter    max R  max G1  max G2  max B  near G1  near G2  near R+B  bulb G
+    ---------  -----  ------  ------  -----  -------  -------  --------  ------
+    1/10000 s   4095    4091    4095   4095        1        4         7    4062
+    1/8000 s    4095    4095    4095   4095        3        4        12    4086
+    1/4000 s    4095    4095    4095   4095        5       10        44    4065
+    1/2000 s    4095    4095    4095   4095        9       22        94    4095
+    1/1000 s    4095    4095    4095   4095       19       21       202    4068
+    1/500 s     4095    4095    4095   4095       32       30       339    4080
+    1/250 s     4095    4095    4095   4095       53       37       577    4075
+    1/125 s     4095    4095    4095   4095       93       73       938    4084
+    1/60 s      4095    4095    4095   4095      103       91      1590    4090
+    1/30 s      4095    4095    4095   4095       93      114      2467    4072
+    1/15 s      4095    4095    4095   4095      177      180      3465    4046
+    1/8 s       4095    4095    4095   4095      306      304      4831    4029
+    1/4 s       4095    4095    4095   4095      579      606      6996    4018
+    1/2 s       4095    4095    4095   4095     1046     1051     11625    4017
+    1 s         4095    4095    4095   4095     4510     4470     48232    4018
+  bulb G = largest green value within 8 plane pixels of sensor row 610, col 800.
+
+  CHECK 3b -- per frame: clipped, dim (under 10 e- per pixel), median signal
+  ==========================================================================
+    file            shutter   stops  clipped %  dim %  median e-
+    ------------  ---------  ------  ---------  -----  ---------
+    APC_1129.dng  1/10000 s  -13.29        0.0   99.9        0.3
+    APC_1128.dng   1/8000 s  -12.97        0.0   99.9        0.3
+    APC_1125.dng   1/4000 s  -11.97        0.0   99.8        0.3
+    APC_1124.dng   1/2000 s  -10.97        0.0   99.6        0.6
+    APC_1123.dng   1/1000 s   -9.97        0.0   99.0        0.6
+    APC_1122.dng    1/500 s   -8.97        0.0   97.9        0.9
+    APC_1121.dng    1/250 s   -7.97        0.0   95.0        1.9
+    APC_1120.dng    1/125 s   -6.97        0.0   88.5        3.5
+    APC_1115.dng     1/60 s   -5.91        0.1   70.4        6.6
+    APC_1114.dng     1/30 s   -4.91        0.1   34.1       13.3
+    APC_1111.dng     1/15 s   -3.91        0.1    8.2       26.0
+    APC_1110.dng      1/8 s   -3.00        0.2    1.3       48.8
+    APC_1109.dng      1/4 s   -2.00        0.2    0.0       98.1
+    APC_1108.dng      1/2 s   -1.00        0.4    0.0      196.0
+    APC_1107.dng        1 s    0.00        1.6    0.0      391.0
+
+  CHECK 3c -- focus: sharpness of each frame vs. the next longer one (ornament crop)
+  ==================================================================================
+    frame           shutter      next   pairs     edge/noise  ratio   flag
+    ------------  ---------  --------  ------  -------------  -----  -----
+    APC_1129.dng  1/10000 s  1/8000 s    2763  125.6 / 156.8   1.04     ok
+    APC_1128.dng   1/8000 s  1/4000 s    2827   80.3 / 157.7   1.08     ok
+    APC_1125.dng   1/4000 s  1/2000 s    4052   64.0 / 102.3   1.32  check
+    APC_1124.dng   1/2000 s  1/1000 s    5776    28.4 / 63.6   0.99     ok
+    APC_1123.dng   1/1000 s   1/500 s    9566    24.8 / 37.6   1.42  check
+    APC_1122.dng    1/500 s   1/250 s   21458    18.3 / 35.3   1.17     ok
+    APC_1121.dng    1/250 s   1/125 s   47670    12.7 / 27.1   1.10     ok
+    APC_1120.dng    1/125 s    1/60 s  121995     7.6 / 16.6   1.09     ok
+    APC_1115.dng     1/60 s    1/30 s  349988     4.5 / 10.3   1.01     ok
+    APC_1114.dng     1/30 s    1/15 s  651946      4.4 / 9.1   1.10     ok
+    APC_1111.dng     1/15 s     1/8 s  776584     6.1 / 11.0   1.11     ok
+    APC_1110.dng      1/8 s     1/4 s  768931     8.4 / 16.0   1.11     ok
+    APC_1109.dng      1/4 s     1/2 s  745582    12.1 / 21.3   1.16     ok
+    APC_1108.dng      1/2 s       1 s  704470    15.7 / 26.5   1.19     ok
+  ratio = noise-corrected edge contrast of a frame over the next frame's, on pixels 2 px clear
+      of clipping and above 10 e- in both (1 = equally sharp; pairs with edge/noise under about
+      2 read up to 20% low on simulated data). A frame that lost focus alone reads >> 1 before
+      it and << 1 after it. 'check' = outside 1/1.25 to 1.25; 'low SNR' = edges under 0.5x the
+      noise energy in both frames (ratio not trusted).
+  Focus: 2 pair(s) flagged: APC_1125.dng vs. APC_1124.dng, APC_1123.dng vs. APC_1122.dng. Look
+      at focus_zoom.png.
+  Wrote output/project3/bracket/: bracket_frames.csv, bracket_frames.txt, ceiling.csv,
+      focus_ratios.csv, bracket.png, focus_frames.png, focus_zoom.png
+
+=================== linearity ===================
+
+  CHECK 4a -- linearity per patch and green plane (95% bootstrap CI over exposures)
+  =================================================================================
+    patch       plane   n              exponent     intercept (DN)  max res %  verdict
+    ----------  -----  --  --------------------  -----------------  ---------  -------
+    sill left      G1  15  1.001 [0.998, 1.007]  -0.0 [-0.2, +0.1]       0.09   linear
+    sill right     G1  15  1.002 [0.995, 1.006]  -0.1 [-0.2, +0.1]       0.10   linear
+    flat white     G1  15  1.002 [0.999, 1.006]  -0.0 [-0.1, +0.1]       0.16   linear
+    sill left      G2  15  1.001 [0.998, 1.006]  -0.0 [-0.2, +0.1]       0.09   linear
+    sill right     G2  15  1.002 [0.995, 1.006]  -0.1 [-0.2, +0.1]       0.09   linear
+    flat white     G2  15  1.002 [0.999, 1.006]  -0.1 [-0.3, +0.1]       0.23   linear
+  n = exposures used (signal under 0.9 of the span, no clipped pixels). Exponent: slope of log
+      signal vs. log time over points above 1% of the span (1 = linear). Intercept: black-level
+      error in DN. max res %: largest miss of the best line through the origin, as % of the top
+      of the range. '- (dim)' / 'no exp.': under 3 points above 1% of the span, so no exponent
+      and no verdict.
+
+  CHECK 4b -- dim end: worst relative error from the through-origin line
+  ======================================================================
+    patch       plane  worst %      at  DN above black  points
+    ----------  -----  -------  ------  --------------  ------
+    sill left      G1     -0.7   1/8 s             118       6
+    sill right     G1     -0.9  1/30 s              28       6
+    flat white     G1     -0.6  1/15 s              53       6
+    sill left      G2     -0.7   1/8 s             118       6
+    sill right     G2     -0.9  1/30 s              28       6
+    flat white     G2     -0.8  1/15 s              53       6
+  Responsivity, sill left, G1, 6 frames at least 20 DN above black: scatter 0.33% (std),
+      Spearman rho vs. exposure +0.31. Capture order vs. exposure: rho -1.00, so drift and an
+      exposure-dependent error cannot be told apart here.
+  Wrote output/project3/linearity/: linearity_loglog.png, linearity_error.png,
+      linearity_fits.csv, linearity_fits.txt, linearity_levels.csv, linearity_responsivity.csv
+
+=================== crops ===================
+
+  CHECK crops -- crop locations (sensor px) and the frame shown for each
+  ======================================================================
+    crop                  row, col  height x width  shown at  clipped %  median e-
+    ------------------  ----------  --------------  --------  ---------  ---------
+    ornament              560, 450     1460 x 1100     1/4 s        1.0        155
+    ornament zoom        1150, 675       500 x 500     1/8 s        1.0         97
+    sill left           2475, 2298       118 x 200       1 s        0.0       1135
+    sill right          2550, 2530       100 x 180       1 s        0.0       1028
+    flat white          1060, 3690       254 x 230       1 s        0.0        945
+    probe bulb_340_506    594, 784         34 x 34  1/8000 s        0.0        107
+  Wrote output/project3/crops/: crop_overview.png and crop_<name>.png for each crop (overview:
+      1/2 s). Adjust ORNAMENT_CROP, ORNAMENT_ZOOM, LINEARITY_PATCHES and BULB_PROBES at the top
+      of project3.py.

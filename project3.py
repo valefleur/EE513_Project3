@@ -3,6 +3,7 @@
     uv run python project3.py                # every implemented step (the one command)
     uv run python project3.py --bracket      # only: load the bracket, clip levels, focus check
     uv run python project3.py --linearity    # only: linearity on the sill and flat white
+    uv run python project3.py --crops        # only: where each crop is, to adjust them
     uv run python project3.py --help         # all options
 
 Layout follows EE513_Project1/project1.py and EE513_Project2/project2.py: defaults are named
@@ -16,6 +17,8 @@ Steps:
                on every frame over one fixed window (the ornament).
     linearity  Signal vs. exposure time on patches that never clip (the window sill on both
                sides of the branch, and the flat white), with linearity_test.py's fits.
+    crops      Every crop outlined on the frame, and each crop at full resolution, to check and
+               adjust the crop constants below.
 
 [Assignment] = Professor James McNames, "Project 3: An Applied Imaging System," EE 513,
 Portland State University, Fall 2026 (Canvas). HDR methods follow his Lecture 14 notebooks
@@ -52,13 +55,21 @@ BLACK_LEVEL_DN = 527.45
 # Crops in full-frame sensor pixels (row, col, height, width), measured on the landscape image.
 # The ornament crop from the To Do (738, 525, 1020 x 1020) extended up and left to take in the
 # green bulb at row 340, col 506 near where the ornament hangs (tracker Q17). Adjust by eye.
-ORNAMENT_CROP = (300, 450, 1460, 1100)
-ORNAMENT_ZOOM = (1088, 876, 320, 320)    # centre of the To Do's ornament crop, shown at full size
-BULB_PROBES = [("bulb_340_506", 340, 506)]   # green bulb that should clip (tracker Q17)
+ORNAMENT_CROP = (560, 450, 1460, 1100)
+ORNAMENT_ZOOM = (1150, 675, 500, 500)    # centre of the To Do's ornament crop, shown at full size
+BULB_PROBES = [("bulb_340_506", 610, 800)]   # green bulb that should clip (tracker Q17)
 # Linearity patches that never clip. The sill (2094, 2298, 119 x 435) has one plant branch
 # across it, so it is split into halves; move the split to sit either side of the branch.
-LINEARITY_PATCHES = [("sill left", (2094, 2298, 118, 216)), ("sill right", (2094, 2516, 118, 216)),
-                     ("flat white", (668, 3684, 254, 240))]
+LINEARITY_PATCHES = [("sill left", (2475, 2298, 118, 200)), ("sill right", (2550, 2530, 100, 180)),
+                     ("flat white", (1060, 3690, 254, 230))]
+def named_crops():
+    """Every crop used by the steps, by name, in sensor pixels (row, col, height, width)."""
+    crops = {"ornament": ORNAMENT_CROP, "ornament zoom": ORNAMENT_ZOOM}
+    crops.update({name: rect for name, rect in LINEARITY_PATCHES})
+    crops.update({f"probe {name}": (r - 16, c - 16, 34, 34) for name, r, c in BULB_PROBES})
+    return crops
+
+
 NEIGHBOR_RHO = -0.08     # Part 0: lag-1 noise correlation of these files (neighbor_correlation_test)
 LINEARITY_BOOT = 2000    # bootstrap resamples for the linearity CIs
 
@@ -256,10 +267,14 @@ def run_linearity(args, state):
     Reuses linearity_test.py (Part 0) unchanged: build_curves drops exposures above 0.9 of the
     span or with clipped pixels, analyze_curves fits each (green plane, patch) curve with a
     bootstrap 95% CI over exposure levels and gives a verdict, frame_ratios gives each frame's
-    responsivity signal / (k t). Only the input table is new (hdr.bracket_patch_levels).
+    responsivity signal / (k t). Only the input table (hdr.bracket_patch_levels) and the figures
+    (hfig.plot_linearity) are new.
 
     Writes to <output>/linearity/: linearity_levels.csv, linearity_fits.csv, linearity_fits.txt
-    (LaTeX), linearity_responsivity.csv, linearity.png.
+    (LaTeX), linearity_responsivity.csv, linearity_loglog.png (signal vs. exposure per patch) and
+    linearity_error.png (relative error per frame, with expected noise). linearity_test's own
+    six-panel plot_results is not used: its capture-order and repeat-spread panels do not apply
+    to a bracket with no repeats shot in reverse exposure order.
     """
     out = args.output / "linearity"
     out.mkdir(parents=True, exist_ok=True)
@@ -327,13 +342,46 @@ def run_linearity(args, state):
                 f"exposure levels ({LINEARITY_BOOT} resamples). Residual: largest miss of the best line "
                 "through the origin, as a percentage of the top of the fitted range.",
         output_path=out / "linearity_fits.txt", VERBOSE=False, align="llrcccl", label="tab:linearity")
-    lt.plot_results(curves, res, out / "linearity.png", args.show, fr=fr)
-    report.say(f"Wrote {report.rel(out)}/: linearity.png, linearity_fits.csv, linearity_fits.txt, "
-               "linearity_levels.csv, linearity_responsivity.csv", indent=2, hang=4)
+    n_pixels = [int(np.prod([sl.stop - sl.start for sl in hdr.sensor_to_plane(rect)])) for _, rect in LINEARITY_PATCHES]
+    hfig.plot_linearity(levels_df, res, names, n_pixels, st["K"], st["read_e"], out, show=args.show)
+    report.say(f"Wrote {report.rel(out)}/: linearity_loglog.png, linearity_error.png, linearity_fits.csv, "
+               "linearity_fits.txt, linearity_levels.csv, linearity_responsivity.csv", indent=2, hang=4)
     return dict(linearity=res)
 
 
-PARTS = {"bracket": run_bracket, "linearity": run_linearity}
+def run_crops(args, state):
+    """Where each crop is, and what is in it, so the crop constants can be adjusted by eye.
+
+    Overview: the longest frame with at most 0.5% clipped blocks. Each crop: the longest frame in
+    which at most 1% of the crop is clipped (a bulb inside a crop clips early; demanding none would
+    show the rest of the crop nearly black), else the frame where it has the fewest. Writes <output>/crops/crop_overview.png and crop_<name>.png per crop.
+    """
+    out = args.output / "crops"
+    out.mkdir(parents=True, exist_ok=True)
+    st = load_state(args, state, verbose="planes" not in state)
+    planes, frames, black, levels = (st[k] for k in ("planes", "frames", "black", "levels"))
+    crops = named_crops()
+    clipped = [hdr.clipped_mask(f, levels) for f in planes]
+    share = np.array([c.mean() for c in clipped])
+    overview = int(np.flatnonzero(share <= 0.005).max()) if (share <= 0.005).any() else int(share.argmin())
+    pick, rows = {}, []
+    for name, rect in crops.items():
+        sl = hdr.sensor_to_plane(rect)
+        cs = np.array([c[sl].mean() for c in clipped])
+        pick[name] = int(np.flatnonzero(cs <= 0.01).max()) if (cs <= 0.01).any() else int(cs.argmin())
+        e = np.median(hdr.electrons_per_pixel(planes[pick[name]][(slice(None),) + sl], black, st["K"]))
+        rows.append([name, f"{rect[0]}, {rect[1]}", f"{rect[2]} x {rect[3]}",
+                     hfig.shutter_label(frames["exposure_s"].iloc[pick[name]]), fmt(100 * cs[pick[name]]), fmt(e, 0)])
+    report.banner("CHECK", "crops", "crop locations (sensor px) and the frame shown for each")
+    report.table(["crop", "row, col", "height x width", "shown at", "clipped %", "median e-"], rows)
+    hfig.plot_crop_locations(planes, frames, black, st["white"], crops, out, overview, pick, show=args.show)
+    report.say(f"Wrote {report.rel(out)}/: crop_overview.png and crop_<name>.png for each crop (overview: "
+               f"{hfig.shutter_label(frames['exposure_s'].iloc[overview])}). Adjust ORNAMENT_CROP, "
+               "ORNAMENT_ZOOM, LINEARITY_PATCHES and BULB_PROBES at the top of project3.py.", indent=2, hang=4)
+    return {}
+
+
+PARTS = {"bracket": run_bracket, "linearity": run_linearity, "crops": run_crops}
 
 
 def build_parser():
@@ -344,6 +392,8 @@ def build_parser():
                        help="load the bracket, clip levels, per-frame summary, bracket and focus figures")
     steps.add_argument("--linearity", action="store_true",
                        help="signal vs. exposure time on the sill and flat white patches")
+    steps.add_argument("--crops", action="store_true",
+                       help="draw where each crop is, and each crop, to adjust the crop constants")
     p.add_argument("--bracket-dir", type=Path, default=DEFAULT_BRACKET,
                    help=f"folder of one bracket's raw files (default {DEFAULT_BRACKET})")
     p.add_argument("--output", type=Path, default=DEFAULT_OUTPUT, help=f"default {DEFAULT_OUTPUT}")

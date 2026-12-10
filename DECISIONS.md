@@ -19,6 +19,7 @@ holds what was decided, what was verified and what I am still unsure about.
 - Claude Opus 5.5 (Anthropic, Claude Code): wrote critical-path item 3 (`hdr.py`, `hdr_figures.py`, `run_bracket`, `tests/test_hdr.py`) as a patch; its own tests caught the false clip level (Part 1, failure mode 1).
 - Claude Opus 5.5 (Anthropic, Claude Code): synced the Project 2 library (patches 002–003); after the real run, found that the focus check covered only 4 of 15 frames (Part 1, failure mode 3) and that the 4077 DN ceiling did not hold per pixel; resynced the tracker (patch 005).
 - Claude Opus 5.5 (Anthropic, Claude Code): redesigned the focus check, tested five sharpness metrics on simulated brackets (four failed; Part 1, failure modes 4–7), added the ceiling table and the bracket linearity step (patch 006).
+- Claude Opus 5.5 (Anthropic, Claude Code): read the patch 006 run (green clipping spread, focus-ratio lean, flat-white curvature), added crop-location figures and split the linearity figure (patch 007).
 - *(add tools and what they did for later parts)*
 
 **Credit.** Course material and code adapted from Professor James McNames' EE 513 notebooks and `psu_imaging.py` are credited in the source files where used.
@@ -341,10 +342,28 @@ Limit of the test, stated as in the write-up: a value near 0 would have said no 
 
 Failure modes 4–7 were all found on simulated data, before any real run.
 
+8. **`RuntimeWarning: All-NaN slice encountered`** from `hdr.bracket_clip_levels` on the real run.
+   Green never forms a plateau, so its columns are all NaN, and `np.nanmedian` warns. The
+   `np.errstate` around it silenced only floating-point errors, not Python warnings. The result
+   was already correct (green falls back to 4095). Fixed by taking the median column by column.
+   `test_a_plane_that_never_clips_falls_back_to_white_without_a_warning` fails on the old code
+   with this warning; the full suite now passes with warnings as errors.
+
+**Results of patch 006 on the real bracket** (`misc/proj3_bracket_linearity_output.txt`)
+- **Ceiling (3a+):** green reaches 4095. 1–4 green pixels are within 8 DN of 4095 even at
+  1/10000 s, where the median is 0.3 e⁻, so they are almost certainly hot pixels. At 1 s, 4,510
+  (G1) and 4,470 (G2) pixels are within 8 DN of 4095. That is more than the plateau rule's 0.1%,
+  yet no single value holds it, so green clips over a spread of the top few DN, not on one value.
+  The bulb probe at sensor (340, 506) peaks at 1064 DN (1/2 s), so the coordinates miss the bulb.
+- **Focus (3c):** ratios 1.00–1.42, all at or above 1. Flagged: 1/4000→1/2000 s (1.34),
+  1/1000→1/500 s (1.42), 1/2→1 s (1.25). None is followed by a ratio well below 1, so the
+  signature of a single defocused frame is absent. The lean above 1 is not reproduced on simulated
+  data (0.96–1.00) and is not noise (edge-to-noise 4–134). Cause open (tracker Q20).
+
 **Open questions**
-- Green's clip level (tracker Q17): 4095 is used; checking it is a winter-break item.
-- The crops are educated guesses until checked by eye (tracker Q18).
-- The real-data run of patch 006.
+- Green's clip level (tracker Q17): 4095 is used; the spread over the top 8 DN is a winter-break item.
+- The crop positions, including the bulb probe (tracker Q18); `--crops` draws them (patch 007).
+- Why the focus ratios lean above 1 (tracker Q20).
 
 **Code:** `project3.py :: load_state, run_bracket, check_lens`; `my_library/hdr.py :: load_bracket,
 clip_level, bracket_clip_levels, clipped_mask, electrons_per_pixel, dim_mask, conversion_gain,
@@ -377,7 +396,37 @@ clips, measured on the bracket itself (Part 0 measured it on a separate white-sh
 construction) every curve is LINEAR with exponent 1 ± 0.02. The same bracket through a 1/2.2 gamma
 is NOT LINEAR.
 
-**Results:** *(waiting on the real run)*
+**Results** (`misc/proj3_bracket_linearity_output.txt`, ISO 200, 15 frames, 2000 bootstrap resamples)
+
+| Patch | Plane | Exponent [95% CI] | Intercept, DN [95% CI] | Max residual | Verdict |
+| :-- | :-- | :-- | :-- | :-- | :-- |
+| sill left | G1, G2 | 1.001 [0.994, 1.012] | +0.0 [−0.0, +0.1] | 0.13% | linear |
+| sill right | G1 | 1.002 [0.990, 1.022] | +0.0 [−0.1, +0.2] | 0.20% | linear |
+| sill right | G2 | 1.002 [0.991, 1.022] | +0.0 [−0.1, +0.2] | 0.19% | linear |
+| flat white | G1 | 0.763 [0.531, 0.998] | +92.6 [+0.0, +180.8] | 26.1% | curved |
+| flat white | G2 | 0.763 [0.532, 0.998] | +92.5 [+0.0, +180.7] | 26.0% | curved |
+
+- The sill is dim: only 1/15 s to 1 s (5 frames) are at least 20 DN above black. There the worst
+  relative error is 0.6% (left, 1/15 s, 25 DN) and 0.8% (right, 1/4 s, 96 DN). Responsivity
+  scatter is 0.39% over those 5 frames.
+- The flat white's worst error is +139% at 1/8 s (552 DN). A sensor nonlinearity would show on the
+  sill too, so the patch itself is suspect: it may not be a uniform white area in this scene, or
+  may be partly clipped (tracker Q21).
+- Capture order is the reverse of exposure order (Spearman ρ = −1.00), so drift and an
+  exposure-dependent error cannot be separated in this bracket.
+
+**Decided (patch 007)**
+- **Two figures with captions instead of `linearity_test.plot_results`.** Its six panels include
+  responsivity vs. capture order (identical to responsivity vs. exposure here, since the order is
+  reversed) and repeat-frame spread (empty, since a bracket has no repeats).
+  - `linearity_loglog.png`: signal vs. time per patch; filled = fitted, hollow = under 1% of the
+    span, crosses = excluded.
+  - `linearity_error.png`: each frame's % error from the line through the origin, with 1-sigma
+    error bars from the noise model, so "inside the noise" can be read off.
+- **A crop-location step (`--crops`)** draws every crop on the frame, and each crop at full
+  resolution, in rough gray-world color, so the constants can be checked by eye. Each crop is
+  shown in the longest frame where at most 1% of it clips. Requiring none would show the
+  ornament crop nearly black, because a bulb inside it clips early. Found on a synthetic scene.
 
 **Code:** `project3.py :: run_linearity, short_verdict`; `my_library/hdr.py ::
 bracket_patch_levels, sensor_to_plane`; `linearity_test.py` (Part 0).
@@ -460,7 +509,7 @@ done yet.
 | ✅ | tested | Linearity input feeds `linearity_test.py` correctly | `psu` bracket (linear) and the same through a 1/2.2 gamma | LINEAR (exponent 1 ± 0.02) and NOT LINEAR | `tests/test_hdr.py` |
 | ✅ | tested | Ceiling table, sensor-to-plane crops, read noise source | Hand-built frames and metadata | Exact | `tests/test_hdr.py` |
 | ✅ | tested | Both steps end to end: one load shared, all outputs written, lines ≤ 95 characters | Synthetic 9-frame bracket | Pass | `tests/test_hdr.py` |
-| ⬜ | measured | Focus ratios, ceiling table and linearity on the real ISO 200 bracket | My captures | | Parts 1, 1b |
+| ✅ | measured | Focus ratios, ceiling table and linearity on the real ISO 200 bracket | My captures; simulator (focus); noise-model error bars (linearity) | Sill linear (exponent 1.001 [0.994, 1.012]); flat white curved (patch suspect); no focus-slip pattern, ratios lean 1.00–1.42; green reaches 4095 | Parts 1, 1b |
 | ⬜ | planned | Laplacian pyramid rebuild | Exact to float rounding | | `tests/test_hdr.py` |
 | ⬜ | planned | Radiance merge | Synthetic bracket with known E | | `tests/test_hdr.py` |
 | ⬜ | planned | Merged noise propagation | Monte Carlo over simulated brackets | | `tests/test_hdr.py` |
@@ -484,4 +533,6 @@ done yet.
 - Where green clips. If below 4095 DN, green-clipped pixels near the lights would pass as unclipped (tracker Q17).
 - Whether translation-only alignment is enough for the handheld set (the assignment reports up to 2° rotation from touching the screen).
 - Whether the focus ratio's remaining low-signal bias (to about 0.83 when edges are near the noise, on simulated data) is the same on real files, where sharpening (ρ ≈ −0.08 on flat fields) may act more strongly at edges.
+- Why the focus ratios lean above 1 on real files when the simulator gives 0.96–1.00.
+- Whether the flat white patch is uniform and unclipped in the ISO 200 bracket.
 - *(add as they come up)*

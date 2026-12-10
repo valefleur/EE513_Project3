@@ -117,9 +117,12 @@ def bracket_clip_levels(planes, white_level):
     levels : (4,) float array, DN.
     """
     per_frame = np.array([[clip_level(p) for p in frame] for frame in planes])
-    with np.errstate(all="ignore"):
-        med = np.nanmedian(per_frame, axis=0) if np.isfinite(per_frame).any() else np.full(4, np.nan)
-    return per_frame, np.where(np.isfinite(med), med, float(white_level))
+    # Median per plane over the frames that clipped; a plane that never clipped (green, on the ISO
+    # 200 bracket) falls back to the white level. Done column by column, because np.nanmedian
+    # warns on an all-NaN column.
+    levels = [np.median(col[np.isfinite(col)]) if np.isfinite(col).any() else float(white_level)
+              for col in per_frame.T]
+    return per_frame, np.array(levels, dtype=float)
 
 
 def clipped_mask(frame_planes, levels, margin=CLIP_MARGIN_DN):
