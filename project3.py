@@ -17,7 +17,7 @@ Steps:
 [Assignment] = Professor James McNames, "Project 3: An Applied Imaging System," EE 513,
 Portland State University, Fall 2026 (Canvas). HDR methods follow his Lecture 14 notebooks
 (14_computational_photography_a.ipynb and _b.ipynb), credited in my_library/hdr.py.
-Written with help from Claude (Anthropic).
+Written with help from Claude Opus 5.5 (Anthropic).
 """
 import argparse
 import sys

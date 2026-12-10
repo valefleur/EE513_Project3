@@ -12,7 +12,7 @@ E is light in electrons per second, Δt_j the exposure time, z_ij the raw value.
 Attribution: clip_level and the clipped / dim marking are adapted from Professor James McNames'
 14_computational_photography_a.ipynb (EE 513, Portland State University, Fall 2026), functions
 clip_level and marked, extended here to the four Bayer planes and to per-frame reporting.
-Written with help from Claude (Anthropic).
+Written with help from Claude Opus 5.5 (Anthropic).
 """
 from pathlib import Path
 
@@ -68,8 +68,8 @@ def clip_level(values, min_fraction=CLIP_MIN_FRACTION):
     Adapted from Prof. McNames' clip_level (notebook A): among the brightest 10% of `values`,
     take the most common value. If it holds at least `min_fraction` of all the pixels, that
     value is the clip level; otherwise nothing clipped and NaN is returned. This finds the
-    real ceiling (near 4077 DN on these files, Part 0 failure mode 1) rather than trusting the
-    declared white level (4095).
+    real ceiling rather than assuming one. On the ISO 200 bracket it found 4095 DN in red and
+    blue, the declared white level. Part 0's 4077 DN was a clipped-patch mean, not a ceiling.
 
     One condition added to the notebook's rule: the plateau must also lie in the top
     `min_fraction` of the frame, i.e. at or above its (1 - min_fraction) quantile. Without it, a

@@ -3,7 +3,7 @@
 Attribution: plot_bracket adapts the bracket figure of Professor James McNames'
 14_computational_photography_a.ipynb (part 2, function marked): each exposure shown with gamma
 alone, scaled so its own clip level is white, clipped pixels orange and dim pixels blue.
-Written with help from Claude (Anthropic).
+Written with help from Claude Opus 5.5 (Anthropic).
 """
 import math
 

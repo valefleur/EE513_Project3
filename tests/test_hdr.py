@@ -1,4 +1,5 @@
 """Tests for my_library/hdr.py, my_library/hdr_figures.py and project3.run_bracket.
+Written with help from Claude Opus 5.5 (Anthropic).
 
 The known-good reference is the course's sensor model, psu_imaging.expose_and_digitize (Prof.
 James McNames, lecture 5): Poisson shot noise, Gaussian read noise, a black pedestal and a hard
@@ -50,7 +51,7 @@ def test_clip_level_finds_the_white_level_of_the_sensor_model():
 
 
 def test_clip_level_finds_a_ceiling_below_the_declared_white_level():
-    """Part 0 failure mode 1: these files plateau near 4077 DN, not at the declared 4095."""
+    """A ceiling below the declared white level is found (4077 DN, Part 0's clipped-patch mean)."""
     planes = synthetic_bracket(light_map(), ceiling=4077)
     assert hdr.clip_level(planes[-1, 0]) == 4077
 

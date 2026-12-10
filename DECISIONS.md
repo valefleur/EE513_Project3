@@ -15,8 +15,9 @@ holds what was decided, what was verified and what I am still unsure about.
 
 **AI tools used (running list, for the statement)**
 - Claude (Anthropic chat interface): drafted the proposal; explained exposure bracketing, Mertens fusion, and bootstrap confidence intervals; wrote `linearity_test.py` and `tests/test_linearity_test.py`, building on my Project 2 `my_library`. I ran the script on my own captures and decided what to change next.
-- Claude (Anthropic, Claude Code): built `PROJECT3_TRACKER.md` from the `project3.py` To Do, the assignment and the proposal, including the gap and dependency review (G1–G12).
-- Claude (Anthropic, Claude Code): wrote critical-path item 3 (`hdr.py`, `hdr_figures.py`, `run_bracket`, `tests/test_hdr.py`) as a patch; its own tests caught the false clip level (Part 1, failure mode 1).
+- Claude Opus 5.5 (Anthropic, Claude Code): built `PROJECT3_TRACKER.md` from the `project3.py` To Do, the assignment and the proposal, including the gap and dependency review (G1–G12).
+- Claude Opus 5.5 (Anthropic, Claude Code): wrote critical-path item 3 (`hdr.py`, `hdr_figures.py`, `run_bracket`, `tests/test_hdr.py`) as a patch; its own tests caught the false clip level (Part 1, failure mode 1).
+- Claude Opus 5.5 (Anthropic, Claude Code): synced the Project 2 library (patches 002–003); after the real run, found that the focus check covered only 4 of 15 frames (Part 1, failure mode 3) and that the 4077 DN ceiling did not hold per pixel; resynced the tracker (patch 005).
 - *(add tools and what they did for later parts)*
 
 **Credit.** Course material and code adapted from Professor James McNames' EE 513 notebooks and `psu_imaging.py` are credited in the source files where used.
@@ -129,7 +130,7 @@ Outputs (written under the `--out` folder; the default is `output/Project3/linea
 - **Numbers I am not using:** the script's overall responsivity scatter (5.55%) and fitted change over the session (-1.78%, Spearman rho -0.43, p = 0.0153) are dominated by the dim-point cluster, which has its own problem. The bookend reading is the cleaner drift estimate. Order and exposure were only weakly related here (rho -0.25), so the order/exposure comparison is informative.
 
 **Failure modes I actually hit, in order:**
-1. **Clip detection blind to the real ceiling.** Set A's top exposures plateau at a mean signal of 0.9949, which I derive as about 4077 DN. It is not the 4095 in `camera_specs.py`. My first clip check looked for 1.0, so it missed these frames. The four excluded points were caught by the 0.9 cutoff. Fixed with `clip_level=0.99`. **TODO: recheck the saturation value in `camera_specs.py`.**
+1. **Clip detection blind to the real ceiling.** Set A's top exposures plateau at a mean signal of 0.9949, which I derive as about 4077 DN. *(Update, Part 1: on the ISO 200 bracket, red and blue clip per pixel at exactly 4095 DN, the declared white level. So 4077 is a clipped-patch mean, not a per-pixel ceiling. Green is still unmeasured; see Part 1.)* It is not the 4095 in `camera_specs.py`. My first clip check looked for 1.0, so it missed these frames. The four excluded points were caught by the 0.9 cutoff. Fixed with `clip_level=0.99`. **TODO: recheck the saturation value in `camera_specs.py`.**
 2. **Black-level error labeled as a tone curve.** A synthetic 12 DN offset biased the exponent to 1.037 and was called `NOT LINEAR`. Fixed by adding `line_resid` and the `LINEAR WITH OFFSET` verdict in `analyze_curves`, with a test.
 3. **False flicker warning on Set B.** The 14.5% spread at 0.0001 s was 0.07 DN on a signal of about 0.5 DN above black, so a percentage meant nothing there. Fixed by reporting DN, and a percent only above `min_dn`, in `check_series`. **Verified on the rerun:** the spurious 14.5% no longer appears.
 4. **Possible mains ripple in Set B (suggestive only, and weaker than it looks).** The ripple heuristic in `check_series` fired: median spread 0.04% at whole multiples of 1/120 s versus 0.54% elsewhere. But every whole-multiple exposure in this set is also a long exposure, so "low spread at whole multiples" is confounded with "ripple averages out in a longer exposure". The whole-multiple points also are not exactly zero (0.025 s: 0.76%, 0.25 s: 1.01%), and those two are the multi-frame groups, which point to drift. Not a flicker measurement. To separate it, test short exposures that are whole multiples of 1/120 s (for example 1/120 s itself) against nearby non-multiples.
@@ -223,6 +224,14 @@ Limit of the test, stated as in the write-up: a value near 0 would have said no 
 ## Part 1: Capture and loading the bracket
 
 - **Capture log location:** *(TODO)*
+- **Scene (Q2):** a shiny ornament in a lit Christmas tree (steady colored lights, no blinking) in
+  front of a window; outside, a lit porch and a street light (indirect), plants and the porch
+  structure. Overhead mains lights off (Q8). Nothing moves, except possibly a garage door a couple
+  of hundred meters away and well out of focus during one ISO set (Q7).
+- **Sets (Q2, Q4):** `Bracket_Dark_ISO200`, `ISO400`, `ISO1000`, `ISO2000` on a tripod (small shifts,
+  so align; Q6), `Bracket_Dark_ISO400_Handheld`, and `Bracket_at_Dusk_ISO10000` (handheld practice
+  set under a darkening sky; ambition only). Each bracket is 1 s to 1/8000 s in 1-stop steps plus
+  1/10000 s. No shutter time repeats within a set, so the reference burst is shot separately (Q6).
 - **Capture order:** frames are sorted by EXIF `ExposureTime` (`hdr.load_bracket`), not by file
   name. A test checks this with names deliberately out of order.
 
@@ -246,6 +255,14 @@ Limit of the test, stated as in the write-up: a value near 0 would have said no 
   in the difference; noise alone is featureless.
 - **Bracket figure in gray (green planes), not color.** It is a diagnostic of clipped and dim
   pixels; color starts at the merge (Q5).
+- **Color pipeline (Q5):** merge each Bayer plane, then demosaic, white balance and CCM with Project
+  2's ISP. The colored tree lights are the point of the scene.
+- **No short-exposure trust rule (Q8):** no mains lamp was on, and the tree lights showed no
+  flicker or banding at 1/10000 and 1/8000 s.
+- **Alignment (Q10):** Project 2's phase correlation first; notebook B's pyramid only as a
+  cross-check.
+- **Ambition (Q12):** robust merge on a same-exposure burst with movement; fallback, a second ISO.
+- **Deadline (Q1):** Thu Dec 10, 5:00 pm, with a few hours of margin.
 - **stdout width:** `report.WIDTH` set to 95 (it was 100 in Projects 1 and 2), per the project
   instructions.
 
@@ -253,9 +270,26 @@ Limit of the test, stated as in the write-up: a value near 0 would have said no 
 - **Comparing each end frame with the middle frame for focus.** In the window where an end frame
   is best, the middle frame is clipped (bright areas) or pure noise (dark areas), so the
   comparison shows nothing. Found by rendering the figure on a synthetic bracket.
-- **Trusting the declared white level (4095)** as the clip level (Part 0 failure mode 1).
+- **Assuming any fixed clip level**, 4095 or 4077. It is measured per plane instead. On this
+  bracket the measurement agreed with the declared 4095 for red and blue.
 
 **Verification:** see the index below (`tests/test_hdr.py`).
+
+**Results on the real bracket** (`misc/proj3_bracket_output.txt`, ISO 200, Dec 9)
+- 15 frames, 1/10000 s to 1 s, 13.3 stops. Steps are 1.00 stop, except 0.32 (1/10000 to 1/8000 s)
+  and about 1.06 where EXIF reports 1/60, 1/30 and 1/15 s, the nominal values. 1511 × 2015 per
+  Bayer plane.
+- File numbers run in reverse exposure order (APC_1107 = 1 s, APC_1129 = 1/10000 s), with gaps
+  (tracker Q15).
+- Black 527.52, 527.51, 527.51, 527.46 DN (R, G1, G2, B; Project 2 dark frames);
+  K = 0.7897 ± 0.0032 DN/e⁻ (Project 2 PTC).
+- Clip plateau: **4095 DN** in R at 1 s and in B at 1/4, 1/2 and 1 s. Green never clipped on 0.1% of
+  the pixels, so no green plateau was found and green falls back to 4095 (tracker Q17).
+- Clipped blocks: 0.1% at 1/60 s, rising to 1.6% at 1 s; none at 1/125 s or shorter. Dim blocks
+  (under 10 e⁻): ≥ 88% of the frame at 1/125 s and shorter, 1.3% at 1/8 s, 0 from 1/4 s.
+  Median signal 391 e⁻ at 1 s.
+- Focus check: the first frame (window at sensor row 1228, col 716) was compared with 1/8000 s,
+  the last (row 1830, col 3492) with 1/8 s. See failure mode 3.
 
 **Failure modes found**
 1. **A false clip level on frames that never clipped.** Notebook A's rule takes the most common
@@ -268,10 +302,17 @@ Limit of the test, stated as in the write-up: a value near 0 would have said no 
 2. **Focus window off the frame.** `burst.find_detail_crop` returns a corner off the frame when
    every window holds a clipped pixel. Fixed with a fallback to the most detailed window,
    clipping allowed (`hfig.focus_check_window`), with a test.
+3. **The focus check covered 4 of the 15 frames.** Each end frame's window is where that frame
+   shows the scene best: light cores for 1/10000 s, shadows for 1 s. So the two windows differ, by
+   design. The reference must have no clipped block and a median of at least 100 e⁻ in the window.
+   For the first frame's window, no frame longer than 1/8000 s met that (the search runs from the
+   far end inward), so the reference was the adjacent frame, 0.32 stops away. Frames 1/4000 s to 1/15 s were never compared. The
+   assignment's failure (focus moved after the first frame) could pass unseen. Found on the real
+   run. Proposed fix: every frame in one fixed window (tracker Q14).
 
 **Open questions**
-- The real bracket's clip level per plane: does it sit at 4077 DN in every channel, as Part 0
-  found for green?
+- Green's clip level (tracker Q17): green never formed a plateau, so 4095 is assumed.
+- The focus-check redesign (tracker Q14).
 
 **Code:** `project3.py :: run_bracket, check_lens`; `my_library/hdr.py :: load_bracket,
 clip_level, bracket_clip_levels, clipped_mask, electrons_per_pixel, dim_mask, conversion_gain,
@@ -350,7 +391,7 @@ done yet.
 | ✅ | tested | Frames sorted by exposure, mixed ISO refused, K from PTC then NoiseProfile | Fake files with known metadata | Exact | `tests/test_hdr.py` |
 | ✅ | tested | Focus window avoids clipped areas; reference frame choice | Synthetic scenes with known light | Exact (1/4 s reference, worked by hand in the test) | `tests/test_hdr.py` |
 | ✅ | tested | `run_bracket` end to end: outputs written, every printed line ≤ 95 characters | Synthetic 7-frame bracket | Pass | `tests/test_hdr.py` |
-| ⬜ | measured | The real ISO 200 bracket: clip levels, clipped and dim shares, focus at both ends | My captures | | Part 1 |
+| ✅ | measured | The real ISO 200 bracket: clip levels, clipped and dim shares, focus at both ends | My captures; declared white level | R and B clip at 4095 DN (= declared); green unmeasured; 1.6% clipped at 1 s; focus check covered 4 of 15 frames (failure mode 3) | Part 1 |
 | ⬜ | planned | Laplacian pyramid rebuild | Exact to float rounding | | `tests/test_hdr.py` |
 | ⬜ | planned | Radiance merge | Synthetic bracket with known E | | `tests/test_hdr.py` |
 | ⬜ | planned | Merged noise propagation | Monte Carlo over simulated brackets | | `tests/test_hdr.py` |
@@ -370,6 +411,7 @@ done yet.
 - What causes the neighbor correlation (capture-pipeline sharpening, DNG writer, or a sensor or readout effect), and whether it changes with signal level.
 - Whether the Project 1 single-frame dynamic range (10.93 stops, measured on Set A at ISO 64 under changing light) is a usable comparison point for a bracket at a different ISO. It is processed like the current files, but it was not measured under the same conditions.
 - Whether Project 2's ISO 200 PTC and dark frames still describe the Project 3 captures (same camera and app; Lightroom may have updated since).
-- Whether any tree lights blink. In a bracket each channel clips at a different exposure, so a blinking light could come out a color that was never there.
+- ~~Whether any tree lights blink.~~ Answered (Q2, Q8): steady, with no flicker seen at 1/10000 s.
+- Where green clips. If below 4095 DN, green-clipped pixels near the lights would pass as unclipped (tracker Q17).
 - Whether translation-only alignment is enough for the handheld set (the assignment reports up to 2° rotation from touching the screen).
 - *(add as they come up)*
