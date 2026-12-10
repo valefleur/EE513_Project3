@@ -107,14 +107,14 @@ all images from the same camera: ('iPhone 16 Pro Max back camera 6.765mm f/1.78'
 
   CHECK 4a -- linearity per patch and green plane (weighted fits, 95% CIs)
   ========================================================================
-    patch       plane   n              exponent     intercept (DN)  max res %  verdict
-    ----------  -----  --  --------------------  -----------------  ---------  -------
-    sill left      G1  15  1.001 [0.990, 1.014]  +0.0 [+0.0, +0.0]       0.24   linear
-    sill right     G1  15  1.002 [1.001, 1.010]  +0.0 [+0.0, +0.0]       0.24   linear
-    flat white     G1  15  1.002 [0.996, 1.014]  +0.1 [+0.1, +0.1]       0.94   linear
-    sill left      G2  15  1.001 [0.997, 1.008]  +0.0 [+0.0, +0.0]       0.10   linear
-    sill right     G2  15  1.002 [1.001, 1.009]  +0.0 [+0.0, +0.0]       0.24   linear
-    flat white     G2  15  1.002 [0.999, 1.013]  +0.1 [+0.1, +0.1]       0.55   linear
+    patch       plane   n              exponent           intercept (DN)  max res %  verdict
+    ----------  -----  --  --------------------  -----------------------  ---------  -------
+    sill left      G1  15  1.001 [0.990, 1.014]  +0.024 [+0.003, +0.045]      0.239   linear
+    sill right     G1  15  1.002 [1.001, 1.010]  +0.023 [+0.002, +0.043]      0.245   linear
+    flat white     G1  15  1.002 [0.996, 1.014]  +0.077 [+0.064, +0.090]      0.936   linear
+    sill left      G2  15  1.001 [0.997, 1.008]  +0.026 [+0.008, +0.046]      0.103   linear
+    sill right     G2  15  1.002 [1.001, 1.009]  +0.024 [+0.004, +0.045]      0.244   linear
+    flat white     G2  15  1.002 [0.999, 1.013]  +0.078 [+0.066, +0.091]      0.548   linear
   n = exposures used (signal under 0.9 of the span, no clipped pixels). Exponent: slope of log
       signal vs. log time over points above 1% of the span (1 = linear). Intercept: black-level
       error in DN. max res %: largest miss of the best line through the origin, as % of the top

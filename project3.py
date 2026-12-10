@@ -54,12 +54,12 @@ EXPECTED_LENS = "iPhone 16 Pro Max back camera 6.765mm f/1.78"
 BLACK_LEVEL_DN = 527.45
 # Crops in full-frame sensor pixels (row, col, height, width), measured on the landscape image.
 # The ornament crop from the To Do (738, 525, 1020 x 1020) extended up and left to take in the
-# green bulb at row 340, col 506 near where the ornament hangs (tracker Q17). Adjust by eye.
+# green bulb near where the ornament hangs (now probed at row 610, col 800; tracker Q17).
 ORNAMENT_CROP = (560, 450, 1460, 1100)
 ORNAMENT_ZOOM = (1150, 675, 500, 500)    # centre of the To Do's ornament crop, shown at full size
 BULB_PROBES = [("bulb_340_506", 610, 800)]   # green bulb that should clip (tracker Q17)
-# Linearity patches that never clip. The sill (2094, 2298, 119 x 435) has one plant branch
-# across it, so it is split into halves; move the split to sit either side of the branch.
+# Linearity patches that never clip: two sill patches either side of the plant branch, and the
+# flat white (moved from the To Do's 668, 3684, which read curved; tracker Q21).
 LINEARITY_PATCHES = [("sill left", (2475, 2298, 118, 200)), ("sill right", (2550, 2530, 100, 180)),
                      ("flat white", (1060, 3690, 254, 230))]
 def named_crops():
@@ -304,16 +304,16 @@ def run_linearity(args, state):
     for r in res.itertuples():
         if np.isfinite(getattr(r, "slope", np.nan)) and not np.isfinite(r.exponent):
             rows.append([names[r.patch], f"G{r.green + 1}", r.n_points, "- (dim)",
-                         f"{r.intercept_dn:+.1f} [{r.intercept_dn_lo:+.1f}, {r.intercept_dn_hi:+.1f}]",
-                         f"{100 * r.max_resid:.2f}", "no exp."])
+                         f"{r.intercept_dn:+.3f} [{r.intercept_dn_lo:+.3f}, {r.intercept_dn_hi:+.3f}]",
+                         f"{100 * r.max_resid:.3f}", "no exp."])
             continue
         if not np.isfinite(getattr(r, "slope", np.nan)):
             rows.append([names[r.patch], f"G{r.green + 1}", r.n_points, "-", "-", "-", short_verdict(r.verdict)])
             continue
         rows.append([names[r.patch], f"G{r.green + 1}", r.n_points,
                      f"{r.exponent:.3f} [{r.exponent_lo:.3f}, {r.exponent_hi:.3f}]",
-                     f"{r.intercept_dn:+.1f} [{r.intercept_dn_lo:+.1f}, {r.intercept_dn_hi:+.1f}]",
-                     f"{100 * r.max_resid:.2f}", short_verdict(r.verdict)])
+                     f"{r.intercept_dn:+.3f} [{r.intercept_dn_lo:+.3f}, {r.intercept_dn_hi:+.3f}]",
+                     f"{100 * r.max_resid:.3f}", short_verdict(r.verdict)])
     report.table(["patch", "plane", "n", "exponent", "intercept (DN)", "max res %", "verdict"], rows)
     report.say("n = exposures used (signal under 0.9 of the span, no clipped pixels). Exponent: slope of "
                "log signal vs. log time over points above 1% of the span (1 = linear). Intercept: "
@@ -358,7 +358,7 @@ def run_linearity(args, state):
         [[names[p] for p in fit["patch"]], [f"G{g + 1}" for g in fit["green"]], [str(n) for n in fit["n_points"]],
          [f"{e:.3f} [{lo:.3f}, {hi:.3f}]" if np.isfinite(e) else "--"
           for e, lo, hi in zip(fit["exponent"], fit["exponent_lo"], fit["exponent_hi"])],
-         [f"{e:+.1f} [{lo:+.1f}, {hi:+.1f}]" for e, lo, hi in zip(fit["intercept_dn"], fit["intercept_dn_lo"],
+         [f"{e:+.3f} [{lo:+.3f}, {hi:+.3f}]" for e, lo, hi in zip(fit["intercept_dn"], fit["intercept_dn_lo"],
                                                                   fit["intercept_dn_hi"])],
          [f"{100 * m:.2f}" for m in fit["max_resid"]],
          [short_verdict(v) if np.isfinite(e) else "no exponent" for v, e in zip(fit["verdict"], fit["exponent"])]],

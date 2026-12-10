@@ -1,0 +1,59 @@
+
+=================== linearity ===================
+all images from the same camera: ('iPhone 16 Pro Max back camera 6.765mm f/1.78', 6.765, 24, (256, 144))
+  Bracket: images/iPhone16/Lightroom/Project3/Bracket_Dark_ISO200, 15 frames, ISO 200, iPhone
+      16 Pro Max back camera 6.765mm f/1.78
+  Shutter 1/10000 s to 1 s: 13.3 stops; spacing 0.32 to 1.06 stops
+  Planes 1511 x 2015 per Bayer channel; black 527.52, 527.51, 527.51, 527.46 DN (dark frames,
+      ISO 200)
+  K = 0.7897 +/- 0.0032 DN/e- (photon transfer at ISO 200, calibration/); read noise 2.87 e-
+  Electrons below are noise-equivalent (per-pixel SNR); physical counts use K x S = 0.4659
+      DN/e- (S = 0.59).
+
+  CHECK 4a -- linearity per patch and green plane (weighted fits, 95% CIs)
+  ========================================================================
+    patch       plane   n              exponent           intercept (DN)  max res %  verdict
+    ----------  -----  --  --------------------  -----------------------  ---------  -------
+    sill left      G1  15  1.001 [0.990, 1.014]  +0.024 [+0.003, +0.045]      0.239   linear
+    sill right     G1  15  1.002 [1.001, 1.010]  +0.023 [+0.002, +0.043]      0.245   linear
+    flat white     G1  15  1.002 [0.996, 1.014]  +0.077 [+0.064, +0.090]      0.936   linear
+    sill left      G2  15  1.001 [0.997, 1.008]  +0.026 [+0.008, +0.046]      0.103   linear
+    sill right     G2  15  1.002 [1.001, 1.009]  +0.024 [+0.004, +0.045]      0.244   linear
+    flat white     G2  15  1.002 [0.999, 1.013]  +0.078 [+0.066, +0.091]      0.548   linear
+  n = exposures used (signal under 0.9 of the span, no clipped pixels). Exponent: slope of log
+      signal vs. log time over points above 1% of the span (1 = linear). Intercept: black-level
+      error in DN. max res %: largest miss of the best line through the origin, as % of the top
+      of the range. '- (dim)' / 'no exp.': under 3 points above 1% of the span, so no exponent
+      and no verdict. Fits weighted by each exposure's expected noise plus the scatter in 4c;
+      CIs by parametric bootstrap.
+
+  CHECK 4c -- scatter beyond the noise model (straight line, free intercept)
+  ==========================================================================
+    patch       plane   n  chi2 / dof        p  scatter %
+    ----------  -----  --  ----------  -------  ---------
+    sill left      G1  15  109.4 / 13  2.5e-17       1.30
+    sill right     G1  15  103.2 / 13    4e-16       0.36
+    flat white     G1  15  279.3 / 13    5e-52       0.98
+    sill left      G2  15  103.4 / 13  3.6e-16       0.57
+    sill right     G2  15  101.1 / 13    1e-15       0.39
+    flat white     G2  15  471.5 / 13  1.7e-92       0.72
+  chi2 / dof: the line against temporal noise alone (K, read noise, S = 0.59, patch size).
+      Small p: the frames scatter more than noise allows (drift, flicker, exposure-time error,
+      or curvature). scatter %: the extra relative scatter per frame that makes chi2 = dof; it
+      is added to each point's weight.
+
+  CHECK 4b -- dim end: worst relative error from the through-origin line
+  ======================================================================
+    patch       plane  worst %      at  DN above black  points
+    ----------  -----  -------  ------  --------------  ------
+    sill left      G1     -0.9   1/8 s             118       6
+    sill right     G1     -0.7  1/30 s              28       6
+    flat white     G1     -1.6  1/15 s              53       6
+    sill left      G2     -0.8   1/8 s             118       6
+    sill right     G2     -0.7  1/30 s              28       6
+    flat white     G2     -1.4  1/15 s              53       6
+  Responsivity, sill left, G1, 6 frames at least 20 DN above black: scatter 0.33% (std),
+      Spearman rho vs. exposure +0.31. Capture order vs. exposure: rho -1.00, so drift and an
+      exposure-dependent error cannot be told apart here.
+  Wrote output/project3/linearity/: linearity_loglog.png, linearity_error.png,
+      linearity_fits.csv, linearity_fits.txt, linearity_levels.csv, linearity_responsivity.csv

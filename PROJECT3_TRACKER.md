@@ -17,60 +17,55 @@ grade or the write-up) · **ambitious** (the 3 ambition points; one solid item i
 
 ---
 
-## Where things stand (Wed Dec 9, 9 pm)
+## Where things stand (Thu Dec 10, 12:30 am)
 
 **Done**
 
-- Tracker and gap review; Q1–Q17 answered ([[#Answered questions]]).
+- Tracker and gap review; Q1–Q19 answered ([[#Answered questions]]).
 - Project 2 library, calibration and tests synced (patch 002); no `results.json` (patch 003).
 - Bracket loading, clip levels, per-frame summary and bracket figure (patch 004).
-- Focus check on every frame, ceiling table and linearity step (patch 006), **run on
-  `Bracket_Dark_ISO200`** (`misc/proj3_bracket_linearity_output.txt`).
-- Patch 007 (waiting on a run; 241 tests pass):
-  - **`--crops`:** every crop outlined on the frame, and each crop at full resolution (Q18).
-  - **Two linearity figures** with captions, replacing Part 0's six-panel figure.
-- Tonight's shoot: reference and movement bursts at 1/8 s and 1/4 s, tripod and handheld (Q16).
+- Focus check on every frame, ceiling table and linearity step (patch 006); `--crops` and two
+  captioned linearity figures (patch 007); crops adjusted by eye (Q18).
+- Review of `project3.py`, `hdr.py` and `isp.py` for mathematical accuracy, and its fixes:
+  - **Clip threshold** 0.99 of the span (4059 DN) everywhere, replacing the 8 DN margin; **focus
+    gate** on the sharper frame only (patch 008b).
+  - **Noise correlation measured:** S = 0.590 of the per-pixel variance survives averaging;
+    ρ(G1, G2) = 0.212; K_true = 0.466 DN/e⁻ for physical counts. Linearity noise band and focus
+    noise term corrected (patch 009).
+  - **Weighted linearity fits** by the noise model plus fitted frame-to-frame scatter, with
+    parametric bootstrap-t CIs (patch 010); intercepts to 0.001 DN (patch 011).
+- All of it run on `Bracket_Dark_ISO200` (`misc/proj3_bracket_linearity_output.txt`,
+  `misc/neighbor_correlation_output.txt`). 256 tests pass, warnings as errors.
 
-**What the real bracket showed** (details in DECISIONS.md, Part 1)
+**What the real bracket showed** (details in DECISIONS.md, Parts 0, 1 and 1b)
 
 - 15 frames, 1/10000 s to 1 s (13.3 stops); 1-stop spacing, except 0.32 stops from 1/10000 to
   1/8000 s and about 1.06 stops where EXIF reports 1/60, 1/30 and 1/15 s.
 - Files are numbered in **reverse** exposure order (APC_1107 is 1 s, APC_1129 is 1/10000 s), with
-  gaps in the numbering (Q15). Sorting by EXIF handles the order.
-- Calibration: black 527.46–527.52 DN per channel (Project 2 dark frames), K = 0.7897 ± 0.0032 DN/e⁻
-  (Project 2 PTC), both at ISO 200.
-- [[Clipping|Clip level]]: **4095 DN per pixel** in R (1 s) and B (1/4 s to 1 s), the declared
-  white level. Part 0's "4077" was a clipped-patch mean, not a per-pixel ceiling. Green never
-  formed a plateau (no green clipping on ≥ 0.1% of pixels), so its ceiling is unmeasured (Q17).
-- A dark scene: at 1 s only 1.6% of blocks clip and the median is 391 e⁻. The brightest light cores
-  still clip at 1/60 s (0.1%) and are clean at 1/125 s. Below 1/125 s, ≥ 88% of each frame is dim.
-  So the scene needs about 1/125 s for the lights and ≥ 1 s for the shadows.
-- [[Capture order|Capture order]] is the **reverse** of exposure order (1 s first, 1/10000 s
-  last), so slow light drift and an exposure-dependent error look the same in this bracket
-  (talking point).
-- [[Focus check]] (patch 006): every pair reads 1.00–1.42, and three pairs are flagged
-  (1/4000→1/2000 s 1.34, 1/1000→1/500 s 1.42, 1/2→1 s 1.25). None shows the "well above 1, then
-  well below 1" pattern of one frame losing focus, so focus most likely held. All ratios also lean
-  above 1, which is unexplained (Q20).
-- **Green does reach 4095** (Q17): 1–4 green pixels sit within 8 DN of 4095 even at 1/10000 s
-  (likely hot pixels). By 1 s, about 4,500 per green plane are near 4095 but spread over the top
-  8 DN, with no single plateau value. The bulb probe at (340, 506) peaks at 1064 DN, so it misses
-  the bulb (Q18).
-- [[Linearity test|Linearity]] on the sill: **linear**. Left half exponent 1.001 [0.994, 1.012],
-  right half 1.002 [0.990, 1.022]; intercept 0.0 DN; largest residual 0.13–0.20% of the top of the
-  range. The sill is dim, so only 5 frames (1/15 s to 1 s) are at least 20 DN above black; there
-  the worst error is 0.6–0.8%.
-- The **flat white** patch is **curved**: exponent 0.763 [0.531, 0.998], intercept +93 DN, 26%
-  residual. It is probably not a uniform white patch in this scene (Q21).
+  gaps in the numbering (Q15). Sorting by EXIF handles the order. Capture order is the reverse of
+  exposure order, so slow drift and an exposure-dependent error look the same (talking point).
+- Calibration at ISO 200: black 527.46–527.52 DN per channel, K = 0.7897 ± 0.0032 DN/e⁻ per pixel
+  (Project 2 PTC). **The noise is filtered:** S = 0.590 [0.575, 0.603] (flat pair; the dark pair
+  agrees), so K_true = 0.466 DN/e⁻ and read noise 3.79 e⁻ for physical counts. Per-pixel SNR
+  and merge weights stay on K_PTC.
+- [[Clipping|Clip level]]: 4095 DN per pixel in R and B (the declared white level); clipped =
+  at or above 4059 DN. At 1 s, 2.4% of blocks clip; the median is 391 e⁻. Light cores clip down
+  to 1/60 s; below 1/125 s at least 88% of each frame is dim.
+- **Green near saturation misbehaves (Q17, now required):** the bulb probe (610, 800) is on the
+  bulb, and its largest green value _falls_ from 4095 DN (1/2000 s) to about 4018 DN (1/4 s to 1 s)
+  as exposure grows, under the 4059 DN threshold. Must be handled before the merge (Q22).
+- [[Linearity test|Linearity]]: **all six curves linear** (sill left, sill right, moved flat white;
+  G1 and G2). Exponents 1.001–1.002, intercepts +0.02 to +0.08 DN, largest residual 0.10–0.94%.
+  Every curve scatters more than noise allows (χ²/dof ≈ 8–36); the extra scatter is 0.36–1.30%
+  per frame. Sill left G1 scatters 2x more than G2, which drift cannot do (Q23).
+- [[Focus check]]: ratios 0.92–1.48, one pair flagged (1/1000→1/500 s, 1.48) without the
+  focus-slip pattern; 12 of 14 still read above 1 (Q20).
 
 **Next**
 
-- **You:**
-  - Apply patch 007 and run `uv run python project3.py --crops --linearity`.
-  - Look at `output/project3/crops/` and fix the crop constants (Q18, Q21).
-  - Look at `focus_zoom.png` for the flagged pairs (Q20).
-  - Capture logs (Q19).
-- **Me:** critical path 5 (alignment), then 6 (the color radiance map).
+- **You:** Q22 and Q23 below; capture logs.
+- **Me:** Q17/Q22 clip rule for green, then critical path 5 (alignment) and 6 (the color radiance
+  map).
 
 ---
 
@@ -92,26 +87,29 @@ finished and honestly evaluated beats an ambitious one at 60%.
 2. ✅ **First set: `Bracket_Dark_ISO200`** (Q3, Q11). Project 2 has its [[Photon transfer curve|PTC]]
    (K = 0.790 DN/e⁻, read noise 2.87 e⁻) and [[Dark frames|dark frames]] at ISO 200, and the
    Lightroom raw settings match.
-3. 🟡 **Bracket loaded and checked** (patches 004 and 006, run Dec 9). `uv run python project3.py
+3. ✅ **Bracket loaded and checked** (patches 004, 006, 008b; run Dec 10). `uv run python project3.py
 --bracket` sorts by EXIF `ExposureTime`, reports the [[Clipping|clip level]] (code uses 4095 DN,
    Q17) and the per-frame largest values, and writes:
    - the per-frame table and the bracket figure (notebook A, part 2);
    - the [[Focus check|focus check]]: `focus_frames.png` (every frame over the ornament crop),
      `focus_zoom.png` (full resolution) and the per-pair sharpness ratio (check 3c).
 
-   Results are under "Where things stand". **Open:** the crop positions (Q18) and the ratios'
-   lean above 1 (Q20).
+   Results are under "Where things stand". Crops settled (Q18). **Open:** green near saturation
+   (Q17, Q22; required before the merge) and the ratios' lean above 1 (Q20).
 
-4. 🟡 **[[Linearity test]]** (patches 006 and 007). `uv run python project3.py --linearity` fits
+4. ✅ **[[Linearity test]]** (patches 006, 007, 010, 011). `uv run python project3.py --linearity` fits
    signal vs. exposure time on the sill halves and the flat white, reusing `linearity_test.py`'s
    fits on the bracket in memory. It writes checks 4a and 4b, `linearity_fits.txt` (LaTeX), and
    two figures with captions:
    - `linearity_loglog.png`: signal vs. time per patch, which should be slope 1;
    - `linearity_error.png`: each frame's % error, with the noise-model error bars.
 
-   **Result: the sill is linear** (exponent 1.001 [0.994, 1.012]). **Open:** the flat white patch
-   (Q21).
-   4b. 🟡 **Crop check** (patch 007). `uv run python project3.py --crops` outlines every crop on the
+   Fits are weighted by the noise model (K, read noise, S = 0.590, patch size) plus a fitted
+   frame-to-frame scatter (check 4c), with parametric bootstrap-t CIs.
+
+   **Result: all six curves linear** (exponents 1.001–1.002, intercepts +0.02 to +0.08 DN); the
+   moved flat white settles Q21. **Open:** sill left G1 vs. G2 scatter (Q23).
+   4b. ✅ **Crop check** (patch 007; crops adjusted, Q18). `uv run python project3.py --crops` outlines every crop on the
    frame and shows each crop at full resolution, in rough color (`output/project3/crops/`), so the
    constants at the top of `project3.py` can be adjusted (Q18).
 
@@ -193,24 +191,24 @@ behind. Overhead mains lights off (Q8).
 | ✅     | required | Sync Project 2 `my_library` and tests (critical path 1)                                                                                                                                                      | Project 2 repo, `my_library/` and `tests/`                                                                    |
 | 🟡     | required | `project3.py`: done: `build_parser`, constants, `check_lens`, steps loop sharing one loaded bracket (`load_state`), `--bracket`, `--linearity`. To do: `--data sample/full`                                  | Project 1 `project1.py`, Project 2 `project2.py :: build_parser, resolve_paths, announce`                     |
 | 🟡     | required | `my_library/hdr.py`: done: loading, clip level, masks, K, read noise, summary, ceiling table, focus ratios, linearity input. To do: pyramids, merge, Reinhard, Mertens weights, `fuse`; credit Prof. McNames | Notebook A (`gaussian_pyramid`, `laplacian_pyramid`, `collapse`, `merge`, `contrast`, `well_exposed`, `fuse`) |
-| 🟡     | required | Tests for `hdr.py` against known-good references: 21 so far (Part 1 and the linearity step); see Verification plan                                                                                           | Project 2 test layout                                                                                         |
+| 🟡     | required | Tests for `hdr.py` against known-good references: 25 so far (Part 1, the linearity step, the review fixes); 256 in the suite; see Verification plan                                                          | Project 2 test layout                                                                                         |
 | ⬜     | required | Committed sample: `.npy` crop of one bracket, under 100 MB total; one command runs on it                                                                                                                     | Project 2 `sample_data.export_burst_crop`, `load_burst_sample`                                                |
 | 🟡     | required | LaTeX tables to `.txt` under `output/project3/`                                                                                                                                                              | `latex_formatter.generate_table`                                                                              |
 | 🟡     | optional | Tables as CSV via pandas; stdout wrapped at 95 characters (`report.WIDTH` set to 95)                                                                                                                         | `report.say`, `report.table`                                                                                  |
 
 ### Data and calibration
 
-| Status | Label    | Task                                                                                                                                                                                                                                                                               | Reuse                                                                                  |
-| :----- | :------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :------------------------------------------------------------------------------------- |
-| ✅     | required | Choose the set and the ISO (Q2, Q3)                                                                                                                                                                                                                                                |                                                                                        |
-| ✅     | required | Load the bracket as RGGB planes in DN; sort by EXIF `ExposureTime`                                                                                                                                                                                                                 | `burst.load_rggb_planes_dn`, `image_metadata.raw_metadata`                             |
-| ✅     | required | Focus check (Q14): run; no frame shows the focus-slip pattern; three pairs flagged high, ratios lean above 1 (Q20)                                                                                                                                                                 | `hdr.focus_ratios`, `hfig.plot_focus_frames`                                           |
-| ✅     | required | Black level and noise model at the bracket ISO (527.5 DN, K = 0.7897 DN/e⁻)                                                                                                                                                                                                        | Project 2 `calibration.load_calibration`, `black_levels`, `read_noise_floor`           |
-| ✅     | required | Clip level: code uses 4095 DN for every plane (Q17); plateaus and per-frame largest values reported (checks 3a, 3a+)                                                                                                                                                               | Notebook A `clip_level`; `hdr.ceiling_table`                                           |
-| 🟡     | required | Crops (sensor px, `project3.py` constants): ornament (300, 450, 1460 × 1100), zoom (1088, 876, 320 × 320), sill halves (2094, 2298) and (2094, 2516), each 118 × 216, flat white (668, 3684, 254 × 240), bulb probe (340, 506). `--crops` draws them all; adjust by eye (Q18, Q21) | `hdr.sensor_to_plane`, `hfig.plot_crop_locations`                                      |
-| 🟡     | required | Linearity: sill linear (exponent 1.001 [0.994, 1.012], residual ≤ 0.20%); flat white curved (Q21). Figures split and captioned (patch 007)                                                                                                                                         | `linearity_test.build_curves`, `analyze_curves`, `frame_ratios`; `hfig.plot_linearity` |
-| ⬜     | required | Capture log per set                                                                                                                                                                                                                                                                | `misc/shutter_speed_log_linearity_set.txt` format                                      |
-| ✅     | required | Plot the bracket with clipped and dark pixels marked (notebook A, part 2)                                                                                                                                                                                                          | Notebook A `marked`                                                                    |
+| Status | Label    | Task                                                                                                                                                                                                                                                                    | Reuse                                                                                                        |
+| :----- | :------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :----------------------------------------------------------------------------------------------------------- |
+| ✅     | required | Choose the set and the ISO (Q2, Q3)                                                                                                                                                                                                                                     |                                                                                                              |
+| ✅     | required | Load the bracket as RGGB planes in DN; sort by EXIF `ExposureTime`                                                                                                                                                                                                      | `burst.load_rggb_planes_dn`, `image_metadata.raw_metadata`                                                   |
+| ✅     | required | Focus check (Q14): run; no frame shows the focus-slip pattern. Dec 10 (new crop, ρ(G1, G2) = 0.212): 0.92–1.48, one pair flagged (1/1000→1/500 s), 12 of 14 above 1 (Q20). Gate on the sharper frame (patch 008b)                                                       | `hdr.focus_ratios`, `hfig.plot_focus_frames`                                                                 |
+| ✅     | required | Black level and noise model at the bracket ISO (527.5 DN, K = 0.7897 DN/e⁻ per pixel). Noise correlation: S = 0.590, ρ(G1, G2) = 0.212, K_true = 0.466 DN/e⁻ for physical counts (patch 009)                                                                            | Project 2 `calibration.load_calibration`, `black_levels`, `read_noise_floor`; `neighbor_correlation_test.py` |
+| ✅     | required | Clip level: 4095 DN for every plane (Q17); clipped = at or above 0.99 of the span, 4059 DN (patch 008b); plateaus and per-frame largest values reported (checks 3a, 3a+)                                                                                                | Notebook A `clip_level`; `hdr.ceiling_table`, `hdr.clip_threshold`                                           |
+| ✅     | required | Crops (sensor px, `project3.py` constants): ornament (560, 450, 1460 × 1100), zoom (1150, 675, 500 × 500), sill left (2475, 2298, 118 × 200), sill right (2550, 2530, 100 × 180), flat white (1060, 3690, 254 × 230), bulb probe (610, 800); adjusted by eye (Q18, Q21) | `hdr.sensor_to_plane`, `hfig.plot_crop_locations`                                                            |
+| ✅     | required | Linearity: all six curves linear, exponents 1.001–1.002, intercepts +0.02 to +0.08 DN, residual ≤ 0.94%; flat white moved (Q21). Weighted fits, scatter beyond noise 0.36–1.30% (patches 010, 011). Open: sill left G1 vs. G2 scatter (Q23)                             | `linearity_test.build_curves`, `analyze_curves`, `frame_ratios`; `hfig.plot_linearity`                       |
+| ⬜     | required | Capture log per set                                                                                                                                                                                                                                                     | `misc/shutter_speed_log_linearity_set.txt` format                                                            |
+| ✅     | required | Plot the bracket with clipped and dark pixels marked (notebook A, part 2)                                                                                                                                                                                               | Notebook A `marked`                                                                                          |
 
 ### Alignment
 
@@ -224,14 +222,15 @@ behind. Overhead mains lights off (Q8).
 
 ### Merge, noise and dynamic range
 
-| Status | Label    | Task                                                                                                                  | Reuse                                                                            |
-| :----- | :------- | :-------------------------------------------------------------------------------------------------------------------- | :------------------------------------------------------------------------------- |
-| ⬜     | required | [[Radiance map]] Ê = Σ z / Σ Δt over unclipped exposures; plot (part 3)                                               | Notebook A `merge`                                                               |
-| ✅     | required | Trust rule for short exposures under a mains lamp: **not needed** for these brackets (Q8)                             | DECISIONS.md Part 0                                                              |
-| ⬜     | required | Single-frame [[Dynamic range]] at SNR ≥ 1 and ≥ 10, best frame, with uncertainty                                      | `noise_measurement.dynamic_range_table`, `dynamic_range_at_snr`, `signal_at_snr` |
-| ⬜     | required | Merged noise by [[Noise propagation\|propagating]] shot + read noise through the merge; merged DR at SNR ≥ 1 and ≥ 10 | Notebook A "How much less noise?" cell; `dynamic_range_at_snr`                   |
-| ⬜     | required | Merged noise vs. the many-frame tripod reference, with the reference's residual noise                                 | `burst.half_split_noise_check`, `metrics.psnr_with_uncertainty`                  |
-| ⬜     | optional | [[Inverse-variance weighting\|Inverse-variance weights]] instead of Σz / Σt (they are the same for pure shot noise)   |                                                                                  |
+| Status | Label    | Task                                                                                                                                                                                                                                                                         | Reuse                                                                            |
+| :----- | :------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :------------------------------------------------------------------------------- |
+| ⬜     | required | **Clip rule for green near saturation** (Q17, Q22): the bulb's green falls 4095 → 4018 DN as exposure grows, under the 4059 DN threshold. Check the bulb's blocks per plane; if `clipped_mask` misses them, lower green's threshold or carry clipping up the exposure ladder | `hdr.clipped_mask`, `ceiling_table`                                              |
+| ⬜     | required | [[Radiance map]] Ê = Σ z / Σ Δt over unclipped exposures; plot (part 3)                                                                                                                                                                                                      | Notebook A `merge`                                                               |
+| ✅     | required | Trust rule for short exposures under a mains lamp: **not needed** for these brackets (Q8)                                                                                                                                                                                    | DECISIONS.md Part 0                                                              |
+| ⬜     | required | Single-frame [[Dynamic range]] at SNR ≥ 1 and ≥ 10, best frame, with uncertainty                                                                                                                                                                                             | `noise_measurement.dynamic_range_table`, `dynamic_range_at_snr`, `signal_at_snr` |
+| ⬜     | required | Merged noise by [[Noise propagation\|propagating]] shot + read noise through the merge; merged DR at SNR ≥ 1 and ≥ 10                                                                                                                                                        | Notebook A "How much less noise?" cell; `dynamic_range_at_snr`                   |
+| ⬜     | required | Merged noise vs. the many-frame tripod reference, with the reference's residual noise                                                                                                                                                                                        | `burst.half_split_noise_check`, `metrics.psnr_with_uncertainty`                  |
+| ⬜     | optional | [[Inverse-variance weighting\|Inverse-variance weights]] instead of Σz / Σt (they are the same for pure shot noise)                                                                                                                                                          |                                                                                  |
 
 ### Tone mapping and baselines
 
@@ -268,10 +267,10 @@ behind. Overhead mains lights off (Q8).
 
 ## After the deadline (winter break)
 
-| Status | Label    | Task                                                                                                                                                                                                                                                                                                                                                                          |
-| :----- | :------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| ⬜     | optional | Green's clip level (Q17): green reaches 4095 but piles up over the top 8 DN instead of on one value. Why the spread, and do the 1–4 green pixels at 4095 in every frame match Project 2's hot-pixel list? Does green saturate below 4095 DN? Use check 3a+ (largest green value, near-ceiling count, the bulb at 340, 506) and full-resolution crops. Mention in the write-up |
-| ⬜     | optional | A second focus window on the porch (Q14 answer), if the ornament crop alone is not convincing                                                                                                                                                                                                                                                                                 |
+| Status | Label    | Task                                                                                                                                                                                                                                                                                                  |
+| :----- | :------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| ➡️     | optional | Green's clip level (Q17): moved to required (Merge section, Q22) after the Dec 10 run showed the bulb's green falling below the clip threshold. Still for winter break: why green spreads over the top few DN, and whether its 7–12 near-ceiling pixels at 1/10000 s match Project 2's hot-pixel list |
+| ⬜     | optional | A second focus window on the porch (Q14 answer), if the ornament crop alone is not convincing                                                                                                                                                                                                         |
 
 ---
 
@@ -279,18 +278,21 @@ behind. Overhead mains lights off (Q8).
 
 Each new core function gets a test against something independent. Record results in DECISIONS.md.
 
-| Function                       | Compared against                                                                                                                                                      |
-| :----------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `laplacian_pyramid`/`collapse` | Exact rebuild to float rounding (notebook A, part 1)                                                                                                                  |
-| `merge`                        | Synthetic bracket with known E (notebook A `simulated_bracket` or `psu.simulate_capture`): E recovered within the predicted noise                                     |
-| merged noise propagation       | Monte Carlo over many simulated brackets: predicted vs. measured standard deviation                                                                                   |
-| merged DR                      | Analytic: with no clipping, DR gain = log2(Δt_max / Δt_min) when read noise dominates the dark end                                                                    |
-| Reinhard                       | Closed form: log-average maps to 0.18 / 1.18 before gamma; monotonic                                                                                                  |
-| Mertens `fuse`                 | OpenCV `cv2.createMergeMertens` on the same images (expect close, not equal: different constants)                                                                     |
-| alignment                      | Known synthetic shifts (Project 2 test already does this); add an exposure-scaled copy                                                                                |
-| focus ratio                    | Course sensor model: equally sharp frames read 0.96–1.00 once edge/noise ≥ 2; a frame blurred by σ = 2 px reads about 3 before and 0.25 after (`test_focus_ratios_*`) |
-| linearity input                | `linearity_test.py`'s own fits on a `psu` bracket: LINEAR, exponent 1 ± 0.02; the same bracket through a 1/2.2 gamma: NOT LINEAR                                      |
-| clip level                     | Synthetic frame with a known plateau                                                                                                                                  |
+| Function                        | Compared against                                                                                                                                                      |
+| :------------------------------ | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `laplacian_pyramid`/`collapse`  | Exact rebuild to float rounding (notebook A, part 1)                                                                                                                  |
+| `merge`                         | Synthetic bracket with known E (notebook A `simulated_bracket` or `psu.simulate_capture`): E recovered within the predicted noise                                     |
+| merged noise propagation        | Monte Carlo over many simulated brackets: predicted vs. measured standard deviation                                                                                   |
+| merged DR                       | Analytic: with no clipping, DR gain = log2(Δt_max / Δt_min) when read noise dominates the dark end                                                                    |
+| Reinhard                        | Closed form: log-average maps to 0.18 / 1.18 before gamma; monotonic                                                                                                  |
+| Mertens `fuse`                  | OpenCV `cv2.createMergeMertens` on the same images (expect close, not equal: different constants)                                                                     |
+| alignment                       | Known synthetic shifts (Project 2 test already does this); add an exposure-scaled copy                                                                                |
+| focus ratio                     | Course sensor model: equally sharp frames read 0.96–1.00 once edge/noise ≥ 2; a frame blurred by σ = 2 px reads about 3 before and 0.25 after (`test_focus_ratios_*`) |
+| linearity input                 | `linearity_test.py`'s own fits on a `psu` bracket: LINEAR, exponent 1 ± 0.02; the same bracket through a 1/2.2 gamma: NOT LINEAR                                      |
+| clip level                      | Synthetic frame with a known plateau                                                                                                                                  |
+| clip threshold                  | Hand-built frames: a green pixel at 4077 DN counts as clipped (done, patch 008b)                                                                                      |
+| noise correlation sum S, K_true | Sharpened synthetic noise with known Σh²; Poisson electrons through a known K: S, K, read noise within 2% (done, patch 009)                                           |
+| weighted linearity fit          | `scipy.optimize.curve_fit` (absolute sigma); simulated patch means; known scatter; CI coverage over 300 simulated brackets (done, patch 010)                          |
 
 ---
 
@@ -351,6 +353,12 @@ seen; ratios lean 1.0–1.4 above the simulator, cause open" and mask the warm p
 > really a bother). From what I can see things seem to remain steady, but I can only see about
 > a third of the bracket.
 
+**Q20 update (Dec 10):** with the new ornament crop, the 4059 DN clip threshold and ρ(G1, G2) =
+0.212, the ratios read 0.92–1.48; one pair is flagged (1/1000→1/500 s, 1.48), followed by 1.15,
+so no focus-slip pattern. 12 of 14 still read above 1. Correcting ρ(G1, G2) should lower ratios
+(a too-small noise term favours the noisier, shorter frame), but three things changed at once, so
+the run cannot say how much each did. Still open.
+
 **Q21. The flat white patch is curved** (exponent 0.763, +93 DN intercept, 26% residual), while
 the sill next to it is linear. That points at the patch, not the sensor: it may hold part of a
 light, an edge, or a partly clipped area. Does `crop_flat_white.png` show a uniform white area?
@@ -358,6 +366,32 @@ Your To Do noted the flat white is missing in the ISO 1000 and ISO 400 handheld 
 ISO 200 bracket at (668, 3684)?
 
 > A:
+
+_Update (Dec 10): the patch was moved to (1060, 3690, 254 × 230) and is linear (exponent 1.002,
+residual ≤ 0.94%). Settled unless you want to say what the old patch held._
+
+**Q22. The bulb's green goes down as the exposure goes up.** At the probe (610, 800) the largest
+green value is 4095 DN at 1/2000 s, 4068–4090 DN from 1/1000 s to 1/30 s, then 4046, 4029, 4018,
+4017, 4018 DN from 1/15 s to 1 s. A saturated pixel given more light should stay at the ceiling.
+From 1/4 s on it sits under the 4059 DN clip threshold, so the bulb counts as unclipped unless red
+or blue clip in the same block. Before the merge I'd like to (a) print the bulb's blocks per plane
+for the long frames, and (b) if green alone slips through, mark a block clipped in every frame
+longer than the first one where it clipped (the exposure ladder), which needs no threshold. Does
+the bulb look like a clipped white or green disc in `crop_probe_bulb_340_506.png` at 1 s, or does
+it show a darker centre?
+
+> A: I looked at APC_1107.dng since `crop_probe_bulb_340_506.png` is at 1/8000 s. It shows clipped
+> white for the green bulb.
+
+**Q23. Sill left: G1 scatters 2x more than G2** (1.30% vs. 0.57% per frame; the flat white's χ²
+is 279 vs. 472, the other way round). Drift, flicker and exposure-time error scale the whole frame,
+so they hit both greens alike. Both greens have the same dim-end error (−0.9% at 1/8 s), so the
+G1 excess is probably at the bright end: a warm or defective pixel, or a soft knee under the 0.9
+cutoff. Does `linearity_error.png` show one G1 point off at the long end of sill left? Worth
+chasing now, or a write-up footnote?
+
+> A: Yes, the error from k t for G1 in sill left is more negative than the same G2 error. I want to
+> push this investigation to winter break.
 
 ---
 
@@ -558,8 +592,18 @@ share of green within 20 DN of that maximum, in the 3a table. Add it?
   like an exposure-dependent error, and the two cannot be separated. Part 0 found up to 2% drift
   over a session. Next time: shoot the bracket in shuffled order, or repeat one exposure at the
   start and the end.
-- **The sill is linear on the real bracket**: exponent 1.001 [0.994, 1.012], residual ≤ 0.20%. This
-  is the proposal's linearity check on the HDR scene itself, not only the white-sheet test.
+- **The HDR scene itself is linear**: six curves (two sill patches and a white, both greens),
+  exponents 1.001–1.002, intercepts under 0.1 DN, residual ≤ 0.94%. Fitted with each exposure
+  weighted by its expected noise, because doubling exposures otherwise hand the fit to the two
+  longest frames; the CIs were checked for coverage on 300 simulated brackets (94%).
+- **The frames scatter 0.4–1.3% more than noise allows** (χ²/dof 8–36): drift, flicker or
+  exposure-time error, which the bracket's reverse order cannot separate.
+- **The DNG's noise is filtered, and that changes the electron count, not the SNR**: 41% of the
+  per-pixel noise variance averages away (S = 0.590, measured two ways, flat and dark agree). The
+  per-pixel PTC overstates the gain 1.69x: 0.790 vs. 0.466 DN/e⁻. SNR, merge weights and the
+  delivered images' DR use the per-pixel gain; full well (7,660 vs. 4,520 e⁻) needs the true one.
+- **A saturated green bulb reads lower with more light** (4095 → 4018 DN from 1/2000 s to 1 s), so
+  a fixed clip threshold misses it; a clip rule on the exposure ladder does not (Q22).
 - **Focus is checked on every frame, not just the ends**, with a sharpness ratio that subtracts
   the expected noise. The first version compared 4 of 15 frames; four simpler metrics failed on
   simulated data before this one worked (DECISIONS.md, Part 1).
@@ -592,19 +636,36 @@ share of green within 20 DN of that maximum, in the 3a table. Add it?
 - 2026-12-09: Patch 008: silenced the `All-NaN slice` warning from `hdr.bracket_clip_levels`
   (green never clips on the ISO 200 bracket). Harmless: the result was already correct.
   242 tests pass, with warnings treated as errors.
+- 2026-12-09: Review of `project3.py`, `hdr.py`, `isp.py` for mathematical accuracy. Valid
+  algorithms, correctly implemented, with one logic bug (focus gate), two assumptions (green clip
+  margin, electrons on a filtered-noise K) and three statistical points (unweighted fits, crude
+  bootstrap, dark frames only at 0.1 s). `isp.py`: no errors.
+- 2026-12-09: Patch 008b: clip threshold 0.99 of the span; focus gate on the sharper frame.
+  243 tests pass.
+- 2026-12-09: Patch 009: noise correlation sum S and K_true; G1–G2 term in the focus check;
+  linearity noise band. Run: S = 0.590, ρ(G1, G2) = 0.212, K_true = 0.466 DN/e⁻. 250 tests pass.
+- 2026-12-10: Patch 010: weighted linearity fits, fitted scatter, parametric bootstrap-t CIs.
+  256 tests pass.
+- 2026-12-10: Patch 011: intercepts to 0.001 DN; crop comments. Run: all six linearity curves
+  linear; bulb probe on the bulb, and its green falls below the clip threshold (Q22); focus
+  0.92–1.48 (Q20). Tracker and DECISIONS.md updated.
 
 ## Patch log
 
 Patches are numbered in sequence from here on (`005-...patch`, `006-...`), so they can be named
 from the command line. Earlier patches all came out as `0001-...`.
 
-| #   | Subject                                                               | Commit on `main`      |
-| :-- | :-------------------------------------------------------------------- | :-------------------- |
-| 001 | Add Project 3 tracker; index verifications in DECISIONS.md            | `2d59a44`             |
-| 002 | Sync my_library, calibration and library tests from Project 2         | `2cd22d5`             |
-| 003 | Remove leftover results.json references                               | folded into `2cd22d5` |
-| 004 | Load and check the ISO 200 bracket (critical path 3)                  | `fd611b3`             |
-| 005 | Resync tracker; credit Opus 5.5; correct the 4077 DN claim            | `262282f`             |
-| 006 | Focus check on every frame (Q14), ceiling table (Q17), linearity step | `d7bd219`             |
-| 007 | Crop-location figures; linearity figures split and explained          | `424a7f3`             |
-| 008 | Fix the All-NaN warning in `bracket_clip_levels`                       | this patch            |
+| #    | Subject                                                                                                                               | Commit on `main`          |
+| :--- | :------------------------------------------------------------------------------------------------------------------------------------ | :------------------------ |
+| 001  | Add Project 3 tracker; index verifications in DECISIONS.md                                                                            | `2d59a44`                 |
+| 002  | Sync my_library, calibration and library tests from Project 2                                                                         | `2cd22d5`                 |
+| 003  | Remove leftover results.json references                                                                                               | folded into `2cd22d5`     |
+| 004  | Load and check the ISO 200 bracket (critical path 3)                                                                                  | `fd611b3`                 |
+| 005  | Resync tracker; credit Opus 5.5; correct the 4077 DN claim                                                                            | `262282f`                 |
+| 006  | Focus check on every frame (Q14), ceiling table (Q17), linearity step                                                                 | `d7bd219`                 |
+| 007  | Crop-location figures; linearity figures split and explained                                                                          | `1d34440` (was `424a7f3`) |
+| 008  | Fix the All-NaN warning in `bracket_clip_levels`                                                                                      | folded into `1d34440`     |
+| 008b | Clip threshold 0.99 of span; focus gate on the sharper frame (file `patch_008_clip_fraction_focus_gate`; renamed here, 008 was taken) | `614b7b2`                 |
+| 009  | Noise correlation sum S, K_true, linearity band, G1/G2 focus term                                                                     | `0a4a126`                 |
+| 010  | Weighted linearity fits; parametric bootstrap-t CIs                                                                                   | `19aafd3`                 |
+| 011  | Intercepts to 2 decimals (3 in the run); weighted results recorded                                                                    | `e8ca440`                 |

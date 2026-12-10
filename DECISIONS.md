@@ -204,6 +204,37 @@ The frames of each pair were captured 1.2 s apart (B) and 0.7 s apart (A), and t
   dark pair (`--dark-folder`) and rho_12, and writes K_true; set `NOISE_CORR_SUM` and `G1G2_RHO`
   in project3.py from its output. Tests: synthetic sharpened Poisson noise with known sum h^2;
   K_true and read noise recovered within 2%.
+
+**Measured: how much noise variance survives averaging** (`misc/neighbor_correlation_output.txt`,
+ISO 200; 9 patches × 2 green planes of 128 × 128, 95% bootstrap CI over the 18 estimates)
+
+| Pair | S, lags ≤ 2 | S, binned 4/8/16 (1/n extrapolated) | ρ(G1, G2) |
+| :-- | :-- | :-- | :-- |
+| Flat, `APC_0912`/`APC_0913`, 1/6 s, 0.53 of span | 0.590 [0.575, 0.603] | 0.546 [0.489, 0.601] | 0.212 [0.207, 0.215] |
+| Dark, `APC_1008`/`APC_1009`, 0.1 s (Project 2 dark frames) | 0.608 [0.591, 0.627] | 0.614 [0.558, 0.679] | 0.205 [0.201, 0.209] |
+
+- **The two estimates of S agree** (the binned CI contains the lag-2 sum), so the correlation does
+  not reach much past lag 2.
+- **Flat and dark agree** (S CIs overlap at 0.591–0.603; ρ(G1, G2) CIs overlap at 0.207–0.209):
+  read noise and shot noise pass through the same filtering, so one S serves both terms.
+- **About 41% of the per-pixel noise variance disappears under averaging.** The per-pixel PTC
+  therefore overstates the gain by 1 / S = 1.69x.
+- **G1 and G2 of one Bayer block are correlated at 0.21**, so the mean of the two greens has 21%
+  more variance than var / 2. Set in `project3.py` as `NOISE_CORR_SUM = 0.590`, `G1G2_RHO = 0.212`.
+
+| Quantity | Per pixel (K_PTC, as delivered) | Unfiltered (K_true = K_PTC × S) |
+| :-- | :-- | :-- |
+| Conversion gain | 0.7897 ± 0.0032 DN/e⁻ | 0.4659 [0.4541, 0.4765] DN/e⁻ |
+| Read noise | 2.87 e⁻ | 3.79 e⁻ (dark-pair S) |
+| Full well (span 3567.5 DN / K) | 4,518 e⁻ | 7,657 e⁻ (my arithmetic) |
+| Full well / read noise | 10.62 stops | 10.98 stops (my arithmetic) |
+
+- **Use:** K_PTC for everything per pixel (SNR, merge weights, the dim threshold, single-frame DR
+  of the delivered files); K_true only for physical counts.
+- The two dynamic-range figures differ by log2(1 / √S) = 0.38 stops; that is a property of
+  counting, not of the files. Report the per-pixel one for this project.
+- **New puzzle:** the vendor `NoiseProfile` gives K = 0.920 DN/e⁻, now 2.0x the unfiltered K. The
+  tag's model is not explained by the filtering (it points the other way). Open.
 - **The Project 1 single-frame range (10.93 stops) was measured on the Set A flat fields**, which show the same neighbor correlation as Set B (about -0.08), so it is processed like the current files in that respect. It is still not a like-for-like baseline: Set A is ISO 64 under changing sunset light, and the bracket will use a different ISO (not yet chosen) and a steady lamp. Remeasure the single-frame range on current-setup files at the bracket ISO, as the proposal says, and report the Project 1 figure only as context.
 
 Limit of the test, stated as in the write-up: a value near 0 would have said no spatial filtering of the noise at lag 1 in the green plane at that signal level. It would not have ruled out processing at other scales or only at other signal levels, and this nonzero result is a real effect with an unidentified cause.
@@ -371,8 +402,7 @@ Failure modes 4–7 were all found on simulated data, before any real run.
   signature of a single defocused frame is absent. The lean above 1 is not reproduced on simulated
   data (0.96–1.00) and is not noise (edge-to-noise 4–134). Cause open (tracker Q20).
 
-**Open questions**
-- Green's clip level (tracker Q17): 4095 is used; the spread over the top 8 DN is a winter-break item.
+**Decided (patch 008b, `614b7b2`)**
 - **Clip threshold is now 0.99 of the span** (`hdr.CLIP_FRACTION`, `hdr.clip_threshold`), about
   4059 DN at ISO 200, replacing notebook A's 8 DN margin everywhere (masks, ceiling table, linearity
   patches). Green spreads over the top few DN and Part 0's clipped green patch averaged 4077 DN, so an
@@ -381,7 +411,36 @@ Failure modes 4–7 were all found on simulated data, before any real run.
   have edge energy above noise, so a frame blurred into its noise read "low SNR" instead of
   "check". Now its edge term is floored at 0 and the ratio is 0 or inf, flagged "check"
   (test_focus_ratios_flag_a_frame_whose_edges_sink_into_its_noise; fails on the old rule).
-- The crop positions, including the bulb probe (tracker Q18); `--crops` draws them (patch 007).
+- **Focus noise term uses ρ(G1, G2)** (patch 009, `0a4a126`): the mean of the two greens has
+  variance (1 + 0.212) / 2 of one plane's, not 1/2.
+
+**Results after patches 008b–011** (`misc/proj3_bracket_linearity_output.txt`, Dec 10; new crops,
+clip threshold 4059 DN, ρ(G1, G2) = 0.212)
+- **Clipped share** at 1 s is 2.4% of blocks (1.6% with the old 8 DN margin); 0.1% from 1/60 s to
+  1/15 s, none at 1/125 s and shorter. Dim shares and medians unchanged (391 e⁻ at 1 s).
+- **Ceiling (3a+):** pixels at or above 4059 DN at 1 s: 13,026 (G1), 12,691 (G2), 71,474 (R + B).
+  Even at 1/10000 s, 7 (G1) and 12 (G2) green pixels are there (hot pixels, as before).
+- **The bulb probe now lands on the bulb** (sensor 610, 800; Q18 settled): its largest green value
+  is 4062 DN at 1/10000 s and reaches 4095 at 1/2000 s.
+- **But the bulb's green gets *lower* as the exposure grows:** 4095 (1/2000 s), 4068–4090
+  (1/1000 s to 1/30 s), then 4046, 4029, 4018, 4017, 4018 DN (1/15 s to 1 s). More light should
+  never lower a saturated pixel. At 1/4 s and longer the largest green in the window is under the
+  4059 DN clip threshold, so the bulb's green would pass as unclipped unless another plane clips
+  in the same block. This is processing near saturation (cause open), and it matters for the
+  merge (tracker Q17).
+- **Focus (3c), ornament crop moved:** ratios 0.92–1.48. One pair flagged: 1/1000→1/500 s (1.48);
+  the next pair reads 1.15, not well below 1, so it is not the signature of one defocused frame.
+  12 of 14 pairs still read above 1 (Q20 open). The crop, the clip threshold and ρ(G1, G2) all
+  changed in this run, so the change from the Dec 9 numbers cannot be pinned on any one of them.
+  Expected direction of the ρ(G1, G2) fix: a too-small noise term inflates the noisier (shorter)
+  frame's edge energy more, pushing ratios above 1, so correcting it lowers them.
+
+**Open questions**
+- **Green near saturation (tracker Q17), now required before the merge:** the bulb's largest green
+  value falls from 4095 to about 4018 DN as exposure grows. A per-block rule using any plane
+  (`clipped_mask`) may still catch it through red or blue; check the bulb's blocks per plane. If
+  not, the merge needs a lower green threshold or a rule using the exposure ladder (a block that
+  was clipped in a shorter frame is clipped in every longer one).
 - Why the focus ratios lean above 1 (tracker Q20).
 
 **Code:** `project3.py :: load_state, run_bracket, check_lens`; `my_library/hdr.py :: load_bracket,
@@ -397,14 +456,15 @@ The proposal's linearity metric: the residual of signal vs. exposure time on a p
 clips, measured on the bracket itself (Part 0 measured it on a separate white-sheet series).
 
 **Decided**
-- **Reuse `linearity_test.py` unchanged**: `build_curves`, `analyze_curves` (fits, bootstrap 95% CIs
-  over exposure levels, verdicts), `frame_ratios` (responsivity) and `plot_results`. Only the input
+- **Reuse `linearity_test.py`**: `build_curves`, `analyze_curves` (fits, 95% CIs, verdicts; weighted
+  since patch 010), `frame_ratios` (responsivity) and `plot_results`. Only the input
   table is new: `hdr.bracket_patch_levels` builds it from the bracket already in memory, so the
   15 DNGs are read once.
-- **Patches**, sensor px: the sill (2094, 2298, 119 × 435) split into halves at col 2516, because
-  one plant branch crosses it (tracker Q18: move the split to the branch). Plus the flat white
-  (668, 3684, 254 × 240). A branch in a patch does not break linearity, since every unclipped pixel
-  of a static scene is proportional to Δt, but halves keep each patch more uniform.
+- **Patches**, sensor px: first the sill (2094, 2298, 119 × 435) split into halves at col 2516,
+  because one plant branch crosses it, and the flat white (668, 3684, 254 × 240). Now two sill
+  patches either side of the branch and a moved flat white (see Results). A branch in a patch does
+  not break linearity, since every unclipped pixel of a static scene is proportional to Δt, but
+  avoiding it keeps each patch more uniform.
 - **Signal** = (DN − black) / (4095 − black) per green plane, with the Project 2 dark-frame black.
 - **Printed** through `report.table`, not `linearity_test.print_report`, whose lines run to about
   110 characters (the limit is 95).
@@ -415,27 +475,55 @@ clips, measured on the bracket itself (Part 0 measured it on a separate white-sh
 construction) every curve is LINEAR with exponent 1 ± 0.02. The same bracket through a 1/2.2 gamma
 is NOT LINEAR.
 
-**Results** (`misc/proj3_bracket_linearity_output.txt`, ISO 200, 15 frames, 2000 bootstrap resamples)
+**Results** (`misc/proj3_bracket_linearity_output.txt`, Dec 10, ISO 200, 15 frames; weighted fits
+(patch 010), 2000 parametric-bootstrap replicates, bootstrap-t CIs, intercepts to 0.001 DN)
+
+Patches, sensor px (row, col, height × width): sill left (2475, 2298, 118 × 200), sill right
+(2550, 2530, 100 × 180), flat white (1060, 3690, 254 × 230).
 
 | Patch | Plane | Exponent [95% CI] | Intercept, DN [95% CI] | Max residual | Verdict |
 | :-- | :-- | :-- | :-- | :-- | :-- |
-| sill left | G1, G2 | 1.001 [0.994, 1.012] | +0.0 [−0.0, +0.1] | 0.13% | linear |
-| sill right | G1 | 1.002 [0.990, 1.022] | +0.0 [−0.1, +0.2] | 0.20% | linear |
-| sill right | G2 | 1.002 [0.991, 1.022] | +0.0 [−0.1, +0.2] | 0.19% | linear |
-| flat white | G1 | 0.763 [0.531, 0.998] | +92.6 [+0.0, +180.8] | 26.1% | curved |
-| flat white | G2 | 0.763 [0.532, 0.998] | +92.5 [+0.0, +180.7] | 26.0% | curved |
+| sill left | G1 | 1.001 [0.990, 1.014] | +0.024 [+0.003, +0.045] | 0.239% | linear |
+| sill left | G2 | 1.001 [0.997, 1.008] | +0.026 [+0.008, +0.046] | 0.103% | linear |
+| sill right | G1 | 1.002 [1.001, 1.010] | +0.023 [+0.002, +0.043] | 0.245% | linear |
+| sill right | G2 | 1.002 [1.001, 1.009] | +0.024 [+0.004, +0.045] | 0.244% | linear |
+| flat white | G1 | 1.002 [0.996, 1.014] | +0.077 [+0.064, +0.090] | 0.936% | linear |
+| flat white | G2 | 1.002 [0.999, 1.013] | +0.078 [+0.066, +0.091] | 0.548% | linear |
 
-- The sill is dim: only 1/15 s to 1 s (5 frames) are at least 20 DN above black. There the worst
-  relative error is 0.6% (left, 1/15 s, 25 DN) and 0.8% (right, 1/4 s, 96 DN). Responsivity
-  scatter is 0.39% over those 5 frames.
-- The flat white's worst error is +139% at 1/8 s (552 DN). A sensor nonlinearity would show on the
-  sill too, so the patch itself is suspect: it may not be a uniform white area in this scene, or
-  may be partly clipped (tracker Q21).
+| Patch | Plane | chi2 / dof (noise only) | p | Scatter beyond noise |
+| :-- | :-- | :-- | :-- | :-- |
+| sill left | G1 | 109.4 / 13 | 2.5e-17 | 1.30% |
+| sill left | G2 | 103.4 / 13 | 3.6e-16 | 0.57% |
+| sill right | G1 | 103.2 / 13 | 4e-16 | 0.36% |
+| sill right | G2 | 101.1 / 13 | 1e-15 | 0.39% |
+| flat white | G1 | 279.3 / 13 | 5e-52 | 0.98% |
+| flat white | G2 | 471.5 / 13 | 1.7e-92 | 0.72% |
+
+- **Every patch is linear**, the flat white included. Its earlier "curved" verdict (26% residual)
+  was the old patch at (668, 3684), not the sensor: moving it settles tracker Q21.
+- **Intercepts** are +0.02 DN (sill) and +0.08 DN (flat white), 0.001–0.002% of the span. Every
+  CI excludes 0, so the black level is detectably off, but by under 0.1 DN: negligible for the
+  merge. The CIs count temporal noise and a scatter proportional to signal only, not a
+  frame-to-frame black shift such as dark current growing with exposure, so they are optimistic.
+  The flat white's larger intercept is consistent with dark current or a warm pixel, not tested.
+- **Exponent CIs that exclude 1** (sill right, [1.001, 1.010]): statistically detectable, but 10x
+  inside the ±0.02 tolerance, so the verdict stands. Statistically detectable is not the same as
+  practically meaningful.
+- **Scatter beyond noise** is 0.36-0.57% on most curves, matching the responsivity scatter (0.33%,
+  sill left G1, 6 frames at least 20 DN above black). Every curve has chi2 far above its dof, so
+  noise alone does not explain the frame-to-frame spread.
+- **Dim end:** worst relative error -0.7% (sill right, 1/30 s, 28 DN) to -1.6% (flat white G1,
+  1/15 s, 53 DN).
 - Capture order is the reverse of exposure order (Spearman ρ = −1.00), so drift and an
   exposure-dependent error cannot be separated in this bracket.
 
-**Decided (patch 010): weighted fits and parametric CIs.** *(The results table above is from the
-unweighted fits; rerun to update it.)*
+**Open:** G1 and G2 of one patch should share drift, flicker and exposure-time error, which scale
+the whole frame, yet sill left reads 1.30% (G1) vs. 0.57% (G2) and the flat white's chi2 is 279
+vs. 472. Both sill-left greens have the same dim-end error (-0.9% at 1/8 s), so the G1 excess is
+likely at the bright end: a defective or warm pixel in the patch, or a soft knee below the 0.9
+cutoff. Check `linearity_error.png`, sill left G1, longest exposures.
+
+**Decided (patch 010): weighted fits and parametric CIs.**
 - **Weights.** Doubling exposures put almost all the leverage of an unweighted fit on the two or
   three longest frames, so the intercept was an extrapolation. Each exposure now has
   sd^2 = (K DN + (K read)^2 + 1/12) S / N_pix (`linearity_test.point_sd`; S = 0.590 from Part 0,
@@ -552,6 +640,14 @@ done yet.
 | ✅ | tested | Ceiling table, sensor-to-plane crops, read noise source | Hand-built frames and metadata | Exact | `tests/test_hdr.py` |
 | ✅ | tested | Both steps end to end: one load shared, all outputs written, lines ≤ 95 characters | Synthetic 9-frame bracket | Pass | `tests/test_hdr.py` |
 | ✅ | measured | Focus ratios, ceiling table and linearity on the real ISO 200 bracket | My captures; simulator (focus); noise-model error bars (linearity) | Sill linear (exponent 1.001 [0.994, 1.012]); flat white curved (patch suspect); no focus-slip pattern, ratios lean 1.00–1.42; green reaches 4095 | Parts 1, 1b |
+| ✅ | tested | Clip threshold as a fraction of the span; ceiling table counts at it | Hand-built frames (a green pixel at 4077 DN counts as clipped) | Exact | `tests/test_hdr.py` |
+| ✅ | tested | Focus check flags a frame whose edges sink into its noise | `psu` bracket with one edgeless frame; fails on the old gate | Both pairs "check", ratios > 10 and < 0.1 | `tests/test_hdr.py` |
+| ✅ | tested | Noise correlation sum S, binned ratio, G1–G2 correlation, K_true | Sharpened synthetic noise with known Σh²; Poisson electrons through a known K | S within 0.02–0.04 of 1/Σh²; K and read noise within 2% | `tests/test_neighbor_correlation_test.py` |
+| ✅ | tested | Focus noise term with correlated greens | `psu` flat field with G2 = G1 | Edge/noise 0 with ρ = 1, 1 with ρ = 0 (as predicted) | `tests/test_hdr.py` |
+| ✅ | tested | Weighted linearity fit, noise model, scatter, CIs | `scipy.optimize.curve_fit` (absolute sigma); simulated patch means; known 0.5% scatter; 300 simulated brackets | Exact to 1e-6; within 5%; recovered; CI coverage 94% (slope), 92–93% (intercept) | `tests/test_linearity_test.py` |
+| ✅ | measured | Noise correlation sum and K_true, ISO 200 | Two estimators; flat vs. dark pair | S = 0.590 [0.575, 0.603] (agree; flat ≈ dark); ρ(G1, G2) = 0.212; K_true 0.466 DN/e⁻ | Part 0 |
+| ✅ | measured | Weighted linearity on the real bracket, moved patches | Noise model (K, read, S, patch size) | All 6 curves LINEAR, exponents 1.001–1.002, intercepts +0.02 to +0.08 DN; scatter beyond noise 0.36–1.30% | Part 1b |
+| ✅ | measured | Bulb probe and focus after the clip and ρ fixes | Previous run | Probe on the bulb; its green falls 4095 → 4018 DN as exposure grows (Q17); focus 0.92–1.48, one pair flagged, no focus-slip pattern | Part 1 |
 | ⬜ | planned | Laplacian pyramid rebuild | Exact to float rounding | | `tests/test_hdr.py` |
 | ⬜ | planned | Radiance merge | Synthetic bracket with known E | | `tests/test_hdr.py` |
 | ⬜ | planned | Merged noise propagation | Monte Carlo over simulated brackets | | `tests/test_hdr.py` |
@@ -572,9 +668,11 @@ done yet.
 - Whether the Project 1 single-frame dynamic range (10.93 stops, measured on Set A at ISO 64 under changing light) is a usable comparison point for a bracket at a different ISO. It is processed like the current files, but it was not measured under the same conditions.
 - Whether Project 2's ISO 200 PTC and dark frames still describe the Project 3 captures (same camera and app; Lightroom may have updated since).
 - ~~Whether any tree lights blink.~~ Answered (Q2, Q8): steady, with no flicker seen at 1/10000 s.
-- Where green clips. If below 4095 DN, green-clipped pixels near the lights would pass as unclipped (tracker Q17).
+- Where green clips. The bulb's green falls from 4095 to about 4018 DN as exposure grows, below the 4059 DN threshold, so green-clipped pixels near the lights may pass as unclipped (tracker Q17; check before the merge).
 - Whether translation-only alignment is enough for the handheld set (the assignment reports up to 2° rotation from touching the screen).
 - Whether the focus ratio's remaining low-signal bias (to about 0.83 when edges are near the noise, on simulated data) is the same on real files, where sharpening (ρ ≈ −0.08 on flat fields) may act more strongly at edges.
 - Why the focus ratios lean above 1 on real files when the simulator gives 0.96–1.00.
-- Whether the flat white patch is uniform and unclipped in the ISO 200 bracket.
+- ~~Whether the flat white patch is uniform and unclipped in the ISO 200 bracket.~~ Answered: the moved patch (1060, 3690) is linear (Part 1b).
+- Why the vendor `NoiseProfile` K (0.920 DN/e⁻) is 2x the unfiltered K (0.466 DN/e⁻) (Part 0).
+- Why sill left G1 shows 2x the frame-to-frame scatter of G2 (Part 1b).
 - *(add as they come up)*
