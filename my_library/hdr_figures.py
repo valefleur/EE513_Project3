@@ -750,3 +750,43 @@ def plot_fusion_crops(res, labels, crops, path, show=False):
         plt.show()
     plt.close(fig)
     return path
+
+
+def plot_methods_grid(images, regions, path, caption, max_px=900, show=False):
+    """Display images side by side (columns) for each region (rows), each panel titled.
+
+    images : {title: (H, W, 3) gamma-encoded display image, 0..1}, all the same size.
+    regions : {row label: (row, col, h, w)} in image pixels; a region wider than max_px is shrunk
+    by area averaging for the figure (use the full image as one region for an overview). Regions
+    that do not fit are left out; with none left nothing is drawn and None is returned.
+    """
+    H, W = next(iter(images.values())).shape[:2]
+    regions = {k: v for k, v in regions.items() if v[0] + v[2] <= H and v[1] + v[3] <= W}
+    if not regions:
+        return None
+    ncol, col_w = len(images), 4.2
+    heights = [col_w * hh / ww for (_, _, hh, ww) in regions.values()]
+    total = sum(heights) + 0.5 * len(regions) + 1.3
+    fig = plt.figure(figsize=(ncol * col_w + 0.6, total))
+    gs = fig.add_gridspec(len(regions), ncol, height_ratios=heights, left=0.04, right=0.995, top=0.97,
+                          bottom=1.3 / total, wspace=0.03, hspace=0.12)
+    for row, (label, (r0, c0, hh, ww)) in enumerate(regions.items()):
+        for col, (title, img) in enumerate(images.items()):
+            panel = img[r0:r0 + hh, c0:c0 + ww]
+            if ww > max_px:
+                panel = cv2.resize(panel, (max_px, max(1, round(hh * max_px / ww))), interpolation=cv2.INTER_AREA)
+            a = fig.add_subplot(gs[row, col])
+            a.imshow(np.clip(panel, 0, 1), interpolation="antialiased")
+            a.set_xticks([]); a.set_yticks([])
+            for sp in a.spines.values():
+                sp.set_visible(False)
+            if row == 0:
+                a.set_title(title, fontsize=10)
+            if col == 0:
+                a.set_ylabel(label, fontsize=10)
+    _caption(fig, caption)
+    fig.savefig(path, dpi=150)
+    if show:
+        plt.show()
+    plt.close(fig)
+    return path

@@ -1208,6 +1208,100 @@ def exposure_fusion(get_image, n, levels=None, smooth_sigma=None, **weight_kw):
                 share=share / share.sum())
 
 
+def virtual_exposure_stops(Y, key=0.18, step=2.0, lo_pct=1.0, hi_pct=99.9, target=0.5):
+    """Exposure offsets k (stops) for virtual exposures s 2^k E of a radiance map.
+
+    s = key / exp(mean ln Y) (Reinhard's scale, reinhard_global). The brightest exposure brings the
+    lo_pct percentile of Y to `target` (display-linear, before the sRGB curve); the darkest brings
+    the hi_pct percentile there. Between them, one exposure every `step` stops, ends included, so
+    every part of the scene is mid-gray in at least one exposure to within step / 2 stops.
+
+    Returns
+    -------
+    (s, ks) : the base scale and the (n,) offsets, darkest exposure first.
+    """
+    s = key / log_average(Y)
+    pos = np.asarray(Y)[np.asarray(Y) > 0]
+    lo, hi = np.percentile(pos, [lo_pct, hi_pct])
+    k_dark, k_bright = np.log2(target / (s * hi)), np.log2(target / (s * lo))
+    n = max(2, int(np.ceil((k_bright - k_dark) / step)) + 1)
+    return float(s), np.linspace(k_dark, k_bright, n)
+
+
+def virtual_exposure(rgb, s, k):
+    """One virtual exposure of a linear radiance image: sRGB(clip(s 2^k rgb, 0, 1)), float32 0..1.
+
+    Unlike a real frame it has the merge's low noise, no misalignment and no clip mismatch between
+    channels; it clips only where s 2^k rgb passes 1, as a camera would at that exposure.
+    """
+    return psu.linear_to_srgb(np.clip(np.asarray(rgb, np.float32) * np.float32(s * 2.0 ** k), 0, 1)).astype(np.float32)
+
+
+def local_tonemap_fusion(rgb, key=0.18, step=2.0, ws=0.0, **fusion_kw):
+    """Local tone map: exposure fusion (exposure_fusion) of virtual exposures of the radiance map.
+
+    Math: I_k = virtual_exposure(rgb, s, k) for k from virtual_exposure_stops, then Mertens et
+    al.'s band-by-band blend, L^F_l = sum_k G_l{W_k} L_l{I_k}. Each area comes mostly from the
+    exposure that puts it near mid-gray with the most contrast, and a Laplacian band of the result
+    takes its weights at that band's scale. So fine detail keeps nearly the contrast of the exposure
+    that shows it best (a slope near 1 in log terms), while large areas are pulled toward
+    mid-gray: a local operator, where reinhard_global uses one curve for every pixel. The pyramid's
+    coarsest levels carry the large-scale brightness, so the order of bright and dark areas is kept
+    but compressed.
+
+    Weights: contrast x well-exposedness, no saturation term by default (ws = 0), as in the gray
+    notebook. Every unclipped virtual exposure has the same chromaticity, so saturation could only
+    tell clipped from unclipped, which well-exposedness already does; and on a gray or white area
+    S = 0 makes every exposure's weight 0 (1e-12), so the blend becomes a plain average in which
+    the clipped exposures win (simulated: a window 10 stops above a room fused to 0.95 of white,
+    keeping 0.19 of its texture against 1.0 here).
+
+    Attribution: the fusion is Prof. James McNames' notebook A (parts 5 and 6);
+    applying it to virtual exposures of the radiance map is this project's local tone map.
+
+    Returns
+    -------
+    exposure_fusion's dict, plus s and ks (the virtual exposures, stops).
+    """
+    Y = np.asarray(rgb, np.float32) @ REC709
+    s, ks = virtual_exposure_stops(Y, key, step)
+    res = exposure_fusion(lambda j: virtual_exposure(rgb, s, ks[j]), len(ks), ws=ws, **fusion_kw)
+    res.update(s=s, ks=ks)
+    return res
+
+
+def detail_kept(Y_scene, Y_display, bands, sigma=4.0, eps=1e-6):
+    """Share of fine-scale (local) contrast a tone map keeps, per brightness band.
+
+    Math: local contrast in log terms, d = ln Y - G_sigma * ln Y (the image minus its Gaussian blur
+    at `sigma` px, so detail finer than about sigma). Per band b,
+        kept_b = sqrt(mean_b d_display^2 / mean_b d_scene^2),
+    with Y_display the display-linear luminance (before the sRGB curve). Any curve Y_d = c Y^g keeps
+    g of the detail everywhere (a linear map: 1); reinhard_global keeps about its log-log slope
+    1 / (1 + sY) (tone_slope); a clipped area keeps 0. Sensor noise counts as detail in both
+    images, so in the darkest band the number mixes detail and noise.
+
+    Parameters
+    ----------
+    Y_scene, Y_display : (h, w) luminance, any scale; Y_display 0..1 linear.
+    bands : (h, w) int band index, -1 = not used.
+
+    Returns
+    -------
+    (n_bands,) array (NaN for an empty band).
+    """
+    ls = np.log(np.maximum(np.asarray(Y_scene, np.float32), eps))
+    ld = np.log(np.maximum(np.asarray(Y_display, np.float32), eps))
+    ds = ls - cv2.GaussianBlur(ls, (0, 0), sigma)
+    dd = ld - cv2.GaussianBlur(ld, (0, 0), sigma)
+    out = np.full(int(bands.max()) + 1, np.nan)
+    for b in range(len(out)):
+        m = bands == b
+        if m.sum() > 0 and np.mean(ds[m] ** 2) > 0:
+            out[b] = float(np.sqrt(np.mean(dd[m] ** 2) / np.mean(ds[m] ** 2)))
+    return out
+
+
 def frame_display(planes, black, span, gains, A):
     """One raw frame as a display image for fusion: the camera's own exposure, developed, gamma-encoded.
 

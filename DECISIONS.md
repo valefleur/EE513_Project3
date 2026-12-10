@@ -772,6 +772,28 @@ aligned_clipped_masks, merge_taper, merge_radiance, frame_consistency, radiance_
 - **Decided / Rejected (open):** which tone map I would ship, after the local one (item 10).
 - **Verification (planned):** full-resolution crops of the lights, not downsampled figures.
 
+### Local (critical path 10, patch 025, `--localtone`)
+
+- **Decided:** exposure fusion of virtual exposures of the radiance map (tracker G3): I_k =
+  sRGB(clip(s 2^k Ê, 0, 1)), s Reinhard's scale, k every 2 stops from the exposure that puts the
+  99.9th-percentile luminance at 0.5 to the one that puts the 1st percentile there; fused with
+  critical path 9's `exposure_fusion`. It reuses tested code, keeps the merge's low noise and has
+  no misalignment between its inputs.
+- **Decided:** no saturation term (contrast × well-exposedness, as the gray notebook). The
+  virtual exposures share chromaticity wherever unclipped, so saturation only marks clipping,
+  which well-exposedness already does; and on gray or white areas S = 0 makes every weight 1e-12,
+  so the blend turns into a plain average dominated by the clipped exposures.
+- **Rejected for now:** Durand's bilateral method (tracker G4). Ambition, after the deadline.
+- **Measure, detail kept:** rms of (ln Y − its 4 px Gaussian blur), display over scene, per band of
+  scene luminance. Exact for power curves (Y^g keeps g), about 1 / (1 + sY) for Reinhard (its
+  slope), 0 where clipped. Range kept: log2 of brightest 1% over darkest 25% medians, display
+  over scene. Sharp large edges (a lit bulb against a dark wall) count as fine-scale contrast too.
+- **Verification (tested):** detail kept equals the exponent of a power curve and 0 when clipped;
+  Reinhard's equals its slope within 5% at three levels; the virtual exposures put the 1st and
+  99.9th percentiles at 0.5 and are at most 2 stops apart; on a simulated room with a window 10
+  stops brighter, the local map keeps 0.77 of the window's texture against Reinhard's 0.15 and
+  keeps the window brighter than the room; end to end.
+
 ## Part 5: Baselines (Mertens exposure fusion, best single frame)
 
 ### Mertens exposure fusion (critical path 9, patch 021, `--fusion`)
@@ -794,6 +816,9 @@ aligned_clipped_masks, merge_taper, merge_radiance, frame_consistency, radiance_
   fusion matches `createMergeMertens` (mean |diff| < 0.002, max < 0.02, display 0–1); weight terms
   at known values; one image fuses to itself; the best-exposed frame gets the most weight; end to
   end on a simulated bracket. **Real data:** 9b repeats the OpenCV comparison at 1/4 size.
+- **Known limitation:** the saturation term is 0 on gray and white areas, so all weights there
+  are 1e-12 and the blend is a plain average (as in Mertens and OpenCV). Found while building
+  the local tone map, which leaves it out.
 - **Open:** how to compare with the merged route, since fusion gives no radiance and no
   stops-of-range number: crops side by side (`compare_<crop>.png`), local contrast in the lights,
   noise in flat dark areas (item 11).
@@ -973,6 +998,7 @@ done yet.
 | ✅ | tested | Reinhard global tone map, slope (4 tests) | Notebook A formula, numerical derivative | All pass | Part 4 |
 | ✅ | tested | Mertens fusion, pyramids (5 tests) | `cv2.createMergeMertens`, exact pyramid rebuild | Match within 0.002 mean | Part 5 |
 | ✅ | tested | Flat-block noise check 7e (2 tests) | 0.25 px shifted merge, step edge | Excess removed on flat blocks | Part 6 |
+| ✅ | tested | Local tone map, detail kept (5 tests) | Power curves, Reinhard's slope, two-room scene | All pass | Part 4 |
 
 ## Still unsure about (running list for the statement)
 

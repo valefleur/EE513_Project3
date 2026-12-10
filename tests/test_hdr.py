@@ -1022,3 +1022,71 @@ def test_flat_blocks_remove_the_excess_noise_from_a_residual_shift():
     assert allpix["ratio"].iloc[0] > 1.5
     assert 0.85 < flatonly["ratio"].iloc[0] < 1.15
     assert 0.2 < flat.mean() < 0.95
+
+
+def _two_room_scene(h=192, w=256, seed=3):
+    """Linear gray radiance: a dark room and a window 10 stops brighter, both with fine texture."""
+    rng = np.random.default_rng(seed)
+    tex = np.exp(0.4 * cv2.GaussianBlur(rng.normal(0, 1, (h, w)).astype(np.float32), (0, 0), 1.5))
+    E = np.where(np.arange(w)[None, :] < w // 2, 1.0, 1024.0).astype(np.float32) * tex
+    return np.repeat(E[..., None], 3, axis=-1)
+
+
+def test_detail_kept_is_the_exponent_of_a_power_curve_and_zero_when_clipped():
+    Y = _two_room_scene()[..., 0]
+    bands = np.zeros(Y.shape, int)
+    assert np.isclose(hdr.detail_kept(Y, 0.001 * Y, bands)[0], 1.0, rtol=1e-4)
+    assert np.isclose(hdr.detail_kept(Y, (Y / Y.max()) ** 0.4, bands)[0], 0.4, rtol=1e-3)
+    assert hdr.detail_kept(Y, np.ones_like(Y), bands)[0] < 1e-6
+
+
+def test_detail_kept_by_reinhard_follows_its_slope():
+    """Within one brightness level, Reinhard keeps about its log-log slope 1 / (1 + sY) (tone_slope)."""
+    rng = np.random.default_rng(4)
+    for level in (0.3, 3.0, 30.0):
+        Y = level * np.exp(0.05 * cv2.GaussianBlur(rng.normal(0, 1, (128, 128)).astype(np.float32), (0, 0), 1.0))
+        Ld = Y / (1 + Y)                                       # s = 1
+        kept = hdr.detail_kept(Y, Ld, np.zeros(Y.shape, int))[0]
+        assert np.isclose(kept, hdr.tone_slope(level), rtol=0.05), level
+
+
+def test_virtual_exposure_stops_cover_the_scene_at_mid_gray():
+    Y = _two_room_scene()[..., 0]
+    s, ks = hdr.virtual_exposure_stops(Y, step=2.0)
+    lo, hi = np.percentile(Y, [1, 99.9])
+    assert np.isclose(s * 2 ** ks[0] * hi, 0.5) and np.isclose(s * 2 ** ks[-1] * lo, 0.5)
+    assert (np.diff(ks) <= 2.0 + 1e-9).all() and len(ks) >= 5          # 10+ stops, 2 apart
+    v = hdr.virtual_exposure(_two_room_scene(), s, ks[0])
+    assert v.dtype == np.float32 and 0 <= v.min() and v.max() <= 1
+
+
+def test_local_tonemap_keeps_more_detail_in_the_bright_area_than_reinhard_and_keeps_the_order():
+    rgb = _two_room_scene()
+    Y = rgb[..., 0]
+    col = np.arange(Y.shape[1])[None, :] * np.ones(Y.shape, int)
+    bands = np.where(col >= Y.shape[1] // 2, 1, 0)
+    bands[np.abs(col - Y.shape[1] // 2) < 16] = -1            # the room/window edge itself left out
+    local = psu.srgb_to_linear(hdr.local_tonemap_fusion(rgb)["fused"])[..., 1]
+    glob = hdr.reinhard_global(rgb)["rgb"][..., 1]
+    k_local, k_glob = hdr.detail_kept(Y, local, bands), hdr.detail_kept(Y, glob, bands)
+    assert k_local[1] > 2 * k_glob[1]                          # the window keeps its texture
+    assert np.median(local[bands == 1]) > np.median(local[bands == 0])   # still brighter than the room
+
+
+def test_localtone_step_end_to_end(monkeypatch, tmp_path, capsys):
+    planes, frames = focus_bracket()
+    fake_bracket(monkeypatch, planes, list(frames["exposure_s"]))
+    monkeypatch.setattr(project3, "TONEMAP_CROPS", {"corner": (20, 40, 100, 120)})
+    assert project3.main(["--localtone", "--output", str(tmp_path), "--bracket-dir", "x"]) == 0
+    out = StepOut(tmp_path, "localtone")
+    for name in ("local.png", "localtone.png", "localtone_crops.png", "virtual_exposures.png", "local_corner.png",
+                 "virtual_exposures_corner.png",
+                 "virtual_exposures.csv", "detail_kept.csv", "detail_kept.txt"):
+        assert (out / name).stat().st_size > 0, name
+    vx = pd.read_csv(out / "virtual_exposures.csv")
+    assert len(vx) >= 2 and np.isclose(vx["weight_share"].sum(), 1)
+    dk = pd.read_csv(out / "detail_kept.csv").set_index("method")
+    assert len(dk) == 2                                         # no fusion step ran: global and local
+    assert (dk["range_kept"] > 0).all()
+    printed = capsys.readouterr().out.splitlines()
+    assert max(len(line) for line in printed) <= 95, max(printed, key=len)

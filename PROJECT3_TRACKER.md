@@ -193,8 +193,14 @@ finished and honestly evaluated beats an ambitious one at 60%.
    smoothed, band by band; ornament zoom row), `fused.png`, `fusion_<crop>.png`,
    `compare_<crop>.png` (Reinhard vs. fused) and `fusion_crops.png` (patch 022), for the README.
    Waiting on the real run.
-10. ⬜ **[[Local tone mapping]]**: see "Order and gaps" below. Cheapest: the same `fuse` applied to
-    virtual exposures made from the radiance map.
+10. 🟡 **[[Local tone mapping]]** (patch 025, `--localtone`): the radiance map exposed 2 stops
+    apart in software (from the lights at mid-gray to the shadows at mid-gray) and fused band by
+    band with critical path 9's code, contrast × well-exposedness (no saturation term). 10a: the
+    virtual exposures and their weight. 10b: share of fine-scale contrast kept per brightness band
+    (`hdr.detail_kept`) and of the overall range, for global Reinhard, this local map and the
+    Mertens fusion of the bracket. `10_localtone.png`, `10_localtone_crops.png` (README),
+    `10_virtual_exposures.png`, `10_local.png`. Durand (G4) stays an ambition. Waiting on the
+    real run.
 11. ⬜ Compare outputs (part 7 plot, merged vs. fused), [[Speed measurement|speed]], the CLI,
     the sample data, three failure crops, the [[Fabrication|fabrication]] paragraph.
 12. ⬜ README, report (3–4 pp), statement (1 p), resume line, one PDF with the repo URL first.
@@ -305,7 +311,7 @@ behind. Overhead mains lights off (Q8).
 | ⬜     | required  | Best single frame, tuned single-exposure development (the floor)                                                                    | Project 2 `isp.run_pipeline`, `exposure_for`, `tone_curve`              |
 | 🟡     | required  | [[Global tone mapping\|Global]]: [[Reinhard tone mapping\|Reinhard]], s · exp(mean ln Ê) = 0.18; plot (part 4) (patch 019)          | Notebook A, part 4                                                      |
 | 🟡     | required  | [[Mertens exposure fusion]] baseline: weights (part 5), pixel by pixel / smoothed / [[Laplacian pyramid\|band by band]] (part 6)    | Notebook A `contrast`, `well_exposed`, `fuse`                           |
-| ⬜     | required  | [[Local tone mapping\|Local]]: `fuse` on virtual exposures of Ê (G3)                                                                | the same `fuse`                                                         |
+| 🟡     | required  | [[Local tone mapping\|Local]]: `fuse` on virtual exposures of Ê (G3) (patch 025)                                                    | the same `fuse`                                                         |
 | ⬜     | required  | Say which tone map I would ship, and why                                                                                            |                                                                         |
 | ⏸      | ambitious | [[Durand bilateral tone mapping\|Durand]]: bilateral base / detail split of log Ê                                                   | `cv2.bilateralFilter`                                                   |
 | 🟡     | required  | Color (Q5): merge each Bayer plane with the same weights, then WB, bilinear demosaic, CCM; `radiance.hdr` (patch 015; lighting Q24) | `hdr.radiance_rgb`; `isp.wb_gains4`, `demosaic_planes`, `color_correct` |
@@ -867,6 +873,15 @@ share of green within 20 DN of that maximum, in the 3a table. Add it?
   the even frames' mean with a smoothed variance and measured against the odd frames' mean.
   Simulated (6-frame reference): ratios 0.80-1.00 except the darkest band, which is dominated by
   the reference's own noise (wide CI). 297 tests pass.
+- 2026-12-10: Patch 025: local tone map (critical path 10), `--localtone`. Found: Mertens'
+  saturation term zeroes every weight on a gray or white area, so the blend there becomes a plain
+  average and clipped exposures win (simulated window fused to 0.95 of white, 0.19 of its texture
+  kept). Off for the local map, where all virtual exposures share their chromaticity; the window
+  then keeps 0.77 of its texture against Reinhard's 0.15. Still on in the bracket fusion (9), as
+  in Mertens and OpenCV. 302 tests pass.
+- 2026-12-10: Patch 026: `10_virtual_exposures_<crop>.png` for the ornament and ornament zoom:
+  the crop's virtual exposures (same scale and stops as the whole image) and, on the right, the
+  fused local tone map, for the README.
 
 ## Patch log
 
@@ -898,5 +913,7 @@ from the command line. Earlier patches all came out as `0001-...`.
 | 020  | Ornament crop tone maps; fix the 0 / 0 warning in the merge variance                                                                  | `4e324ca`                  |
 | 021  | Mertens exposure fusion baseline (critical path 9), checked against OpenCV                                                            | `8254ddd`                  |
 | 022  | `fusion_crops.png`: fusion.png's panels for the ornament crops only (README)                                                          | `5829605`                  |
-| 023  | Number every step, its output folder and its files (`07_noise/07_noise.png`)                                                          | this patch                 |
-| 024  | Check 7e: 7d on flat blocks only (Q27); flat points in `07_noise.png`                                                                 | this patch (on 023)        |
+| 023  | Number every step, its output folder and its files (`07_noise/07_noise.png`)                                                          | `a0b03d3`                  |
+| 024  | Check 7e: 7d on flat blocks only (Q27); flat points in `07_noise.png`                                                                 | `ea0fb60`                  |
+| 025  | Local tone map (critical path 10): virtual exposures of the radiance map, fused; detail kept (10b)                                   | `be9ff1c`                  |
+| 026  | `10_virtual_exposures_<crop>.png`: the ornament crops' virtual exposures and the fused result (README)                             | this patch                 |

@@ -1146,10 +1146,148 @@ def run_fusion(args, state):
     return dict(fused=res["fused"], fusion_weights=wt, fusion_opencv=cv)
 
 
+# --------------------------------------------------------------------------------------------
+# Critical path 10: local tone map
+# --------------------------------------------------------------------------------------------
+
+LOCAL_STEP = 2.0             # stops between virtual exposures of the radiance map
+DETAIL_SIGMA = 4.0           # px: "detail" is log luminance minus its Gaussian blur at this scale
+
+
+def run_localtone(args, state):
+    """Critical path 10: local tone map by exposure fusion of virtual exposures of the radiance map.
+
+    The radiance map is exposed LOCAL_STEP stops apart (hdr.virtual_exposure_stops: from the
+    exposure that puts the 99.9th-percentile luminance at mid-gray to the one that puts the 1st
+    there) and the virtual exposures are fused band by band (hdr.local_tonemap_fusion), reusing
+    the Mertens fusion of critical path 9 (Prof. James McNames' notebook A, parts 5 and 6). Check
+    10a: the virtual exposures and their share of the weight. Check 10b: per brightness band, the
+    share of fine-scale contrast kept (hdr.detail_kept) by the global Reinhard curve, this local
+    map and, if critical path 9 ran, the Mertens fusion of the real bracket; and the share of the
+    scene's overall range (darkest quarter to brightest 1%) each keeps.
+
+    Writes to <output>/10_localtone/, each name prefixed 10_: local.png (8-bit, full size),
+    localtone.png (the methods side by side), localtone_crops.png (the same on TONEMAP_CROPS only:
+    for the README), virtual_exposures.png, local_<crop>.png and virtual_exposures_<crop>.png (the
+    virtual exposures of that crop and the fused result, for the README), virtual_exposures.csv,
+    detail_kept.csv, detail_kept.txt (LaTeX).
+    """
+    if "rgb" not in state:
+        state.update(run_merge(args, state))
+    st = state
+    out = step_dir(args, "localtone")
+    n = STEPS["localtone"]
+    rgb = st["rgb"]
+    t0 = time.perf_counter()
+    res = hdr.local_tonemap_fusion(rgb, TONEMAP_KEY, LOCAL_STEP)
+    seconds = time.perf_counter() - t0
+    largest = np.bincount(res["winner"].ravel(), minlength=len(res["ks"])) / res["winner"].size
+    vx = pd.DataFrame(dict(stops=res["ks"], weight_share=res["share"], largest_share=largest))
+    report.banner("CHECK", "10a", "local tone map: virtual exposures of the radiance map, fused")
+    report.table(["exposure", "stops vs. Reinhard's s", "share of weight %", "largest weight at %"],
+                 [[str(i + 1), f"{r.stops:+.1f}", f"{100 * r.weight_share:.1f}", f"{100 * r.largest_share:.1f}"]
+                  for i, r in enumerate(vx.itertuples())])
+    report.say(f"{len(res['ks'])} virtual exposures {LOCAL_STEP:g} stops apart, s = {res['s']:.3g} per DN/s "
+               f"(log-average at {TONEMAP_KEY}); fused in {seconds:.0f} s with the weights of check 9a. A "
+               "virtual exposure is the radiance map scaled, clipped at 1 and gamma-encoded: the merge's "
+               "low noise, no misalignment between exposures.", indent=2, hang=4)
+    vx.to_csv(out / f"{n}_virtual_exposures.csv", index=False)
+
+    # 10b: detail and range kept, per brightness band of the scene
+    Y = rgb @ hdr.REC709
+    pos = Y > 0
+    edges = np.percentile(Y[pos], [25, 50, 75, 99])
+    bands = np.where(pos, np.digitize(Y, edges), -1)
+    reinhard = st.get("tonemap")
+    if reinhard is None:
+        reinhard = hdr.reinhard_global(rgb, TONEMAP_KEY, TONEMAP_WHITE)["rgb"]
+    shown = {"global: Reinhard sY / (1 + sY)": reinhard,
+             "local: virtual exposures, fused": psu.srgb_to_linear(res["fused"])}
+    if st.get("fused") is not None:
+        shown["Mertens fusion of the bracket"] = psu.srgb_to_linear(st["fused"])
+    rows = []
+    for name, lin in shown.items():
+        Yd = np.asarray(lin, np.float32) @ hdr.REC709
+        kept = hdr.detail_kept(Y, Yd, bands, DETAIL_SIGMA)
+        kept = [kept[b] if b < len(kept) else np.nan for b in range(len(BAND_NAMES))]
+        top = bands.max()                                   # the brightest 1%, or the brightest band there is
+        lo_s, hi_s = np.median(Y[bands == 0]), np.median(Y[bands == top])
+        lo_d, hi_d = np.median(Yd[bands == 0]), np.median(Yd[bands == top])
+        rng_kept = float(np.log2(max(hi_d, 1e-6) / max(lo_d, 1e-6)) / np.log2(hi_s / lo_s))
+        rows.append(dict(method=name, **{f"kept_{b}": float(k) for b, k in enumerate(kept)}, range_kept=rng_kept))
+    dk = pd.DataFrame(rows)
+    short = {"global: Reinhard sY / (1 + sY)": "global (Reinhard)", "local: virtual exposures, fused": "local (ours)",
+             "Mertens fusion of the bracket": "Mertens (bracket)"}
+    report.banner("CHECK", "10b", "fine-scale contrast kept, per brightness band of the scene, and range kept")
+    report.table(["method", "dark 25%", "25-50%", "50-75%", "75-99%", "top 1%", "range kept"],
+                 [[short[r.method], *[f"{getattr(r, f'kept_{b}'):.2f}" for b in range(5)], f"{r.range_kept:.2f}"]
+                  for r in dk.itertuples()])
+    report.say(f"kept: rms of (ln Y - its {DETAIL_SIGMA:g} px Gaussian blur) on the display over the same on "
+               "the radiance map, per band of scene luminance (1 = all the local contrast; a clipped area 0). "
+               "range kept: log2 of brightest 1% / darkest 25% medians, display over scene (1 = the scene's "
+               "full range, which no display shows). A global curve trades one for the other; a local one "
+               "keeps detail while compressing range. Noise counts as detail in the darkest band.",
+               indent=2, hang=4)
+    dk.to_csv(out / f"{n}_detail_kept.csv", index=False)
+    lf.generate_table([[short[m] for m in dk["method"]], *[[f"{x:.2f}" for x in dk[f"kept_{b}"]] for b in range(5)],
+                       [f"{x:.2f}" for x in dk["range_kept"]]],
+                      ["Method", "Darkest 25\\%", "25--50\\%", "50--75\\%", "75--99\\%", "Brightest 1\\%",
+                       "Range kept"],
+                      caption=f"Share of fine-scale contrast (log luminance minus its {DETAIL_SIGMA:g} px blur) each "
+                              "tone map keeps, per band of scene luminance, and the share of the scene's range "
+                              "(darkest quarter to brightest 1\\%) kept on the display.",
+                      output_path=out / f"{n}_detail_kept.txt", VERBOSE=False, align="lcccccc", label="tab:detail")
+
+    code8 = np.round(255 * res["fused"]).astype(np.uint8)
+    cv2.imwrite(str(out / f"{n}_local.png"), cv2.cvtColor(code8, cv2.COLOR_RGB2BGR))
+    enc = {k: (psu.linear_to_srgb(np.clip(v, 0, 1)) if k != "local: virtual exposures, fused" else res["fused"])
+           for k, v in shown.items()}
+    H, W = res["fused"].shape[:2]
+    hfig.plot_methods_grid(enc, {"whole image": (0, 0, H, W)}, out / f"{n}_localtone.png",
+                           "The same radiance map shown three ways (with the Mertens fusion of the real bracket "
+                           "when critical path 9 ran). Global: one curve for every pixel, so the brightest areas "
+                           "lose their local contrast. Local: the radiance map exposed several times in software and "
+                           "fused band by band, so each area keeps the contrast of the exposure that shows it best "
+                           "while large areas are pulled toward mid-gray.", show=args.show)
+    crops_fig = hfig.plot_methods_grid(enc, {c.replace("_", " "): v for c, v in TONEMAP_CROPS.items()},
+                                       out / f"{n}_localtone_crops.png",
+                                       "Crops of the same radiance map under a global tone curve (Reinhard), a local "
+                                       "tone map (virtual exposures of the radiance map, fused band by band), and "
+                                       "exposure fusion of the real bracket (Mertens), at the same scale.",
+                                       show=args.show)
+    vx_imgs = {f"{k:+.1f} stops": hdr.virtual_exposure(rgb, res["s"], k) for k in res["ks"]}
+    hfig.plot_methods_grid(vx_imgs, {"": (0, 0, H, W)}, out / f"{n}_virtual_exposures.png",
+                           f"The virtual exposures fused into the local tone map: the radiance map scaled "
+                           f"{LOCAL_STEP:g} stops apart, clipped at 1 and gamma-encoded, from the one that shows the "
+                           "lights to the one that shows the shadows.", max_px=500, show=args.show)
+    written = []
+    for name, (r0, c0, hh, ww) in TONEMAP_CROPS.items():
+        if r0 + hh <= H and c0 + ww <= W:
+            cv2.imwrite(str(out / f"{n}_local_{name}.png"), cv2.cvtColor(code8[r0:r0 + hh, c0:c0 + ww],
+                                                                           cv2.COLOR_RGB2BGR))
+            # The same virtual exposures on the crop alone (same s and k as the whole image), then the
+            # fused result: what the local tone map starts from and what it makes of it.
+            crop_rgb = rgb[r0:r0 + hh, c0:c0 + ww]
+            panels = {f"{k:+.1f} stops": hdr.virtual_exposure(crop_rgb, res["s"], k) for k in res["ks"]}
+            panels["fused: local tone map"] = res["fused"][r0:r0 + hh, c0:c0 + ww]
+            hfig.plot_methods_grid(panels, {name.replace("_", " "): (0, 0, hh, ww)},
+                                   out / f"{n}_virtual_exposures_{name}.png",
+                                   f"The {name.replace('_', ' ')} crop of the radiance map exposed in software "
+                                   f"{LOCAL_STEP:g} stops apart (scaled, clipped at 1, gamma-encoded), from the "
+                                   "exposure that shows the brightest lights to the one that shows the shadows, and "
+                                   "on the right the local tone map: those exposures fused band by band, each area "
+                                   "taken mostly from the exposures that show it near mid-gray with the most "
+                                   "contrast.", max_px=500, show=args.show)
+            written += [f"local_{name}.png", f"virtual_exposures_{name}.png"]
+    wrote(out, n, ["local.png", "localtone.png", *(["localtone_crops.png"] if crops_fig else []),
+                   "virtual_exposures.png", *written, "virtual_exposures.csv", "detail_kept.csv/.txt"])
+    return dict(local=res["fused"], detail_kept=dk, virtual_exposures=vx)
+
+
 # Every step's output folder and files carry its number, the critical-path item it belongs to
 # (as in the check numbers: 3a, 5b, 7d, ...), so they sort in order: <output>/07_noise/07_noise.png.
 STEPS = {"bracket": "03", "crops": "03b", "linearity": "04", "align": "05", "merge": "06", "noise": "07",
-         "tonemap": "08", "fusion": "09", "sample": "11"}
+         "tonemap": "08", "fusion": "09", "localtone": "10", "sample": "11"}
 
 
 def wrote(out, n, names):
@@ -1165,7 +1303,8 @@ def step_dir(args, name):
 
 
 PARTS = {"bracket": run_bracket, "crops": run_crops, "linearity": run_linearity, "align": run_align,
-         "merge": run_merge, "noise": run_noise, "tonemap": run_tonemap, "fusion": run_fusion, "sample": run_sample}
+         "merge": run_merge, "noise": run_noise, "tonemap": run_tonemap, "fusion": run_fusion,
+         "localtone": run_localtone, "sample": run_sample}
 ON_REQUEST = {"sample"}      # steps left out of a run with no step flags
 
 
@@ -1187,6 +1326,8 @@ def build_parser():
                        help="global (Reinhard) tone map of the radiance map (critical path 8)")
     steps.add_argument("--fusion", action="store_true",
                        help="Mertens exposure fusion baseline, checked against OpenCV (critical path 9)")
+    steps.add_argument("--localtone", action="store_true",
+                       help="local tone map: virtual exposures of the radiance map, fused (critical path 10)")
     steps.add_argument("--sample", action="store_true",
                        help="write the committed sample crops (only when asked)")
     p.add_argument("--sample-dir", type=Path, default=SAMPLE_DIR, help=f"default {SAMPLE_DIR}")
