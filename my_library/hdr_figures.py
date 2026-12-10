@@ -9,6 +9,7 @@ Written with help from Claude Opus 5.5 (Anthropic).
 import math
 import textwrap
 
+import cv2
 import matplotlib.pyplot as plt
 from matplotlib.patches import Rectangle
 import numpy as np
@@ -569,6 +570,49 @@ def plot_reference_registration(img_a, img_b, reg, path, show=False):
                   f"{reg['rms_after']:.4f} after. Both images are clamped to their common light range and logged. "
                   "Lined up, (c) is flat noise; edges drawn twice or a whole second scene mean they are not.")
     fig.tight_layout(rect=(0, 0.1, 1, 1))
+    fig.savefig(path, dpi=130)
+    if show:
+        plt.show()
+    plt.close(fig)
+    return path
+
+
+def plot_tonemap(panels, curves, Y, path, width=900, show=False):
+    """Display images side by side, then the display curves against scene luminance.
+
+    panels : {title: display-linear rgb (h, w, 3), 0..1}; each is shrunk to `width` px by area
+    averaging and shown through the sRGB curve (psu.linear_to_srgb).
+    curves : {label: callable Y -> display-linear luminance}, drawn over the 0.01-99.99 percentile
+    range of Y (positive values), sRGB-encoded, with the 1st and 99th percentiles marked.
+    """
+    n = len(panels)
+    fig = plt.figure(figsize=(4.2 * n + 4.2, 4.6))
+    gs = fig.add_gridspec(1, n + 1)
+    colors = [psu.PSU_BLUE, psu.PSU_WARM, psu.PSU_GREEN, "0.4"]
+    for k, (title, img) in enumerate(panels.items()):
+        h, w = img.shape[:2]
+        small = cv2.resize(img, (width, max(1, round(h * width / w))), interpolation=cv2.INTER_AREA)
+        ax = fig.add_subplot(gs[k])
+        ax.imshow(np.clip(psu.linear_to_srgb(np.clip(small, 0, 1)), 0, 1))
+        ax.set_title(title, fontsize=10)
+        ax.set_axis_off()
+    ax = fig.add_subplot(gs[n])
+    pos = Y[Y > 0]
+    lo, p1, p99, hi = np.percentile(pos, [0.01, 1, 99, 99.99])
+    v = np.logspace(np.log10(lo), np.log10(hi), 400)
+    for (label, f), col in zip(curves.items(), colors):
+        ax.semilogx(v, psu.linear_to_srgb(np.clip(f(v), 0, 1)), color=col, lw=2, label=label)
+    for x in (p1, p99):
+        ax.axvline(x, color="0.6", ls=":", lw=1)
+    ax.set(xlabel="scene luminance Y (DN per second, log)", ylabel="display value (sRGB)", ylim=(0, 1.02))
+    ax.set_title("(d) the curves; dotted: 1st and 99th percentile", fontsize=10)
+    ax.legend(fontsize=8, frameon=False, loc="upper left")
+    _caption(fig, "One curve for every pixel. Linear and set for the lights, the room is black; set for the room, "
+                  "the lights and everything near them are white. Reinhard's sY / (1 + sY), with s putting the "
+                  "scene's log-average at 0.18, shows both, but its slope falls as 1 / (1 + sY), so the brightest "
+                  "areas keep little contrast. Colors are scaled by luminance, so hues are kept unless a channel "
+                  "passes 1 (a bright colored bulb).")
+    fig.tight_layout(rect=(0, 0.09, 1, 1))
     fig.savefig(path, dpi=130)
     if show:
         plt.show()

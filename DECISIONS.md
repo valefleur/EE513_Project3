@@ -748,11 +748,24 @@ aligned_clipped_masks, merge_taper, merge_radiance, frame_consistency, radiance_
 
 ## Part 4: Tone mapping (global and local)
 
-*(fill in)*
+### Global (critical path 8, patch 019, `--tonemap`)
 
-- **Decided / Rejected:** which would I ship, and why.
-- **Verification:** full-resolution crops, not downsampled figures.
-- **Code:**
+- **Decided:** Reinhard et al.'s d = sY / (1 + sY), s = 0.18 / exp(mean ln Y), as in notebook A
+  part 4 (Prof. McNames), applied to luminance Y (Rec. 709 weights on linear sRGB) and each
+  pixel's RGB scaled by d / Y, so chromaticity is kept. Plain curve (no white point): nothing
+  burns out to 1. `TONEMAP_WHITE` switches on the extended curve if the real image needs it.
+- **Rejected:** the curve per channel. On a colored light it changes the R:G:B ratios (each
+  channel is compressed by a different amount), so hues shift toward white.
+- **Known cost:** a bright saturated color (a colored bulb) can still push one channel past 1
+  even when its luminance fits; check 8a counts those pixels separately ("a channel %").
+- **Measure of what a global curve loses:** its log-log slope, 1 / (1 + sY), is the share of
+  local contrast kept. 8a reports it at the median and at the 99.9th percentile luminance.
+- **Verification (tested):** gray input equals the notebook's formula (rtol 1e-5); the
+  log-average maps to 0.18 / 1.18; monotone; chromaticity kept where unclipped; the white point
+  maps to 1; the slope formula matches a numerical derivative for both curves; end to end on a
+  simulated bracket (no luminance at 255, slope at 99.9% below the median's).
+- **Decided / Rejected (open):** which tone map I would ship, after the local one (item 10).
+- **Verification (planned):** full-resolution crops of the lights, not downsampled figures.
 
 ## Part 5: Baselines (Mertens exposure fusion, best single frame)
 
@@ -916,6 +929,8 @@ done yet.
 ---
 | ✅ | tested | Merged SNR and DR, reference comparison, burst outlier score (6 tests) | Monte Carlo merge, analytic read-noise limit, injected bias and light | All pass | Part 6 |
 | ⬜ | planned | Merged noise vs. the tripod burst on real data | Noise model per band | Waiting on the run | Part 6 |
+| ✅ | tested | Reference registration checks (2 tests) | Known shift, 4° rotation, unrelated scene | Recovered / rejected | Part 6 |
+| ✅ | tested | Reinhard global tone map, slope (4 tests) | Notebook A formula, numerical derivative | All pass | Part 4 |
 
 ## Still unsure about (running list for the statement)
 

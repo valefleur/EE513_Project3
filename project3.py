@@ -59,6 +59,7 @@ import my_library.latex_formatter as lf
 import my_library.noise_measurement as nm
 import my_library.report as report
 import my_library.sample_data as sd
+import psu_imaging as psu   # Prof. James McNames: sRGB transfer curve
 
 DEFAULT_IMAGES = Path("images/iPhone16/Lightroom")
 PROJECT3_IMAGES = DEFAULT_IMAGES / "Project3"
@@ -878,8 +879,88 @@ def run_noise(args, state):
     return dict(dynamic_range=dr, reference_check=cmp_, registration=reg)
 
 
+# --------------------------------------------------------------------------------------------
+# Critical path 8: global tone map
+# --------------------------------------------------------------------------------------------
+
+TONEMAP_KEY = 0.18           # Reinhard's key: the log-average luminance goes to middle gray
+TONEMAP_WHITE = None         # radiance that burns out to 1; None = the plain curve, nothing reaches 1
+TONEMAP_LIGHTS_PCT = 99.9    # "linear, set for the lights": this luminance percentile reaches 1
+
+
+def run_tonemap(args, state):
+    """Critical path 8: Reinhard's global tone map of the radiance map, beside two linear scalings.
+
+    Reinhard et al.'s d = sY / (1 + sY) on luminance (hdr.reinhard_global), s putting the log-average
+    at TONEMAP_KEY, as in Prof. James McNames' notebook A (part 4), here in color. Beside it, as in
+    the notebook, two linear scalings: one that brings the lights' TONEMAP_LIGHTS_PCT percentile to
+    white, one that brings the median to middle gray (the room). Check 8a measures, per curve, the
+    pixels crushed to black or burned to white (sRGB code 0 or 255) and the local contrast kept
+    (log-log slope of the curve, hdr.tone_slope) at the median and the 99.9th percentile.
+
+    Writes to <output>/tonemap/: reinhard.png (8-bit sRGB, full size), tonemap.png (figure),
+    tonemap.csv, tonemap.txt (LaTeX).
+    """
+    if "rgb" not in state:
+        state.update(run_merge(args, state))
+    rgb = state["rgb"]
+    out = args.output / "tonemap"
+    out.mkdir(parents=True, exist_ok=True)
+    tm = hdr.reinhard_global(rgb, TONEMAP_KEY, TONEMAP_WHITE)
+    Y = tm["Y"]
+    pos = Y[Y > 0]
+    y_med, y_hi, y_lights = np.percentile(pos, [50, 99.9, TONEMAP_LIGHTS_PCT])
+    y_room = y_med / TONEMAP_KEY
+    white_L = None if TONEMAP_WHITE is None else tm["s"] * TONEMAP_WHITE
+    curves = {
+        "linear, set for the lights": dict(img=hdr.linear_display(rgb, y_lights), f=lambda v: v / y_lights,
+                                           slope=lambda v: np.where(v <= y_lights, 1.0, 0.0)),
+        "linear, set for the room": dict(img=hdr.linear_display(rgb, y_room), f=lambda v: v / y_room,
+                                         slope=lambda v: np.where(v <= y_room, 1.0, 0.0)),
+        "Reinhard sY / (1 + sY)": dict(img=tm["rgb"],
+                                       f=lambda v: hdr.reinhard_global(np.repeat(np.asarray(v, np.float32)[:, None],
+                                                                                 3, axis=1), TONEMAP_KEY,
+                                                                       TONEMAP_WHITE, s=tm["s"])["Ld"],
+                                       slope=lambda v: hdr.tone_slope(tm["s"] * v, white_L)),
+    }
+    rows = []
+    for name, c in curves.items():
+        code = psu.linear_to_srgb(np.clip(c["img"] @ hdr.REC709, 0, 1))
+        rows.append(dict(curve=name, black_pct=100 * float((code < 0.5 / 255).mean()),
+                         white_pct=100 * float((code >= 254.5 / 255).mean()),
+                         channel_pct=100 * float((c["img"].max(axis=-1) >= 254.5 / 255).mean()),
+                         slope_median=float(c["slope"](y_med)), slope_p999=float(c["slope"](y_hi))))
+    res = pd.DataFrame(rows)
+    report.banner("CHECK", "8a", "global tone curves: what is lost to black and white, contrast kept")
+    report.table(["curve", "black %", "white %", "a channel %", "slope, median", "slope, 99.9%"],
+                 [[r.curve, f"{r.black_pct:.2f}", f"{r.white_pct:.2f}", f"{r.channel_pct:.2f}",
+                   f"{r.slope_median:.2f}", f"{r.slope_p999:.3f}"] for r in res.itertuples()])
+    report.say(f"s = {tm['s']:.3g} per DN/s: the log-average luminance {tm['log_average']:,.1f} DN/s goes to "
+               f"{TONEMAP_KEY}. The two linear scales are {np.log2(y_lights / y_room):.1f} stops apart. black / "
+               "white: luminance at sRGB code 0 / 255. a channel: pixels with R, G or B at 255, where a "
+               "bright saturated color (a colored bulb) loses its hue even if its luminance fits. slope: the curve's log-log slope, the "
+               "share of local contrast kept (1 = all; 0.1 = a 10% radiance step shows as 1%), at the median "
+               f"({y_med:,.0f} DN/s) and 99.9th percentile ({y_hi:,.0f} DN/s) luminance.", indent=2, hang=4)
+    res.to_csv(out / "tonemap.csv", index=False)
+    lf.generate_table([res["curve"].tolist(), [f"{x:.2f}" for x in res.black_pct],
+                       [f"{x:.2f}" for x in res.white_pct], [f"{x:.2f}" for x in res.channel_pct],
+                       [f"{x:.2f}" for x in res.slope_median], [f"{x:.3f}" for x in res.slope_p999]],
+                      ["Curve", "Black (\\%)", "White (\\%)", "A channel (\\%)", "Slope, median",
+                       "Slope, 99.9\\%"],
+                      caption="Global tone curves on the radiance map: pixels whose luminance is lost to black "
+                              "(sRGB code 0) or white (255), pixels with a color channel at 255, and the share of local contrast kept (log-log slope) at "
+                              "the median and 99.9th-percentile luminance.",
+                      output_path=out / "tonemap.txt", VERBOSE=False, align="lccccc", label="tab:tonemap")
+    code8 = np.round(255 * np.clip(psu.linear_to_srgb(tm["rgb"]), 0, 1)).astype(np.uint8)
+    cv2.imwrite(str(out / "reinhard.png"), cv2.cvtColor(code8, cv2.COLOR_RGB2BGR))
+    hfig.plot_tonemap({f"({'abc'[k]}) {n}": c["img"] for k, n, c in zip(range(3), curves, curves.values())},
+                      {n: c["f"] for n, c in curves.items()}, Y, out / "tonemap.png", show=args.show)
+    report.say(f"Wrote {report.rel(out)}/: reinhard.png, tonemap.png, tonemap.csv, tonemap.txt", indent=2, hang=4)
+    return dict(tonemap=tm["rgb"], tonemap_check=res)
+
+
 PARTS = {"bracket": run_bracket, "linearity": run_linearity, "crops": run_crops, "align": run_align,
-         "merge": run_merge, "noise": run_noise, "sample": run_sample}
+         "merge": run_merge, "noise": run_noise, "tonemap": run_tonemap, "sample": run_sample}
 ON_REQUEST = {"sample"}      # steps left out of a run with no step flags
 
 
@@ -897,6 +978,8 @@ def build_parser():
                        help="align, then merge into a color radiance map (critical path 6)")
     steps.add_argument("--noise", action="store_true",
                        help="dynamic range, and the merge vs. the reference burst (critical path 7)")
+    steps.add_argument("--tonemap", action="store_true",
+                       help="global (Reinhard) tone map of the radiance map (critical path 8)")
     steps.add_argument("--sample", action="store_true",
                        help="write the committed sample crops (only when asked)")
     p.add_argument("--sample-dir", type=Path, default=SAMPLE_DIR, help=f"default {SAMPLE_DIR}")

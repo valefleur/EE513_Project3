@@ -998,6 +998,73 @@ def radiance_rgb(E_planes, wb_gains, A, demosaic="bilinear"):
     return np.clip(isp.color_correct(rgb, A), 0, None).astype(np.float32)
 
 
+REC709 = np.array([0.2126, 0.7152, 0.0722], np.float32)   # linear sRGB -> luminance Y
+
+
+def log_average(Y, eps=1e-9):
+    """Geometric mean of the positive values of Y: exp(mean(log Y)). Reinhard et al.'s "key" of the scene."""
+    Y = np.asarray(Y, np.float64)
+    return float(np.exp(np.mean(np.log(Y[Y > 0] + eps))))
+
+
+def reinhard_global(rgb, key=0.18, white=None, s=None):
+    """Reinhard et al.'s global tone map, d = sE / (1 + sE), applied to luminance; colors kept.
+
+    Math (Reinhard, Stark, Shirley and Ferwerda 2002, eq. 1-4; notebook A, part 4):
+        s   = key / exp(mean(log Y))       the scene's log-average maps to `key` (0.18, middle gray)
+        L   = s Y
+        L_d = L / (1 + L)                  white = None: every radiance reaches the display, < 1
+        L_d = L (1 + L / L_w^2) / (1 + L)  white given: L_w = s white maps to exactly 1 (burns out)
+    Each pixel's RGB is scaled by L_d / Y, so its chromaticity (the ratios R:G:B) is unchanged;
+    a saturated color whose largest channel passes 1 is clipped there. The local contrast left
+    at radiance Y is the curve's log-log slope, d log L_d / d log Y = 1 / (1 + L) (tone_slope):
+    1 in the shadows, 1/2 at L = 1, and toward 0 in the brightest areas, which is why a global
+    curve flattens the lights.
+
+    Attribution: d = sE / (1 + sE) with s from the log-average, as in Professor James McNames'
+    notebook 14_computational_photography_a (part 4), extended here to color by luminance.
+
+    Parameters
+    ----------
+    rgb : (..., 3) linear sRGB radiance (any scale).
+    key : display value of the log-average luminance (before the sRGB curve).
+    white : radiance (same units as rgb) mapped to display 1, or None.
+    s : scale to use instead of key / log-average (to draw one image's curve on other values).
+
+    Returns
+    -------
+    dict: rgb (display-linear, 0..1, apply psu.linear_to_srgb to view), s, log_average, Y (input
+    luminance), Ld (display luminance).
+    """
+    rgb = np.asarray(rgb, np.float32)
+    Y = rgb @ REC709
+    s = key / log_average(Y) if s is None else s
+    L = s * Y.astype(np.float64)
+    Ld = L / (1 + L) if white is None else L * (1 + L / (s * white) ** 2) / (1 + L)
+    ratio = np.where(Y > 0, Ld / np.where(Y > 0, Y, 1), 0)
+    out = np.clip(rgb * ratio[..., None], 0, 1).astype(np.float32)
+    return dict(rgb=out, s=float(s), log_average=key / s, Y=Y, Ld=Ld.astype(np.float32))
+
+
+def tone_slope(L, white_L=None):
+    """Log-log slope d log L_d / d log L of reinhard_global's curve at scaled radiance L = sY.
+
+    Basic curve: L_d = L / (1 + L)  ->  slope 1 / (1 + L).
+    With white:  L_d = L (1 + L / Lw^2) / (1 + L)  ->  slope 1 + (L / Lw^2) / (1 + L / Lw^2) - L / (1 + L).
+    1 = scene contrast kept as is; 0.1 = a 10% step in radiance shows as a 1% step on the display.
+    """
+    L = np.asarray(L, np.float64)
+    if white_L is None:
+        return 1 / (1 + L)
+    q = L / white_L ** 2
+    return 1 + q / (1 + q) - L / (1 + L)
+
+
+def linear_display(rgb, Y_white):
+    """Linear scaling so luminance Y_white reaches display 1 (notebook A's "linear, set for ..." panels)."""
+    return np.clip(np.asarray(rgb, np.float32) / Y_white, 0, 1)
+
+
 def export_bracket_crops(planes, frames, crops, margin=8):
     """Cut the same window out of every frame of a bracket, for a committed sample (no full frame).
 

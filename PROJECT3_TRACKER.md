@@ -179,7 +179,12 @@ finished and honestly evaluated beats an ambitious one at 60%.
    noise vs. the model, tile-bootstrap CIs (7d); `noise.png`. Computed on the bracket: single
    frame 10.35 [10.33, 10.37] stops, merged 23.91 [23.89, 23.93] at SNR ≥ 1; 5.38 → 19.40 at
    SNR ≥ 10. Simulated: bias ≤ 1.6%, measured / model 0.84–1.08. Waiting on the real run.
-8. ⬜ **[[Global tone mapping]]**: [[Reinhard tone mapping|Reinhard]] d = sE / (1 + sE). Plot (part 4).
+8. 🟡 **[[Global tone mapping]]** (patch 019, `--tonemap`): [[Reinhard tone mapping|Reinhard]]
+   d = sY / (1 + sY) on luminance, colors scaled with it, s from the log-average (0.18); beside
+   linear set for the lights (99.9th percentile → 1) and for the room (median → 0.18), as in
+   notebook A part 4. Check 8a: % lost to black / white, % with a channel at 255, contrast kept
+   (log-log slope 1 / (1 + sY)) at the median and 99.9th percentile. `reinhard.png` full size,
+   `tonemap.png`. Waiting on the real run.
 9. ⬜ **[[Mertens exposure fusion]] baseline**: notebook A `contrast`, `well_exposed`, `fuse`; check
    against OpenCV's `createMergeMertens`. Plots (parts 5 and 6).
 10. ⬜ **[[Local tone mapping]]**: see "Order and gaps" below. Cheapest: the same `fuse` applied to
@@ -292,7 +297,7 @@ behind. Overhead mains lights off (Q8).
 | Status | Label     | Task                                                                                                                                | Reuse                                                                   |
 | :----- | :-------- | :---------------------------------------------------------------------------------------------------------------------------------- | :---------------------------------------------------------------------- |
 | ⬜     | required  | Best single frame, tuned single-exposure development (the floor)                                                                    | Project 2 `isp.run_pipeline`, `exposure_for`, `tone_curve`              |
-| ⬜     | required  | [[Global tone mapping\|Global]]: [[Reinhard tone mapping\|Reinhard]], s · exp(mean ln Ê) = 0.18; plot (part 4)                      | Notebook A, part 4                                                      |
+| 🟡     | required  | [[Global tone mapping\|Global]]: [[Reinhard tone mapping\|Reinhard]], s · exp(mean ln Ê) = 0.18; plot (part 4) (patch 019)          | Notebook A, part 4                                                      |
 | ⬜     | required  | [[Mertens exposure fusion]] baseline: weights (part 5), pixel by pixel / smoothed / [[Laplacian pyramid\|band by band]] (part 6)    | Notebook A `contrast`, `well_exposed`, `fuse`                           |
 | ⬜     | required  | [[Local tone mapping\|Local]]: `fuse` on virtual exposures of Ê (G3)                                                                | the same `fuse`                                                         |
 | ⬜     | required  | Say which tone map I would ship, and why                                                                                            |                                                                         |
@@ -781,6 +786,8 @@ share of green within 20 DN of that maximum, in the 3a table. Add it?
   (two estimators agree, quadrants move together, the match improves) gate 7d, plus
   `reference_registration.png` to judge by eye; the reference is shifted with the all-pass Fourier
   shift (bilinear gave −2.9% bias in the darkest simulated band). 286 tests pass.
+- 2026-12-10: Patch 019: global tone map (critical path 8), `--tonemap`. Reinhard on luminance
+  with colors kept, checked against notebook A's gray formula exactly. 290 tests pass.
 
 ## Patch log
 
@@ -807,4 +814,5 @@ from the command line. Earlier patches all came out as `0001-...`.
 | 015  | Color radiance map (critical path 6): inverse-variance merge, consistency check, `radiance.hdr`                                       | `f869c5e`                 |
 | 016  | Committed sample crops (`--sample`), preview kept out of git                                                                          | `a3a2ec6`                 |
 | 017  | Noise and dynamic range (critical path 7): merged SNR, DR with CIs, reference burst comparison                                        | `fa8ba23`                 |
-| 018  | Registration checks gate 7d; Fourier shift for the reference; registration figure                                                    | this patch                |
+| 018  | Registration checks gate 7d; Fourier shift for the reference; registration figure                                                    | not yet applied           |
+| 019  | Global tone map (critical path 8): Reinhard on luminance, linear comparisons, check 8a                                               | this patch (on 018)       |

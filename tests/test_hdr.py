@@ -852,3 +852,63 @@ def test_noise_step_skips_the_comparison_when_the_reference_does_not_line_up(mon
     printed = capsys.readouterr().out
     assert "7d skipped" in printed
     assert max(len(line) for line in printed.splitlines()) <= 95
+
+
+def test_reinhard_global_on_gray_matches_the_notebook_formula():
+    """Notebook A part 4 (Prof. McNames): s = 0.18 / exp(mean log E), d = sE / (1 + sE), on gray."""
+    rng = np.random.default_rng(5)
+    E = np.exp(rng.uniform(np.log(10), np.log(1e5), (60, 80))).astype(np.float32)
+    s = 0.18 / np.exp(np.mean(np.log(E.astype(np.float64))))
+    expected = s * E / (1 + s * E)
+    tm = hdr.reinhard_global(np.repeat(E[..., None], 3, axis=-1))
+    assert np.isclose(tm["s"], s, rtol=1e-6)
+    assert np.allclose(tm["rgb"][..., 1], expected, rtol=1e-5, atol=1e-7)
+    assert np.allclose(tm["rgb"][..., 0], tm["rgb"][..., 2])
+
+
+def test_reinhard_global_puts_the_log_average_at_the_key_keeps_hue_and_honours_white():
+    rng = np.random.default_rng(6)
+    Y = np.exp(rng.uniform(0, 10, 5000)).astype(np.float32)
+    chroma = rng.uniform(0.3, 1.0, (5000, 3)).astype(np.float32)
+    rgb = chroma / (chroma @ hdr.REC709)[:, None] * Y[:, None]           # luminance exactly Y
+    tm = hdr.reinhard_global(rgb)
+    g = hdr.log_average(Y)
+    at_avg = hdr.reinhard_global(np.array([[g, g, g]], np.float32), s=tm["s"])["Ld"][0]
+    assert np.isclose(at_avg, 0.18 / 1.18, rtol=1e-4)
+    order = np.argsort(Y)
+    assert (np.diff(tm["Ld"][order]) >= -1e-7).all()                      # monotone
+    ok = tm["rgb"].max(axis=1) < 1
+    ratios_in = rgb[ok] / rgb[ok].sum(axis=1, keepdims=True)
+    ratios_out = tm["rgb"][ok] / tm["rgb"][ok].sum(axis=1, keepdims=True)
+    assert np.allclose(ratios_in, ratios_out, atol=1e-5)                  # chromaticity kept
+    w = float(np.percentile(Y, 90))
+    tw = hdr.reinhard_global(np.array([[w, w, w]], np.float32), white=w, s=tm["s"])
+    assert np.isclose(tw["Ld"][0], 1.0, rtol=1e-5)
+
+
+def test_tone_slope_matches_a_numerical_derivative():
+    L = np.logspace(-3, 3, 50)
+    h = 1e-5
+    for white_L in (None, 5.0):
+        f = (lambda x: x / (1 + x)) if white_L is None else (lambda x: x * (1 + x / white_L ** 2) / (1 + x))
+        num = (np.log(f(L * np.exp(h))) - np.log(f(L * np.exp(-h)))) / (2 * h)
+        assert np.allclose(hdr.tone_slope(L, white_L), num, rtol=1e-5, atol=1e-8)
+    assert np.isclose(hdr.tone_slope(1.0), 0.5)
+
+
+def test_tonemap_step_end_to_end(monkeypatch, tmp_path, capsys):
+    planes, frames = focus_bracket()
+    fake_bracket(monkeypatch, planes, list(frames["exposure_s"]))
+    assert project3.main(["--tonemap", "--output", str(tmp_path), "--bracket-dir", "x"]) == 0
+    out = tmp_path / "tonemap"
+    for name in ("reinhard.png", "tonemap.png", "tonemap.csv", "tonemap.txt"):
+        assert (out / name).stat().st_size > 0, name
+    img = cv2.imread(str(out / "reinhard.png"))
+    assert img.dtype == np.uint8 and img.shape[2] == 3 and 0 < img.mean() < 255
+    res = pd.read_csv(out / "tonemap.csv").set_index("curve")
+    rh = res.loc["Reinhard sY / (1 + sY)"]
+    assert rh["white_pct"] == 0 and 0 < rh["slope_p999"] < rh["slope_median"] <= 1   # sY/(1+sY) < 1
+    assert res.loc["linear, set for the room", "white_pct"] > 1
+    assert res.loc["linear, set for the lights", "slope_p999"] == 1
+    printed = capsys.readouterr().out.splitlines()
+    assert max(len(line) for line in printed) <= 95, max(printed, key=len)
