@@ -1,0 +1,60 @@
+{
+  "crop": "sill_right",
+  "requested_sensor_rect": [
+    2500,
+    2250,
+    100,
+    150
+  ],
+  "plane_origin_row_col": [
+    1242,
+    1117
+  ],
+  "plane_shape": [
+    66,
+    91
+  ],
+  "margin_plane_px": 8,
+  "layout": "(frame, plane R G1 G2 B, row, col), raw DN, unaligned",
+  "full_plane_shape": [
+    1511,
+    2015
+  ],
+  "files": [
+    "APC_1224.dng",
+    "APC_1226.dng",
+    "APC_1228.dng",
+    "APC_1231.dng",
+    "APC_1233.dng",
+    "APC_1235.dng",
+    "APC_1237.dng",
+    "APC_1239.dng",
+    "APC_1241.dng",
+    "APC_1243.dng",
+    "APC_1245.dng",
+    "APC_1247.dng",
+    "APC_1249.dng",
+    "APC_1251.dng",
+    "APC_1253.dng"
+  ],
+  "exposure_s": [
+    0.0001,
+    0.000125,
+    0.00025,
+    0.0005,
+    0.001,
+    0.002,
+    0.004,
+    0.008,
+    0.016666666666666666,
+    0.03333333333333333,
+    0.06666666666666667,
+    0.125,
+    0.25,
+    0.5,
+    1.0
+  ],
+  "iso": 200,
+  "white_level": 4095.0,
+  "source_set": "Bracket1"
+}
