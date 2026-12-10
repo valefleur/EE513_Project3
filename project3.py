@@ -6,6 +6,7 @@
     uv run python project3.py --crops        # only: where each crop is, to adjust them
     uv run python project3.py --align        # only: align the bracket (shifts, rotation)
     uv run python project3.py --merge        # align, then merge into the radiance map
+    uv run python project3.py --noise        # dynamic range, and the merge vs. the reference burst
     uv run python project3.py --sample       # write the committed sample crops (sample/)
     uv run python project3.py --help         # all options
 
@@ -26,6 +27,9 @@ Steps:
                (critical path 5), with a phase-correlation cross-check and a rotation check.
     merge      Undo the shifts, rebuild the clip masks on the aligned frames, and merge into a
                color radiance map with its predicted noise (critical path 6).
+    noise      Dynamic range of one frame and of the merge (SNR >= 1 and >= 10, 95% intervals),
+               the share of the scene each can use, and the merge's measured noise against a
+               many-frame tripod reference (critical path 7).
     sample     Write the crops in SAMPLE_CROPS (ornament zoom, sill right), every frame, as .npy
                files to commit (sample/), and a preview of exactly what they hold to output/
                (not committed). Only run when asked (--sample): a normal run never rewrites
@@ -52,6 +56,7 @@ import my_library.hdr as hdr
 import my_library.hdr_figures as hfig
 import my_library.image_metadata as meta
 import my_library.latex_formatter as lf
+import my_library.noise_measurement as nm
 import my_library.report as report
 import my_library.sample_data as sd
 
@@ -671,8 +676,195 @@ def run_sample(args, state):
     return {}
 
 
+REFERENCE_DIR = PROJECT3_IMAGES / "Bursts" / "Tripod" / "ISO200_125thsec"   # Q16: 16 frames at 1/8 s
+# A car's lights are visible from APC_1149 and the car itself in APC_1150-1154 (Q19 follow-up).
+REFERENCE_EXCLUDE = {f"APC_{n}" for n in range(1149, 1155)}
+REFERENCE_OUTLIER = 3.0      # a frame scoring 3x the burst's median deviation is dropped as changed
+DR_DRAWS = 2000              # Monte Carlo draws of K and read noise for the dynamic-range intervals
+BAND_NAMES = ["darkest 25%", "25-50%", "50-75%", "75-99%", "brightest 1%"]
+
+
+def run_noise(args, state):
+    """Critical-path item 7: dynamic range, usable share of the scene, and noise vs. a reference.
+
+    7a  Dynamic range at SNR >= 1 and >= 10 for one frame (noise_measurement.dynamic_range_at_snr,
+        Project 1's method) and for the merged bracket (hdr.merged_dynamic_range), with 95%
+        intervals from the photon transfer fit's errors (hdr.dynamic_range_with_ci). This is
+        what the bracket can record, set by its exposure times and the noise model.
+    7b  On this scene: the share of blocks usable (not clipped, SNR >= 10) in the best single
+        frame and in the merge.
+    7c  The reference: the tripod burst at 1/8 s (--reference-dir), car frames dropped
+        (REFERENCE_EXCLUDE), every frame scored against the burst median (hdr.burst_outlier_scores) and
+        any other frame scoring over REFERENCE_OUTLIER dropped too,
+        aligned and averaged (Project 2's average_burst_planes), its residual noise from the
+        even/odd half means, then registered to the merge (hdr.cross_correlation_shift).
+    7d  Ê Δt_ref against the reference per brightness band: bias, measured noise, predicted noise,
+        measured / predicted, with tile-bootstrap 95% CIs (hdr.compare_to_reference).
+
+    Writes to <output>/noise/: dynamic_range.csv, dynamic_range.txt, usable.csv, reference_frames.csv,
+    reference_check.csv, reference_check.txt, noise.png.
+    """
+    if "merged" not in state:
+        state.update(run_merge(args, state))
+    st = state
+    out = args.output / "noise"
+    out.mkdir(parents=True, exist_ok=True)
+    frames, black, levels, K, read_e, merged = (st[k] for k in ("frames", "black", "levels", "K", "read_e", "merged"))
+    t = frames["exposure_s"].to_numpy()
+    calib = cal.load_calibration()
+    noise_row = calib["noise"][calib["noise"]["iso"] == st["iso"]]
+    K_sd = float(noise_row["K_sd"].iloc[0]) if len(noise_row) else 0.0
+    read_sd = float(noise_row["read_sd_e"].iloc[0]) if len(noise_row) and "read_sd_e" in noise_row else 0.0
+    thr = hdr.clip_threshold(levels, black)
+    span = float(np.mean(thr[1:3] - black[1:3]))
+    c = (K * read_e) ** 2 + 1 / 12
+
+    report.banner("CHECK", "7a", "dynamic range: one frame vs. the merged bracket (95% interval)")
+    dr_rows, rows = [], []
+    for snr in (1, 10):
+        d = hdr.dynamic_range_with_ci(t, K, K_sd, read_e, read_sd, span, snr, n_draws=DR_DRAWS)
+        dr_rows.append(dict(snr=snr, **{k: v for k, v in d.items() if not isinstance(v, tuple)},
+                            single_lo=d["single_ci"][0], single_hi=d["single_ci"][1], merged_lo=d["merged_ci"][0],
+                            merged_hi=d["merged_ci"][1], gain_lo=d["gain_ci"][0], gain_hi=d["gain_ci"][1]))
+        rows.append([f"SNR >= {snr}", f"{d['single']:.2f} [{d['single_ci'][0]:.2f}, {d['single_ci'][1]:.2f}]",
+                     f"{d['merged']:.2f} [{d['merged_ci'][0]:.2f}, {d['merged_ci'][1]:.2f}]",
+                     f"{d['gain']:.2f} [{d['gain_ci'][0]:.2f}, {d['gain_ci'][1]:.2f}]",
+                     f"{d['e_floor'] / K:,.3g}"])
+    report.table(["floor", "one frame (stops)", "merged (stops)", "gain (stops)", "floor e-/s"], rows)
+    report.say(f"One frame: span {span:.0f} DN (clip threshold minus black) over the signal at that SNR, "
+               f"K = {K:.4f} DN/e-, read noise {read_e:.2f} e-. Merged: brightest radiance the "
+               f"{hfig.shutter_label(t.min())} frame records over the radiance where the inverse-variance "
+               f"merge of all {len(t)} frames reaches that SNR. Intervals: {DR_DRAWS} draws of K and read "
+               "noise within their fit errors. In dB (x 6.02): one frame "
+               f"{nm.stops_to_db(dr_rows[0]['single']):.1f} dB, merged {nm.stops_to_db(dr_rows[0]['merged']):.1f} dB "
+               "at SNR >= 1. This is what the bracket can record; the scene uses less (7b).", indent=2, hang=4)
+    dr = pd.DataFrame(dr_rows)
+    dr.to_csv(out / "dynamic_range.csv", index=False)
+
+    # 7b: usable share of the scene
+    var_g = merged["var"][1]
+    g = merged["E"][1]
+    snr_merged = np.where(merged["ok"] & (g > 0), g / np.sqrt(np.where(var_g > 0, var_g, np.inf)), 0)
+    usable = {"merged": float((snr_merged >= 10).mean())}
+    best = (None, -1.0)
+    for j, f in enumerate(st["aligned"]):
+        z = f[1].astype(np.float32) - black[1]
+        ok = ~st["clipped_aligned"][j] & (z / np.sqrt(K * np.clip(z, 0, None) + c) >= 10)
+        share = float(ok.mean())
+        usable[frames["file"].iloc[j]] = share
+        if share > best[1]:
+            best = (j, share)
+    report.banner("CHECK", "7b", "share of the scene usable: not clipped and SNR >= 10 (green, per pixel)")
+    report.say(f"Best single frame: {frames['file'].iloc[best[0]]} ({hfig.shutter_label(t[best[0]])}), "
+               f"{100 * best[1]:.1f}% of blocks. Merged: {100 * usable['merged']:.1f}%. Ê spans "
+               f"{np.log2(np.percentile(g[merged['ok'] & (g > 0)], 99.9) / np.percentile(g[merged['ok'] & (g > 0)], 0.1)):.1f}"
+               f" stops (0.1-99.9 percentile) against one frame's {dr_rows[0]['single']:.2f} at SNR >= 1.",
+               indent=2, hang=4)
+    pd.DataFrame(dict(source=list(usable), share=list(usable.values()))).to_csv(out / "usable.csv", index=False)
+
+    # 7c: the reference burst
+    paths = meta.get_image_paths(args.reference_dir)
+    if not paths:
+        report.say(f"No reference burst in {report.rel(args.reference_dir)}: 7c and 7d skipped.", indent=2, hang=4)
+        lf.generate_table([[f"SNR $\\geq$ {r['snr']}" for r in dr_rows],
+                           [f"{r['single']:.2f} [{r['single_lo']:.2f}, {r['single_hi']:.2f}]" for r in dr_rows],
+                           [f"{r['merged']:.2f} [{r['merged_lo']:.2f}, {r['merged_hi']:.2f}]" for r in dr_rows],
+                           [f"{r['gain']:.2f}" for r in dr_rows]],
+                          ["Floor", "One frame (stops)", "Merged (stops)", "Gain (stops)"],
+                          caption="Dynamic range at ISO 200.", output_path=out / "dynamic_range.txt", VERBOSE=False,
+                          align="lccc", label="tab:dynamic_range")
+        return dict(dynamic_range=dr)
+    check_lens(paths, args.expected_lens)
+    scores = hdr.burst_outlier_scores(paths, black)
+    scores["excluded"] = [Path(f).stem in REFERENCE_EXCLUDE for f in scores["file"]]
+    changed = ~scores["excluded"] & (scores["score"] > REFERENCE_OUTLIER)
+    scores["flag"] = np.where(scores["excluded"], "dropped (car)", np.where(changed, "dropped (changed)", ""))
+    scores["excluded"] |= changed
+    report.banner("CHECK", "7c", f"reference burst: {report.rel(args.reference_dir)}")
+    report.table(["file", "shutter", "ISO", "score vs. median", "note"],
+                 [[r.file, hfig.shutter_label(r.exposure_s), r.iso, f"{r.score:.2f}", r.flag]
+                  for r in scores.itertuples()])
+    dropped = set(scores.loc[scores["excluded"], "file"])
+    keep = [p for p in paths if Path(p).name not in dropped]
+    ref = hdr.reference_from_burst(keep)
+    t_ref = float(scores.loc[~scores["excluded"], "exposure_s"].median())
+    sigma_std, sigma_mad = bu.half_split_sigma(ref["mean_even"][1:3].mean(axis=0), ref["mean_odd"][1:3].mean(axis=0),
+                                               ref["n_even"], ref["n_odd"])
+    j_ref = int(np.argmin(np.abs(np.log(t / t_ref))))
+    a, b, _ = hdr.common_range_pair(st["aligned"][j_ref], ref["mean"].astype(np.float32), t[j_ref], t_ref,
+                                    black, levels, K)
+    dx, dy = hdr.cross_correlation_shift(a, b)
+    report.say(f"{ref['n']} frames averaged ({int(scores['flag'].eq('dropped (car)').sum())} dropped for the car, "
+               f"{int(changed.sum())} more because they differ from the burst); burst shifts up to "
+               f"{np.abs(ref['shifts']).max():.2f} px. Residual noise of the reference (even/odd halves, green): "
+               f"{sigma_std:.2f} DN (std), {sigma_mad:.2f} DN (MAD). Registered to the merge's frame by "
+               f"({dx:+.2f}, {dy:+.2f}) px against the {hfig.shutter_label(t[j_ref])} frame. Score: the "
+               "frame's mean |difference| from the burst median over the median of those; above "
+               f"{REFERENCE_OUTLIER:g} the frame is dropped as changed (a light, something moving).",
+               indent=2, hang=4)
+    R4 = np.stack([bu.undo_shift(pl.astype(np.float32), dx, dy) for pl in ref["mean"]]) - black.reshape(4, 1, 1)
+    D4 = np.stack([bu.undo_shift((ev - od).astype(np.float32), dx, dy)
+                   for ev, od in zip(ref["mean_even"], ref["mean_odd"])])
+    # Green = mean of G1 and G2, whose noise is correlated (G1G2_RHO): the half-split difference is
+    # taken on the mean itself, which includes the correlation; the prediction is scaled by 1 + rho.
+    var_R = ((D4[1] + D4[2]) / 2) ** 2 / (ref["n"] * (1 / ref["n_even"] + 1 / ref["n_odd"]))
+    R = (R4[1] + R4[2]) / 2
+    pred = (merged["E"][1] + merged["E"][2]) / 2 * t_ref
+    var_pred = (merged["var"][1] + merged["var"][2]) / 4 * (1 + G1G2_RHO) * t_ref ** 2
+    m = 8 + int(np.ceil(max(abs(dx), abs(dy), np.abs(st["shifts"]).max())))
+    edge = np.zeros_like(R, bool)
+    edge[m:-m, m:-m] = True
+    ref_thr = float(np.mean(thr[1:3] - black[1:3])) * hdr.MERGE_TAPER_FROM
+    valid = edge & merged["ok"] & (R >= hdr.DIM_ELECTRONS * K) & (R4.max(axis=0) <= ref_thr) & np.isfinite(var_pred)
+    edges = np.percentile(np.log2(R[valid]), [25, 50, 75, 99])
+    bands = np.where(valid, np.digitize(np.log2(np.where(valid, R, 1)), edges), -1)
+    cmp_ = hdr.compare_to_reference(pred, R, var_pred, var_R, bands)
+    cmp_["band"] = [BAND_NAMES[b] for b in cmp_["band"]]
+    report.banner("CHECK", "7d", f"merge x {hfig.shutter_label(t_ref)} vs. the reference, green, per band (95% CI)")
+    report.table(["band", "ref DN", "bias %", "noise % [95% CI]", "model %", "ratio [95% CI]", "ref %"],
+                 [[r.band, f"{r.mean_dn:,.0f}", f"{r.bias_pct:+.2f}",
+                   f"{r.measured_pct:.2f} [{r.measured_lo:.2f},{r.measured_hi:.2f}]", f"{r.predicted_pct:.2f}",
+                   f"{r.ratio:.2f} [{r.ratio_lo:.2f},{r.ratio_hi:.2f}]", f"{r.reference_pct:.2f}"]
+                  for r in cmp_.itertuples()])
+    report.say("bias: the merge's brightness against the reference (an exposure-time or linearity error; its "
+               "CI is in reference_check.csv). noise: the sd of (merge - reference) after removing the bias "
+               "and the reference's own noise, per pixel, relative to the signal. model: the noise model's sd "
+               "(merge_radiance). ref: the reference's own residual noise. ratio = noise / model: near 1 = "
+               "the noise model holds; above 1 = errors it does not hold "
+               "(alignment, motion, processing). Bands: quartiles of the reference brightness; blocks "
+               f"near clipping, under {hdr.DIM_ELECTRONS:g} e- or within {m} px of the edge left out. CIs: "
+               "bootstrap over 32 x 32 tiles.", indent=2, hang=4)
+    scores.to_csv(out / "reference_frames.csv", index=False)
+    cmp_.to_csv(out / "reference_check.csv", index=False)
+    lf.generate_table([[f"SNR $\\geq$ {r['snr']}" for r in dr_rows],
+                       [f"{r['single']:.2f} [{r['single_lo']:.2f}, {r['single_hi']:.2f}]" for r in dr_rows],
+                       [f"{r['merged']:.2f} [{r['merged_lo']:.2f}, {r['merged_hi']:.2f}]" for r in dr_rows],
+                       [f"{r['gain']:.2f} [{r['gain_lo']:.2f}, {r['gain_hi']:.2f}]" for r in dr_rows]],
+                      ["Floor", "One frame (stops)", "Merged (stops)", "Gain (stops)"],
+                      caption=f"Dynamic range at ISO {st['iso']}: one frame (Project 1's photon-transfer method) and "
+                              f"the inverse-variance merge of the {len(t)}-frame bracket. 95\\% intervals from the "
+                              "fit errors of $K$ and the read noise.",
+                      output_path=out / "dynamic_range.txt", VERBOSE=False, align="lccc", label="tab:dynamic_range")
+    lf.generate_table([cmp_["band"].tolist(), [f"{x:,.0f}" for x in cmp_["mean_dn"]],
+                       [f"{a:+.2f} [{b:+.2f}, {c:+.2f}]" for a, b, c in zip(cmp_.bias_pct, cmp_.bias_lo, cmp_.bias_hi)],
+                       [f"{a:.2f} [{b:.2f}, {c:.2f}]" for a, b, c in zip(cmp_.measured_pct, cmp_.measured_lo, cmp_.measured_hi)],
+                       [f"{x:.2f}" for x in cmp_["predicted_pct"]],
+                       [f"{a:.2f} [{b:.2f}, {c:.2f}]" for a, b, c in zip(cmp_.ratio, cmp_.ratio_lo, cmp_.ratio_hi)],
+                       [f"{x:.2f}" for x in cmp_["reference_pct"]]],
+                      ["Band", "Ref.\\ DN", "Bias (\\%)", "Merge noise (\\%)", "Predicted (\\%)", "Meas./pred.",
+                       "Ref.\\ noise (\\%)"],
+                      caption=f"The radiance map against a {ref['n']}-frame tripod average at "
+                              f"{hfig.shutter_label(t_ref)}, green, per band of reference brightness, 95\\% "
+                              "tile-bootstrap intervals.",
+                      output_path=out / "reference_check.txt", VERBOSE=False, align="lrccccc", label="tab:reference")
+    hfig.plot_noise_dr(t, K, c, span, dr, cmp_, out / "noise.png", show=args.show)
+    report.say(f"Wrote {report.rel(out)}/: dynamic_range.csv/.txt, usable.csv, reference_frames.csv, "
+               "reference_check.csv/.txt, noise.png", indent=2, hang=4)
+    return dict(dynamic_range=dr, reference_check=cmp_)
+
+
 PARTS = {"bracket": run_bracket, "linearity": run_linearity, "crops": run_crops, "align": run_align,
-         "merge": run_merge, "sample": run_sample}
+         "merge": run_merge, "noise": run_noise, "sample": run_sample}
 ON_REQUEST = {"sample"}      # steps left out of a run with no step flags
 
 
@@ -688,9 +880,13 @@ def build_parser():
                        help="shift of every frame vs. a reference frame (critical path 5)")
     steps.add_argument("--merge", action="store_true",
                        help="align, then merge into a color radiance map (critical path 6)")
+    steps.add_argument("--noise", action="store_true",
+                       help="dynamic range, and the merge vs. the reference burst (critical path 7)")
     steps.add_argument("--sample", action="store_true",
                        help="write the committed sample crops (only when asked)")
     p.add_argument("--sample-dir", type=Path, default=SAMPLE_DIR, help=f"default {SAMPLE_DIR}")
+    p.add_argument("--reference-dir", type=Path, default=REFERENCE_DIR,
+                   help=f"tripod burst for the noise reference (default {REFERENCE_DIR})")
     steps.add_argument("--crops", action="store_true",
                        help="draw where each crop is, and each crop, to adjust the crop constants")
     p.add_argument("--bracket-dir", type=Path, default=DEFAULT_BRACKET,

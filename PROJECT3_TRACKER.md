@@ -17,7 +17,7 @@ grade or the write-up) · **ambitious** (the 3 ambition points; one solid item i
 
 ---
 
-## Where things stand (Thu Dec 10, 2:30 am)
+## Where things stand (Thu Dec 10, 3:00 am)
 
 **Done**
 
@@ -171,10 +171,14 @@ finished and honestly evaluated beats an ambitious one at 60%.
      quick color look and the noise map).
    - **Colour:** white balance and color matrix from Project 1's `led` calibration (Q24),
      bilinear demosaic (MHC overshoots at 10⁴:1 edges).
-7. ⬜ **[[Noise propagation]] and [[Dynamic range]]**: single frame from
-   `noise_measurement.dynamic_range_table`; merged by propagating the PTC model through the merge.
-   SNR ≥ 1 and SNR ≥ 10, with uncertainty. Merged noise vs. the reference burst
-   (`Bursts/Tripod/ISO200_125thsec`, 1/8 s; Q16, Q19).
+7. 🟡 **[[Noise propagation]] and [[Dynamic range]]** (patch 017, `--noise`): single frame and
+   merged DR at SNR ≥ 1 and ≥ 10 from the PTC model, with CIs from 2,000 draws of K and read noise
+   (7a); share of the scene above each floor (7b). Reference: the 16-frame tripod burst at 1/8 s
+   less APC_1149–1154 (car), any other frame scoring over 3x the burst's median deviation dropped
+   too, registered to the bracket (7c). Merge vs. reference per brightness band: bias, measured
+   noise vs. the model, tile-bootstrap CIs (7d); `noise.png`. Computed on the bracket: single
+   frame 10.35 [10.33, 10.37] stops, merged 23.91 [23.89, 23.93] at SNR ≥ 1; 5.38 → 19.40 at
+   SNR ≥ 10. Simulated: bias ≤ 1.6%, measured / model 0.84–1.08. Waiting on the real run.
 8. ⬜ **[[Global tone mapping]]**: [[Reinhard tone mapping|Reinhard]] d = sE / (1 + sE). Plot (part 4).
 9. ⬜ **[[Mertens exposure fusion]] baseline**: notebook A `contrast`, `well_exposed`, `fuse`; check
    against OpenCV's `createMergeMertens`. Plots (parts 5 and 6).
@@ -237,15 +241,15 @@ behind. Overhead mains lights off (Q8).
 
 ### Infrastructure
 
-| Status | Label    | Task                                                                                                                                                                                                         | Reuse                                                                                                         |
-| :----- | :------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------ |
-| ✅     | required | Sync Project 2 `my_library` and tests (critical path 1)                                                                                                                                                      | Project 2 repo, `my_library/` and `tests/`                                                                    |
-| 🟡     | required | `project3.py`: done: `build_parser`, constants, `check_lens`, steps loop sharing one loaded bracket (`load_state`), `--bracket`, `--linearity`. To do: `--data sample/full`                                  | Project 1 `project1.py`, Project 2 `project2.py :: build_parser, resolve_paths, announce`                     |
-| 🟡     | required | `my_library/hdr.py`: done: loading, clip level, masks, K, read noise, summary, ceiling table, focus ratios, linearity input. To do: pyramids, merge, Reinhard, Mertens weights, `fuse`; credit Prof. McNames | Notebook A (`gaussian_pyramid`, `laplacian_pyramid`, `collapse`, `merge`, `contrast`, `well_exposed`, `fuse`) |
-| 🟡     | required | Tests for `hdr.py` against known-good references: 25 so far (Part 1, the linearity step, the review fixes); 256 in the suite; see Verification plan                                                          | Project 2 test layout                                                                                         |
-| 🟡     | required | Committed sample (patch 016): `--sample` writes the ornament-zoom and sill-right crops, every frame, raw DN, to `sample/` (+ JSON sidecars), about 9.3 MB, and a preview to `output/`; no full frame or scene figure committed (Q25). To do: run the steps on the sample (`--data sample`) | `hdr.export_bracket_crops`, `load_bracket_sample`; Project 2 `sample_data.save_burst_sample` |
-| 🟡     | required | LaTeX tables to `.txt` under `output/project3/`                                                                                                                                                              | `latex_formatter.generate_table`                                                                              |
-| 🟡     | optional | Tables as CSV via pandas; stdout wrapped at 95 characters (`report.WIDTH` set to 95)                                                                                                                         | `report.say`, `report.table`                                                                                  |
+| Status | Label    | Task                                                                                                                                                                                                                                                                                       | Reuse                                                                                                         |
+| :----- | :------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------ |
+| ✅     | required | Sync Project 2 `my_library` and tests (critical path 1)                                                                                                                                                                                                                                    | Project 2 repo, `my_library/` and `tests/`                                                                    |
+| 🟡     | required | `project3.py`: done: `build_parser`, constants, `check_lens`, steps loop sharing one loaded bracket (`load_state`), `--bracket`, `--linearity`. To do: `--data sample/full`                                                                                                                | Project 1 `project1.py`, Project 2 `project2.py :: build_parser, resolve_paths, announce`                     |
+| 🟡     | required | `my_library/hdr.py`: done: loading, clip level, masks, K, read noise, summary, ceiling table, focus ratios, linearity input. To do: pyramids, merge, Reinhard, Mertens weights, `fuse`; credit Prof. McNames                                                                               | Notebook A (`gaussian_pyramid`, `laplacian_pyramid`, `collapse`, `merge`, `contrast`, `well_exposed`, `fuse`) |
+| 🟡     | required | Tests for `hdr.py` against known-good references: 25 so far (Part 1, the linearity step, the review fixes); 256 in the suite; see Verification plan                                                                                                                                        | Project 2 test layout                                                                                         |
+| 🟡     | required | Committed sample (patch 016): `--sample` writes the ornament-zoom and sill-right crops, every frame, raw DN, to `sample/` (+ JSON sidecars), about 9.3 MB, and a preview to `output/`; no full frame or scene figure committed (Q25). To do: run the steps on the sample (`--data sample`) | `hdr.export_bracket_crops`, `load_bracket_sample`; Project 2 `sample_data.save_burst_sample`                  |
+| 🟡     | required | LaTeX tables to `.txt` under `output/project3/`                                                                                                                                                                                                                                            | `latex_formatter.generate_table`                                                                              |
+| 🟡     | optional | Tables as CSV via pandas; stdout wrapped at 95 characters (`report.WIDTH` set to 95)                                                                                                                                                                                                       | `report.say`, `report.table`                                                                                  |
 
 ### Data and calibration
 
@@ -278,9 +282,9 @@ behind. Overhead mains lights off (Q8).
 | 🟡     | required | **Clip rule for green near saturation** (Q17, Q22): patch 013, `hdr.ladder_clipped_masks`: clipping carried up the exposure ladder and predicted from shorter frames, grown 2 px; check 3d. Tested on a simulated pull-down; waiting on the real run | `hdr.ladder_clipped_masks`, `clipped_mask`                                       |
 | 🟡     | required | [[Radiance map]]: inverse-variance merge of the aligned bracket, per Bayer plane, with predicted noise; plot (part 3) (patch 015)                                                                                                                    | Notebook A `merge`; `hdr.merge_radiance`                                         |
 | ✅     | required | Trust rule for short exposures under a mains lamp: **not needed** for these brackets (Q8)                                                                                                                                                            | DECISIONS.md Part 0                                                              |
-| ⬜     | required | Single-frame [[Dynamic range]] at SNR ≥ 1 and ≥ 10, best frame, with uncertainty                                                                                                                                                                     | `noise_measurement.dynamic_range_table`, `dynamic_range_at_snr`, `signal_at_snr` |
-| ⬜     | required | Merged noise by [[Noise propagation\|propagating]] shot + read noise through the merge; merged DR at SNR ≥ 1 and ≥ 10                                                                                                                                | Notebook A "How much less noise?" cell; `dynamic_range_at_snr`                   |
-| ⬜     | required | Merged noise vs. the many-frame tripod reference, with the reference's residual noise                                                                                                                                                                | `burst.half_split_noise_check`, `metrics.psnr_with_uncertainty`                  |
+| 🟡     | required | Single-frame [[Dynamic range]] at SNR ≥ 1 and ≥ 10, best frame, with uncertainty (patch 017, 7a)                                                                                                                                                     | `noise_measurement.dynamic_range_table`, `dynamic_range_at_snr`, `signal_at_snr` |
+| 🟡     | required | Merged noise by [[Noise propagation\|propagating]] shot + read noise through the merge; merged DR at SNR ≥ 1 and ≥ 10 (017)                                                                                                                          | Notebook A "How much less noise?" cell; `dynamic_range_at_snr`                   |
+| 🟡     | required | Merged noise vs. the many-frame tripod reference, with the reference's residual noise (017)                                                                                                                                                          | `burst.half_split_noise_check`, `metrics.psnr_with_uncertainty`                  |
 | ✅     | optional | [[Inverse-variance weighting\|Inverse-variance weights]]: done (patch 015). In the dark they beat Σz / ΣΔt, which is noisier there than the best single frame (simulated)                                                                            | `hdr.merge_radiance(method="inverse_variance")`                                  |
 
 ### Tone mapping and baselines
@@ -705,7 +709,10 @@ share of green within 20 DN of that maximum, in the 3a table. Add it?
 - **Focus is checked on every frame, not just the ends**, with a sharpness ratio that subtracts
   the expected noise. The first version compared 4 of 15 frames; four simpler metrics failed on
   simulated data before this one worked (DECISIONS.md, Part 1).
-- Single-frame vs. merged DR: _TODO_.
+- **Merging the bracket adds about 13.6 stops of usable range**: one frame records 10.35 stops
+  at SNR ≥ 1, the merge 23.91 [23.89, 23.93] (ISO 200 noise model; 5.38 → 19.40 at SNR ≥ 10).
+  The floor matches the analytic read-noise limit of the longest frame exactly. _Measured noise
+  against the tripod burst: TODO from the real run._
 - Which tone map I would ship: _TODO_.
 
 ---
@@ -765,6 +772,10 @@ share of green within 20 DN of that maximum, in the 3a table. Add it?
   per-frame consistency check, `radiance.hdr`. 274 tests pass, warnings as errors. Waiting on
   the real-data run.
 
+- 2026-12-10: Patch 017: noise and dynamic range (critical path 7), `--noise`,
+  `--reference-dir`. Car frames 1149–1154 dropped by name (Q16); other changed frames dropped by
+  score. 284 tests pass, warnings as errors. Waiting on the real-data run.
+
 ## Patch log
 
 Patches are numbered in sequence from here on (`005-...patch`, `006-...`), so they can be named
@@ -788,4 +799,5 @@ from the command line. Earlier patches all came out as `0001-...`.
 | 013  | Clipping from the whole bracket (Q17, Q22); check 3d                                                                                  | `d5c8c24`                 |
 | 014  | Bracket alignment (critical path 5): chained cross-correlation, rotation check                                                        | `7d01a93`                 |
 | 015  | Color radiance map (critical path 6): inverse-variance merge, consistency check, `radiance.hdr`                                       | `f869c5e`                 |
-| 016  | Committed sample crops (`--sample`), preview kept out of git                                                                          | this patch                |
+| 016  | Committed sample crops (`--sample`), preview kept out of git                                                                          | `a3a2ec6`                 |
+| 017  | Noise and dynamic range (critical path 7): merged SNR, DR with CIs, reference burst comparison                                        | this patch                |

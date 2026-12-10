@@ -482,3 +482,60 @@ def plot_sample_preview(crops, black, white_level, shutter, path):
     fig.savefig(path, dpi=110)
     plt.close(fig)
     return path
+
+
+def plot_noise_dr(times, K, c_dn2, span_dn, dr, cmp_, path, show=False):
+    """Two panels, with a caption: SNR vs. radiance for each frame and the merge; measured vs. predicted noise.
+
+    (a) SNR against radiance (electrons per second per pixel), log-log: one thin curve per frame
+        (each ends where it clips) and the inverse-variance merge (hdr.merged_snr), with SNR 1 and
+        10 marked and the merged floors.
+    (b) Per brightness band: the merge's noise measured against the reference (with its 95% CI),
+        the noise model's prediction, and the reference's own residual noise.
+
+    Returns
+    -------
+    path
+    """
+    t = np.asarray(times, float)
+    e_max = span_dn / t.min()
+    E = np.geomspace(e_max * 1e-10, e_max, 800)
+    fig, ax = plt.subplots(1, 2, figsize=(13, 5.2))
+    for tj in t:
+        Ej = E[E * tj <= span_dn]
+        ax[0].loglog(Ej / K, Ej * tj / np.sqrt(K * Ej * tj + c_dn2), color="0.75", lw=0.8)
+    ax[0].loglog(E / K, hdr.merged_snr(E, t, K, c_dn2, span_dn), color=psu.PSU_BLUE, lw=2, label="merged bracket")
+    ax[0].plot([], [], color="0.75", lw=0.8, label="each frame alone")
+    for snr, ls in ((1, ":"), (10, "--")):
+        ax[0].axhline(snr, color="k", lw=0.8, ls=ls)
+        row = dr[dr["snr"] == snr].iloc[0]
+        ax[0].axvline(row["e_floor"] / K, color=psu.PSU_WARM, lw=0.8, ls=ls,
+                      label=f"merged floor, SNR {snr}: {row['merged']:.1f} stops")
+    ax[0].set(xlabel="radiance (electrons per second per pixel)", ylabel="SNR", ylim=(0.1, None),
+              title="(a) what the bracket can record")
+    ax[0].legend(fontsize=7, loc="upper left")
+    if cmp_ is not None and len(cmp_):
+        x = np.arange(len(cmp_))
+        ax[1].errorbar(x, cmp_["measured_pct"], yerr=[cmp_["measured_pct"] - cmp_["measured_lo"],
+                       cmp_["measured_hi"] - cmp_["measured_pct"]], fmt="o", color=psu.PSU_BLUE, capsize=3,
+                       label="merge, measured vs. reference")
+        ax[1].plot(x, cmp_["predicted_pct"], "s", color=psu.PSU_WARM, label="merge, noise model")
+        ax[1].plot(x, cmp_["reference_pct"], "^", color="0.5", label="reference's own noise")
+        ax[1].set_xticks(x, cmp_["band"], fontsize=8)
+        ax[1].set_yscale("log")
+        ax[1].legend(fontsize=7)
+    ax[1].set(ylabel="noise, sd / signal (%)", title="(b) the merge's noise, measured and predicted")
+    for a in ax:
+        a.title.set_fontsize(10)
+    _caption(fig, "(a) SNR per pixel against the light reaching it, from the photon transfer model (ISO 200). Each "
+                  "thin curve is one exposure, cut off where it clips; the blue curve is the inverse-variance merge "
+                  "of all of them, whose floor sits far below any single frame's and whose ceiling is the shortest "
+                  "frame's. (b) Per band of brightness, the merge's actual noise (its difference from a many-frame "
+                  "tripod average, with the average's own noise and any brightness bias removed) next to what the "
+                  "noise model predicts; above the prediction means errors the model does not hold.")
+    fig.tight_layout(rect=(0, 0.1, 1, 1))
+    fig.savefig(path, dpi=130)
+    if show:
+        plt.show()
+    plt.close(fig)
+    return path

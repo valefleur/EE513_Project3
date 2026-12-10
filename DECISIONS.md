@@ -764,13 +764,42 @@ aligned_clipped_masks, merge_taper, merge_radiance, frame_consistency, radiance_
 
 ## Part 6: Evaluation (dynamic range, noise, uncertainty)
 
-*(fill in)*
+Critical path 7, patch 017, `--noise`. Code: `hdr.merged_snr`, `merged_dynamic_range`,
+`dynamic_range_with_ci`, `burst_outlier_scores`, `reference_from_burst`, `compare_to_reference`;
+figure `hdr_figures.plot_noise_dr`.
 
-- **Decided:** headline is usable dynamic range at SNR >= 1 (same as Project 1: 10.93 +/- 0.01 stops), secondary at SNR >= 10. Noise floor from a PTC fitted below 10% saturation, from flat-field and dark-field pairs.
-- **TODO:** state which ISO each number was measured at. Project 1 was ISO 64 (PTC from the Set A flat fields, and dark pairs); Set B is ISO 200.
-- **Verification:**
-- **Open questions:**
-- **Code:**
+- **Decided:** headline is usable dynamic range at SNR ≥ 1 (Project 1: 10.93 ± 0.01 stops at
+  ISO 64), secondary at SNR ≥ 10. All Project 3 numbers are at **ISO 200** (Project 2's PTC:
+  K = 0.7897 ± 0.0032 DN/e⁻ per pixel, read noise 2.866 ± 0.019 e⁻).
+- **Decided: merged SNR is predicted, not measured, for the DR number.** For radiance E the merge
+  combines every unclipped frame with weights 1/var; its variance is 1 / Σ(1/var_k), so
+  SNR(E) = E / sqrt(1 / Σ_k Δt_k² / (K E Δt_k + c)), where c is read noise in DN² and frames
+  above the clip threshold drop out. DR = log2(ceiling / floor), ceiling = the shortest frame's
+  clip, floor = the lowest E with SNR ≥ target. CI: 2,000 draws of K and read noise from their
+  PTC standard errors.
+- **Result (computed):** single frame 10.35 [10.33, 10.37] stops, merged 23.91 [23.89, 23.93] at
+  SNR ≥ 1 (gain 13.56); 5.38 → 19.40 at SNR ≥ 10 (gain 14.02). The CIs only cover the noise
+  model's uncertainty, not whether the model holds; 7d tests that.
+- **Decided: reference = the 16-frame tripod burst at 1/8 s** (`Bursts/Tripod/ISO200_125thsec`).
+  APC_1149–1154 are dropped by name: a car's light shows from 1149, the car in 1150–1154 (Q16).
+  Every other frame is scored (mean |frame − burst median| over the median of those scores) and
+  dropped if it scores above 3. The average is registered to the bracket with the same
+  cross-correlation as Part 2.
+- **Decided: compare in brightness bands** (darkest 25%, 25–50%, 50–75%, 75–99%, brightest 1%).
+  Per band: bias = mean(merge) / mean(reference) − 1; measured noise =
+  sqrt(MSE − var_reference) / mean, with var_reference from the half-split residual noise;
+  measured / model near 1 means the noise model holds. 95% CIs by a 32 px tile bootstrap (1,000
+  draws), because neighbouring pixels are correlated (ρ(G1, G2) = 0.212).
+- **Rejected:** PSNR against the reference as the headline. It mixes bias and noise into one
+  number and hides which one fails.
+- **Verification (tested):** merged DR reduces to one frame for a one-frame bracket and to the
+  read-noise limit (22.9468 stops, exact) at the floor; merged SNR matches a Monte Carlo merge;
+  the CI holds the estimate and is narrow; `compare_to_reference` recovers an injected 3% bias (±0.15%)
+  and a noise ratio of 1; the outlier score flags a frame with a passing light; end to end on a
+  simulated scene: bias ≤ 1.6%, measured / model 0.84–1.08 per band.
+- **Open questions:** the merge's frame-consistency chi (RMS 1.3–4.0, short frames worst; Part 3)
+  says the frames disagree beyond the model. 7d on real data shows whether that is noise the
+  model misses (ratio above 1) or a bias (bias column).
 
 ## Part 7: Speed (end-to-end time, per-stage)
 
@@ -874,6 +903,8 @@ done yet.
 | ⬜ | planned | Merged noise on real data | Many-frame tripod reference, its residual noise reported | | Part 6 |
 
 ---
+| ✅ | tested | Merged SNR and DR, reference comparison, burst outlier score (6 tests) | Monte Carlo merge, analytic read-noise limit, injected bias and light | All pass | Part 6 |
+| ⬜ | planned | Merged noise vs. the tripod burst on real data | Noise model per band | Waiting on the run | Part 6 |
 
 ## Still unsure about (running list for the statement)
 
@@ -893,4 +924,5 @@ done yet.
 - Why the vendor `NoiseProfile` K (0.920 DN/e⁻) is 2x the unfiltered K (0.466 DN/e⁻) (Part 0).
 - Why sill left G1 shows 2x the frame-to-frame scatter of G2 (Part 1b; winter break, Q23).
 - Why a saturated green pixel reads lower with more light (Part 1; winter break, Q17).
+- Whether the frames' disagreement in the merge (chi RMS 1.3–4.0) is extra noise or a bias; 7d on real data should say (Part 6).
 - *(add as they come up)*

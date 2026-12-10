@@ -609,11 +609,75 @@ def test_sample_round_trip_gives_back_the_planes_and_frames(tmp_path):
     assert frames["exposure_s"].tolist() == TIMES and (frames["iso"] == 200).all()
 
 
+# ---------------------------------------------------------------- noise and dynamic range
+
+T15 = np.array([1 / 10000, 1 / 8000, 1 / 4000, 1 / 2000, 1 / 1000, 1 / 500, 1 / 250, 1 / 125, 1 / 60, 1 / 30,
+                1 / 15, 1 / 8, 1 / 4, 1 / 2, 1])
+
+
+def test_merged_dynamic_range_reduces_to_one_frame_and_to_the_read_noise_limit():
+    import my_library.noise_measurement as nm
+    K, c, span = 0.79, (0.79 * 2.87) ** 2, 3532.0
+    for snr in (1, 10):
+        one = hdr.merged_dynamic_range([0.25], K, c, span, snr)["stops"]
+        assert one == pytest.approx(nm.dynamic_range_at_snr(span, K, c, snr), abs=0.01)     # Project 1's
+    m = hdr.merged_dynamic_range(T15, 1e-9, 25.0, 3500.0, 1.0)
+    assert m["stops"] == pytest.approx(np.log2((3500 / T15.min()) / np.sqrt(25 / np.sum(T15 ** 2))), abs=0.01)
+
+
+def test_merged_snr_matches_a_monte_carlo_merge():
+    """merged_snr's closed form vs. the SNR of merge_radiance on 120 simulated brackets (MERGE_L levels)."""
+    rng = np.random.default_rng(30)
+    frames, levels = frames_table(MERGE_TIMES), np.full(4, float(psu.WHITE_LEVEL))
+    est = []
+    for _ in range(120):
+        planes, _ = merge_strip(rng)
+        clipped = np.stack([hdr.clipped_mask(f, levels, BLACK4) for f in planes])
+        est.append(hdr.merge_radiance(planes, frames, BLACK4, levels, clipped, GAIN, psu.READ_NOISE)["E"][1])
+    est = np.array(est)
+    E = MERGE_L * psu.FULL_WELL * GAIN
+    span = 0.99 * (psu.WHITE_LEVEL - psu.BLACK_LEVEL)
+    pred = hdr.merged_snr(E, MERGE_TIMES, GAIN, (GAIN * psu.READ_NOISE) ** 2 + 1 / 12, span)
+    meas = np.array([E[k] / est[:, :, 8 * k:8 * k + 8].std() for k in range(len(E))])
+    assert np.allclose(meas[1:], pred[1:], rtol=0.12)          # darkest level is at SNR ~1.5: skip
+
+
+def test_dynamic_range_interval_contains_the_estimate_and_is_narrow():
+    d = hdr.dynamic_range_with_ci(T15, 0.7897, 0.0032, 2.866, 0.019, 3532.0, 1, n_draws=200)
+    assert d["single_ci"][0] <= d["single"] <= d["single_ci"][1] and d["single_ci"][1] - d["single_ci"][0] < 0.1
+    assert d["merged_ci"][0] <= d["merged"] <= d["merged_ci"][1]
+    assert d["gain"] > np.log2(T15.max() / T15.min())           # at least the exposure ratio
+
+
+def test_compare_to_reference_recovers_a_known_bias_and_a_ratio_of_one():
+    rng = np.random.default_rng(31)
+    T = 200 + 1800 * rng.random((256, 256))
+    var_pred, var_R = 0.0004 * T ** 2, 0.0001 * T ** 2               # 2% and 1% noise
+    R = T + rng.normal(0, np.sqrt(var_R))
+    bands = np.digitize(T, [700, 1200, 1700])
+    pred = 1.03 * T + rng.normal(0, np.sqrt(var_pred))
+    c = hdr.compare_to_reference(pred, R, var_pred, var_R, bands, n_boot=200)
+    assert np.allclose(c["bias_pct"], 3, atol=0.15)
+    assert ((c["ratio_lo"] <= 1) & (c["ratio_hi"] >= 1)).all() and np.allclose(c["ratio"], 1, atol=0.06)
+    noisy = 1.03 * T + rng.normal(0, 2 * np.sqrt(var_pred))
+    assert (hdr.compare_to_reference(noisy, R, var_pred, var_R, bands, n_boot=50)["ratio"] > 1.8).all()
+
+
+def test_burst_outlier_scores_flag_the_frame_with_a_passing_light(monkeypatch):
+    rng = np.random.default_rng(32)
+    frames = {f"F{k:02d}.dng": rng.poisson(400, (4, 64, 64)).astype(np.uint16) + 256 for k in range(8)}
+    frames["F05.dng"][:, 40:60, 5:25] += 300                          # headlights in one frame
+    monkeypatch.setattr(hdr.bu, "load_rggb_planes_dn", lambda p: (frames[str(p)], "RGGB"))
+    monkeypatch.setattr(hdr.meta, "raw_metadata", lambda p: pd.Series(dict(exposure_s=0.125, iso=200)))
+    s = hdr.burst_outlier_scores(list(frames), BLACK4)
+    assert s.loc[s["file"] == "F05.dng", "score"].item() > 3 and (s.loc[s["file"] != "F05.dng", "score"] < 1.6).all()
+
+
 def fake_bracket(monkeypatch, planes, times):
     frames = frames_table(times)
     names = [frames["file"][i] for i in np.random.default_rng(0).permutation(len(times))]
     by_name = {frames["file"][i]: (planes[i], times[i]) for i in range(len(times))}
-    monkeypatch.setattr(project3.meta, "get_image_paths", lambda d: names)
+    monkeypatch.setattr(project3.meta, "get_image_paths", lambda d: [] if "Bursts" in str(d) else names)
     monkeypatch.setattr(project3, "check_lens", lambda paths, lens: "synthetic lens")
     monkeypatch.setattr(hdr.meta, "raw_metadata", lambda p: pd.Series(
         dict(exposure_s=by_name[p][1], iso=200, white_level=psu.WHITE_LEVEL)))
@@ -695,5 +759,40 @@ def test_sample_step_writes_only_the_crops_and_a_preview_outside_the_sample(monk
     assert orn.shape == (len(frames), 4, 50 + 16, 60 + 16) and info["source_set"] == "Bracket_X"
     assert orn.shape[2] * orn.shape[3] < 0.25 * planes.shape[2] * planes.shape[3]   # far from a full frame
     assert (tmp_path / "out" / "sample" / "sample_preview.png").stat().st_size > 0
+    printed = capsys.readouterr().out.splitlines()
+    assert max(len(line) for line in printed) <= 95, max(printed, key=len)
+
+
+def test_noise_step_with_a_reference_burst_end_to_end(monkeypatch, tmp_path, capsys):
+    """Bracket and an 8-frame reference at 1/8 s from the same simulated scene; two reference frames
+    carry a passing light: one is dropped by name, the other must be found and dropped as changed."""
+    planes, frames = focus_bracket()
+    fake_bracket(monkeypatch, planes, list(frames["exposure_s"]))
+    rng = np.random.default_rng(33)
+    L = np.stack([textured_light()] * 4)
+    ref = {f"APC_{1140 + k}.dng": psu.expose_and_digitize(L, rng, exposure=0.125).astype(np.uint16) for k in range(8)}
+    for name in ("APC_1143.dng", "APC_1146.dng"):
+        ref[name][:, 100:140, 10:50] = np.minimum(ref[name][:, 100:140, 10:50] + 600, psu.WHITE_LEVEL)
+    names = [frames["file"][i] for i in range(len(frames))]
+    by_name = {n: (planes[i], frames["exposure_s"][i]) for i, n in enumerate(names)}
+    by_name.update({n: (p, 0.125) for n, p in ref.items()})
+    monkeypatch.setattr(project3.meta, "get_image_paths", lambda d: list(ref) if "Bursts" in str(d) else names)
+    monkeypatch.setattr(hdr.meta, "raw_metadata", lambda p: pd.Series(
+        dict(exposure_s=by_name[p][1], iso=200, white_level=psu.WHITE_LEVEL)))
+    monkeypatch.setattr(hdr.bu, "load_rggb_planes_dn", lambda p: (by_name[p][0], "RGGB"))
+    monkeypatch.setattr(project3, "REFERENCE_EXCLUDE", {"APC_1143"})
+    monkeypatch.setattr(project3, "DR_DRAWS", 50)
+    assert project3.main(["--noise", "--output", str(tmp_path), "--bracket-dir", "x"]) == 0
+    out = tmp_path / "noise"
+    for name in ("dynamic_range.csv", "dynamic_range.txt", "usable.csv", "reference_frames.csv",
+                 "reference_check.csv", "reference_check.txt", "noise.png"):
+        assert (out / name).stat().st_size > 0, name
+    flags = pd.read_csv(out / "reference_frames.csv").set_index("file")["flag"].fillna("")
+    assert flags["APC_1143.dng"] == "dropped (car)" and flags["APC_1146.dng"] == "dropped (changed)"
+    assert (flags.drop(["APC_1143.dng", "APC_1146.dng"]) == "").all()
+    dr = pd.read_csv(out / "dynamic_range.csv")
+    assert (dr["merged"] > dr["single"] + 7).all()                  # 2^-8 .. 1 s: at least the 8-stop ratio
+    chk = pd.read_csv(out / "reference_check.csv")
+    assert len(chk) >= 3 and (chk["bias_pct"].abs() < 2).all()
     printed = capsys.readouterr().out.splitlines()
     assert max(len(line) for line in printed) <= 95, max(printed, key=len)

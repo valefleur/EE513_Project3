@@ -24,6 +24,7 @@ from skimage.registration import phase_cross_correlation
 
 import my_library.burst as bu
 import my_library.isp as isp
+import my_library.noise_measurement as nm
 import my_library.image_metadata as meta
 import my_library.sample_data as sd
 
@@ -1013,3 +1014,189 @@ def load_bracket_sample(path):
     frames = pd.DataFrame(dict(file=info["files"], exposure_s=info["exposure_s"], iso=info["iso"],
                                white_level=info["white_level"]))
     return stack, frames, info
+
+
+# ---------------------------------------------------------------------------- noise and dynamic range
+
+def merged_snr(E, times, K, c_dn2, span_dn):
+    """SNR of the inverse-variance merge at radiance E (DN per second above black), per pixel.
+
+    With every frame j where E Δt_j is under the clip span usable, and inverse-variance weights
+    (merge_radiance), var(Ê) = 1 / sum_j (Δt_j^2 / var_j), var_j = K E Δt_j + c (shot + read, DN^2),
+    so SNR = E sqrt(sum_j Δt_j^2 / var_j). The taper near the top of the range and resampling
+    are left out: this is the bracket's capability, not one pixel's history.
+
+    Parameters
+    ----------
+    E : array of radiances, DN/s.  times : exposure times, s.  K : DN per electron.
+    c_dn2 : read-noise variance, DN^2 (plus 1/12 for quantization if wanted).  span_dn : clip span.
+
+    Returns
+    -------
+    array like E.
+    """
+    E = np.asarray(E, float)[..., None]
+    t = np.asarray(times, float)
+    usable = E * t <= span_dn
+    info = np.where(usable, t ** 2 / (K * np.clip(E, 0, None) * t + c_dn2), 0).sum(axis=-1)
+    return E[..., 0] * np.sqrt(info)
+
+
+def merged_dynamic_range(times, K, c_dn2, span_dn, target_snr=1.0, n_grid=4000):
+    """Dynamic range of the merged bracket: log2(E_max / E_floor), in stops.
+
+    E_max = span / min Δt: the brightest radiance the shortest frame records without clipping.
+    E_floor = the smallest radiance where merged_snr reaches target_snr (found on a log grid of
+    n_grid points, interpolated in log E). The single-frame counterpart is
+    noise_measurement.dynamic_range_at_snr (Project 1), which this reduces to for one frame.
+    Read-noise limit, as a check: E_floor = target sqrt(c / sum Δt^2), so the gain over the
+    longest frame alone is log2(max Δt / min Δt) + log2(sqrt(sum Δt^2) / max Δt).
+
+    Returns
+    -------
+    dict: stops, e_max, e_floor (DN/s).
+    """
+    t = np.asarray(times, float)
+    e_max = span_dn / t.min()
+    grid = np.geomspace(e_max * 1e-12, e_max, n_grid)
+    snr = merged_snr(grid, t, K, c_dn2, span_dn)
+    k = int(np.argmax(snr >= target_snr))
+    if snr[k] < target_snr:
+        return dict(stops=np.nan, e_max=e_max, e_floor=np.nan)
+    if k == 0:
+        floor = grid[0]
+    else:
+        f = (np.log(target_snr) - np.log(snr[k - 1])) / (np.log(snr[k]) - np.log(snr[k - 1]))
+        floor = float(np.exp(np.log(grid[k - 1]) + f * (np.log(grid[k]) - np.log(grid[k - 1]))))
+    return dict(stops=float(np.log2(e_max / floor)), e_max=float(e_max), e_floor=floor)
+
+
+def dynamic_range_with_ci(times, K, K_sd, read_e, read_sd_e, span_dn, target_snr, n_draws=2000, seed=0):
+    """Single-frame and merged dynamic range, each with a 95% interval from the noise-model fit.
+
+    K and read noise are drawn from normals with the photon transfer fit's standard errors
+    (calibration/noise_model.csv: K_sd, read_sd_e) and both ranges recomputed per draw; the
+    interval is the 2.5-97.5 percentile. Single frame: noise_measurement.dynamic_range_at_snr
+    (Project 1's method). The black level and span are taken as exact (their errors are under
+    0.1 DN, far below these terms).
+
+    Returns
+    -------
+    dict: single, merged (stops), single_ci, merged_ci, gain, gain_ci (stops), e_floor, e_max (merged, DN/s).
+    """
+    def both(k, r):
+        c = (k * r) ** 2 + 1 / 12
+        return (nm.dynamic_range_at_snr(span_dn, k, c, target_snr),
+                merged_dynamic_range(times, k, c, span_dn, target_snr, n_grid=1500)["stops"])
+    rng = np.random.default_rng(seed)
+    single, merged = both(K, read_e)
+    m = merged_dynamic_range(times, K, (K * read_e) ** 2 + 1 / 12, span_dn, target_snr)
+    draws = np.array([both(k, r) for k, r in zip(rng.normal(K, K_sd, n_draws), rng.normal(read_e, read_sd_e, n_draws))])
+    ci = np.percentile(draws, [2.5, 97.5], axis=0)
+    gains = draws[:, 1] - draws[:, 0]
+    return dict(single=single, merged=m["stops"], single_ci=tuple(ci[:, 0]), merged_ci=tuple(ci[:, 1]),
+                gain=m["stops"] - single, gain_ci=tuple(np.percentile(gains, [2.5, 97.5])),
+                e_floor=m["e_floor"], e_max=m["e_max"])
+
+
+def burst_outlier_scores(paths, black, factor=8):
+    """How far each frame of a burst departs from the burst's median, to find frames that changed.
+
+    Each frame's mean green above black is shrunk by `factor` (block means), and the frame's
+    score is the mean |frame - median over frames| over the image, divided by the median of
+    those scores. A frame with something extra in it (a car's lights) scores well above 1;
+    noise alone scores about 1. Frames are read one at a time (Project 2's load_rggb_planes_dn).
+
+    Returns
+    -------
+    DataFrame in file-name (capture) order: file, exposure_s, iso, score.
+    """
+    small, rows = [], []
+    for p in sorted(paths, key=lambda q: Path(q).name):
+        planes = bu.load_rggb_planes_dn(p)[0].astype(np.float32)
+        g = (planes[1] - black[1] + planes[2] - black[2]) / 2
+        h, w = (g.shape[0] // factor) * factor, (g.shape[1] // factor) * factor
+        small.append(g[:h, :w].reshape(h // factor, factor, w // factor, factor).mean(axis=(1, 3)))
+        m = meta.raw_metadata(p)
+        rows.append(dict(file=Path(p).name, exposure_s=float(m["exposure_s"]), iso=m["iso"]))
+    small = np.stack(small)
+    dev = np.abs(small - np.median(small, axis=0)).mean(axis=(1, 2))
+    df = pd.DataFrame(rows)
+    df["score"] = dev / np.median(dev)
+    return df
+
+
+def reference_from_burst(paths):
+    """Align and average a tripod burst: the many-frame reference (Project 2's average_burst_planes).
+
+    Frames are read one at a time in file-name (capture) order, aligned to the first by phase
+    correlation on G1 and averaged, with even and odd half means for the residual noise
+    (burst.half_split_sigma). Raw DN, black not removed.
+
+    Returns
+    -------
+    dict from burst.average_burst_planes (mean, mean_even, mean_odd, n, n_even, n_odd, shifts, ...).
+    """
+    ordered = sorted(paths, key=lambda q: Path(q).name)
+    return bu.average_burst_planes(bu.load_rggb_planes_dn(p)[0] for p in ordered)
+
+
+def compare_to_reference(pred, R, var_pred, var_R, bands, n_boot=1000, tile=32, seed=0):
+    """Merged radiance against a many-frame reference, per brightness band, with bootstrap CIs.
+
+    pred = Ê Δt_ref (what the merge says the reference exposure recorded) and R = the reference
+    mean, both DN above black, on the blocks of each band. Per band:
+      bias       sum(pred - R) / sum R: an exposure-time or linearity error, in %;
+      measured   sd of the merge's error: sqrt(mean((pred' - R)^2) - mean(var_R)) / mean R, with
+                 pred' = pred scaled to remove the band's bias, var_R the reference's residual
+                 variance per pixel (half split);
+      predicted  sqrt(mean var_pred) / mean pred, from the noise model (merge_radiance);
+      ratio      measured / predicted (1 = the noise model is right; above 1 = errors the noise
+                 model does not hold: misalignment, motion, nonlinearity).
+    95% CIs by resampling tile x tile blocks of the image within the band (the pixels are not
+    independent; tiles are closer to it).
+
+    Parameters
+    ----------
+    pred, R, var_pred, var_R : 2-D arrays, DN and DN^2.  bands : 2-D int, band index, -1 = not used.
+
+    Returns
+    -------
+    DataFrame, one row per band: band, n, mean_dn, bias_pct (+ ci), measured_pct (+ ci),
+    predicted_pct, reference_pct (the reference's own noise), ratio (+ ci).
+    """
+    rng = np.random.default_rng(seed)
+    h, w = R.shape
+    tiles = (np.arange(h)[:, None] // tile) * ((w + tile - 1) // tile) + np.arange(w)[None, :] // tile
+    rows = []
+    for b in range(bands.max() + 1):
+        m = bands == b
+        if m.sum() < 100:
+            continue
+        df = pd.DataFrame(dict(t=tiles[m], p=pred[m].astype(float), r=R[m].astype(float),
+                               vp=var_pred[m].astype(float), vr=var_R[m].astype(float)))
+        g = df.groupby("t").agg(p=("p", "sum"), r=("r", "sum"), vp=("vp", "sum"), vr=("vr", "sum"), n=("p", "size"))
+        df["p2"], df["pr"], df["r2"] = df.p ** 2, df.p * df.r, df.r ** 2
+        g2 = df.groupby("t").agg(p2=("p2", "sum"), pr=("pr", "sum"), r2=("r2", "sum"))
+        g = g.join(g2)
+
+        def stats(s):
+            scale = s.r.sum() / s.p.sum()
+            mse = (scale ** 2 * s.p2.sum() - 2 * scale * s.pr.sum() + s.r2.sum()) / s.n.sum()
+            meanR, meanP = s.r.sum() / s.n.sum(), s.p.sum() / s.n.sum()
+            # pred' = scale pred has noise var scale^2 var_pred, so in relative terms
+            # sqrt(mse - var_R) / mean R is the merge's own relative noise, to set against
+            # sqrt(var_pred) / mean pred (both unaffected by the bias that was removed).
+            measured = np.sqrt(max(mse - s.vr.sum() / s.n.sum(), 0)) / meanR
+            predicted = np.sqrt(s.vp.sum() / s.n.sum()) / meanP
+            return 100 * (1 / scale - 1), 100 * measured, 100 * predicted, measured / predicted
+
+        bias, meas, predp, ratio = stats(g)
+        boot = np.array([stats(g.iloc[rng.integers(0, len(g), len(g))]) for _ in range(n_boot)])
+        lo, hi = np.percentile(boot, [2.5, 97.5], axis=0)
+        rows.append(dict(band=b, n=int(m.sum()), n_tiles=len(g), mean_dn=float(g.r.sum() / g.n.sum()),
+                         bias_pct=bias, bias_lo=lo[0], bias_hi=hi[0], measured_pct=meas, measured_lo=lo[1],
+                         measured_hi=hi[1], predicted_pct=predp,
+                         reference_pct=100 * np.sqrt(g.vr.sum() / g.n.sum()) / (g.r.sum() / g.n.sum()),
+                         ratio=ratio, ratio_lo=lo[3], ratio_hi=hi[3]))
+    return pd.DataFrame(rows)
