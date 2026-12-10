@@ -684,6 +684,8 @@ REFERENCE_EXCLUDE = {f"APC_{n}" for n in range(1149, 1155)}
 REFERENCE_OUTLIER = 3.0      # a frame scoring 3x the burst's median deviation is dropped as changed
 DR_DRAWS = 2000              # Monte Carlo draws of K and read noise for the dynamic-range intervals
 BAND_NAMES = ["darkest 25%", "25-50%", "50-75%", "75-99%", "brightest 1%"]
+FLAT_SHIFT_PX = 0.2          # 7e: residual misregistration to guard against (5b: 0.05-0.17 px; 7c: ~0.1 px)
+FLAT_ERROR_SHARE = 0.5       # 7e: keep blocks where that shift's error is at most half the noise sd
 
 
 def run_noise(args, state):
@@ -874,10 +876,57 @@ def run_noise(args, state):
                               f"{hfig.shutter_label(t_ref)}, green, per band of reference brightness, 95\\% "
                               "tile-bootstrap intervals.",
                       output_path=out / f"{n}_reference_check.txt", VERBOSE=False, align="lrccccc", label="tab:reference")
-    hfig.plot_noise_dr(t, K, c, span, dr, cmp_, out / f"{n}_noise.png", show=args.show)
+
+    # 7e: the same comparison on flat blocks only (Q27): where a residual shift cannot add much error.
+    # Choosing blocks by the reference's own gradient would favor blocks where its noise happens to be
+    # smooth, and subtracting its average noise would then under-read the merge's (simulated: ratios
+    # 0.1-0.9). So the blocks are chosen on the even-frame half and compared with the odd-frame half,
+    # whose noise is independent of the choice; var(odd mean) = var(even - odd) (1/n_odd) / (1/n_even
+    # + 1/n_odd), from the same half-split difference.
+    half = lambda planes: (np.stack([bu.undo_shift(planes[k].astype(np.float32), dx, dy, bu.FOURIER)
+                                     for k in (1, 2)]) - black[1:3].reshape(2, 1, 1)).mean(axis=0)
+    R_even, R_odd = half(ref["mean_even"]), half(ref["mean_odd"])
+    var_odd = ((D4[1] + D4[2]) / 2) ** 2 * (1 / ref["n_odd"]) / (1 / ref["n_even"] + 1 / ref["n_odd"])
+    # The threshold uses the reference's variance smoothed over ~8 px: the per-pixel half-split
+    # estimate is itself noisy, and choosing blocks where it happens to be large would over-subtract.
+    var_odd_smooth = cv2.GaussianBlur(var_odd.astype(np.float32), (0, 0), 8)
+    flat = hdr.flat_mask(R_even, var_pred + var_odd_smooth, FLAT_SHIFT_PX, FLAT_ERROR_SHARE)
+    cmp_flat = hdr.compare_to_reference(pred, R_odd, var_pred, var_odd, np.where(flat, bands, -1))
+    kept = {b: float(flat[bands == b].mean()) for b in range(len(BAND_NAMES)) if (bands == b).any()}
+    cmp_flat["kept_pct"] = [100 * kept[b] for b in cmp_flat["band"]]
+    cmp_flat["band"] = [BAND_NAMES[b] for b in cmp_flat["band"]]
+    report.banner("CHECK", "7e", "7d on flat blocks only: is the excess noise misregistration at edges?")
+    report.table(["band", "kept %", "bias %", "noise % [95% CI]", "model %", "ratio [95% CI]", "7d ratio"],
+                 [[r.band, f"{r.kept_pct:.1f}", f"{r.bias_pct:+.2f}",
+                   f"{r.measured_pct:.2f} [{r.measured_lo:.2f},{r.measured_hi:.2f}]", f"{r.predicted_pct:.2f}",
+                   f"{r.ratio:.2f} [{r.ratio_lo:.2f},{r.ratio_hi:.2f}]",
+                   f"{cmp_.set_index('band').ratio.get(r.band, np.nan):.2f}"] for r in cmp_flat.itertuples()])
+    report.say(f"Flat: a {FLAT_SHIFT_PX:g} px shift changes the block by at most {FLAT_ERROR_SHARE:g} of the "
+               "comparison's noise sd (hdr.flat_mask: shift x |gradient of the smoothed reference|), so "
+               f"misregistration alone can raise the ratio to at most {np.sqrt(1 + FLAT_ERROR_SHARE ** 2):.2f}. "
+               "Flat blocks are chosen on the even frames' mean and measured against the odd frames' "
+               "mean, so the choice does not favor blocks with smooth noise. kept: share of the band's "
+               "blocks that are flat. A ratio near 1 here and far above 1 in 7d: "
+               "the noise model holds and 7d's excess is edges (registration, resampling). Still far above "
+               "1: noise the model does not hold. Bands with under 100 flat blocks are left out.",
+               indent=2, hang=4)
+    cmp_flat.to_csv(out / f"{n}_reference_check_flat.csv", index=False)
+    lf.generate_table([cmp_flat["band"].tolist(), [f"{x:.1f}" for x in cmp_flat["kept_pct"]],
+                       [f"{x:+.2f}" for x in cmp_flat["bias_pct"]],
+                       [f"{a:.2f} [{b:.2f}, {c:.2f}]" for a, b, c in
+                        zip(cmp_flat.measured_pct, cmp_flat.measured_lo, cmp_flat.measured_hi)],
+                       [f"{x:.2f}" for x in cmp_flat["predicted_pct"]],
+                       [f"{a:.2f} [{b:.2f}, {c:.2f}]" for a, b, c in
+                        zip(cmp_flat.ratio, cmp_flat.ratio_lo, cmp_flat.ratio_hi)]],
+                      ["Band", "Kept (\\%)", "Bias (\\%)", "Merge noise (\\%)", "Predicted (\\%)", "Meas./pred."],
+                      caption=f"As Table~\\ref{{tab:reference}}, on flat blocks only: those where a {FLAT_SHIFT_PX:g} px "
+                              f"misregistration changes the value by at most {FLAT_ERROR_SHARE:g} of the noise sd.",
+                      output_path=out / f"{n}_reference_check_flat.txt", VERBOSE=False, align="lrrcrc",
+                      label="tab:reference_flat")
+    hfig.plot_noise_dr(t, K, c, span, dr, cmp_, out / f"{n}_noise.png", cmp_flat=cmp_flat, show=args.show)
     wrote(out, n, ["dynamic_range.csv/.txt", "usable.csv", "reference_frames.csv", "reference_check.csv/.txt",
-                   "reference_registration.csv/.png", "noise.png"])
-    return dict(dynamic_range=dr, reference_check=cmp_, registration=reg)
+                   "reference_check_flat.csv/.txt", "reference_registration.csv/.png", "noise.png"])
+    return dict(dynamic_range=dr, reference_check=cmp_, reference_check_flat=cmp_flat, registration=reg)
 
 
 # --------------------------------------------------------------------------------------------

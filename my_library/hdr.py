@@ -1407,6 +1407,33 @@ def reference_from_burst(paths):
     return bu.average_burst_planes(bu.load_rggb_planes_dn(p)[0] for p in ordered)
 
 
+def flat_mask(R, var, shift_px=0.2, share=0.5, sigma=1.0):
+    """Blocks where a small misregistration cannot add much error: flat compared with the noise.
+
+    A residual shift d of one image against the other changes each pixel by about d |grad R|
+    (first-order Taylor), an error that grows with edge steepness and so with brightness at a
+    lit edge. A block counts as flat if that error is at most `share` of the noise sd:
+        (shift_px |grad R|)^2 <= share^2 var
+    so it adds at most share^2 (25% at 0.5) to the variance, and measured / predicted noise there
+    can read at most sqrt(1 + share^2) (1.12) from misregistration alone. |grad R| is taken on R
+    smoothed by a Gaussian of `sigma` px (Sobel, scaled to DN per px) so the reference's own noise
+    does not mark flat blocks as edges.
+
+    Parameters
+    ----------
+    R : (h, w) reference, DN.  var : (h, w) predicted variance of the comparison, DN^2.
+    shift_px : residual misregistration to protect against, px.  share : allowed error / noise sd.
+
+    Returns
+    -------
+    (h, w) bool, True = flat.
+    """
+    Rs = cv2.GaussianBlur(np.asarray(R, np.float32), (0, 0), sigma)
+    gx = cv2.Sobel(Rs, cv2.CV_32F, 1, 0, ksize=3) / 8
+    gy = cv2.Sobel(Rs, cv2.CV_32F, 0, 1, ksize=3) / 8
+    return (shift_px ** 2) * (gx ** 2 + gy ** 2) <= share ** 2 * np.asarray(var, np.float32)
+
+
 def compare_to_reference(pred, R, var_pred, var_R, bands, n_boot=1000, tile=32, seed=0):
     """Merged radiance against a many-frame reference, per brightness band, with bootstrap CIs.
 

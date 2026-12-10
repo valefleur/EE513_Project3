@@ -810,6 +810,8 @@ def test_noise_step_with_a_reference_burst_end_to_end(monkeypatch, tmp_path, cap
     assert reg["ok"] and abs(reg["dx"] - 6.4) < 0.3 and abs(reg["dy"] + 3.2) < 0.3
     chk = pd.read_csv(out / "reference_check.csv")
     assert len(chk) >= 3 and (chk["bias_pct"].abs() < 2).all()
+    flat = pd.read_csv(out / "reference_check_flat.csv")
+    assert len(flat) >= 1 and (flat["kept_pct"] > 0).all() and (flat["ratio"] < 2).all()
     printed = capsys.readouterr().out.splitlines()
     assert max(len(line) for line in printed) <= 95, max(printed, key=len)
 
@@ -992,3 +994,31 @@ def test_fusion_step_end_to_end(monkeypatch, tmp_path, capsys):
     assert cvc.loc["OpenCV's settings", "mean_abs"] < 0.005
     printed = capsys.readouterr().out.splitlines()
     assert max(len(line) for line in printed) <= 95, max(printed, key=len)
+
+
+def test_flat_mask_drops_edges_and_keeps_flat_areas():
+    R = np.full((80, 80), 100.0, np.float32)
+    R[:, 40:] = 1000.0                                       # one vertical step edge
+    flat = hdr.flat_mask(R, np.full_like(R, 25.0), shift_px=0.2, share=0.5)
+    assert not flat[:, 38:42].any()                          # 0.2 px x ~450 DN/px >> 0.5 x 5 DN
+    assert flat[:, :30].all() and flat[:, 50:].all()
+
+
+def test_flat_blocks_remove_the_excess_noise_from_a_residual_shift():
+    """A merge shifted 0.25 px against its reference reads far noisier than the model on edges;
+    on flat blocks the ratio returns to about 1 (tracker Q27)."""
+    rng = np.random.default_rng(8)
+    yy, xx = np.mgrid[0:256, 0:256]
+    R0 = (200 + 150 * np.sign(np.sin(xx / 9) * np.sin(yy / 13))).astype(np.float32)
+    R0 = cv2.GaussianBlur(R0, (0, 0), 1.0)
+    var_pred = np.full(R0.shape, 16.0)
+    var_R = np.full(R0.shape, 1.0)
+    pred = hdr.bu.fourier_shift_image(R0, 0.25, 0.0) + rng.normal(0, 4.0, R0.shape)
+    R = R0 + rng.normal(0, 1.0, R0.shape)
+    bands = np.zeros(R.shape, int)
+    allpix = hdr.compare_to_reference(pred, R, var_pred, var_R, bands, n_boot=50)
+    flat = hdr.flat_mask(R, var_pred + var_R, 0.25, 0.5)
+    flatonly = hdr.compare_to_reference(pred, R, var_pred, var_R, np.where(flat, bands, -1), n_boot=50)
+    assert allpix["ratio"].iloc[0] > 1.5
+    assert 0.85 < flatonly["ratio"].iloc[0] < 1.15
+    assert 0.2 < flat.mean() < 0.95

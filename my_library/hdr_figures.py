@@ -486,14 +486,15 @@ def plot_sample_preview(crops, black, white_level, shutter, path):
     return path
 
 
-def plot_noise_dr(times, K, c_dn2, span_dn, dr, cmp_, path, show=False):
+def plot_noise_dr(times, K, c_dn2, span_dn, dr, cmp_, path, cmp_flat=None, show=False):
     """Two panels, with a caption: SNR vs. radiance for each frame and the merge; measured vs. predicted noise.
 
     (a) SNR against radiance (electrons per second per pixel), log-log: one thin curve per frame
         (each ends where it clips) and the inverse-variance merge (hdr.merged_snr), with SNR 1 and
         10 marked and the merged floors.
     (b) Per brightness band: the merge's noise measured against the reference (with its 95% CI),
-        the noise model's prediction, and the reference's own residual noise.
+        the noise model's prediction, and the reference's own residual noise. cmp_flat: the same
+        measurement on flat blocks only (check 7e), drawn as green diamonds beside each band.
 
     Returns
     -------
@@ -523,6 +524,11 @@ def plot_noise_dr(times, K, c_dn2, span_dn, dr, cmp_, path, show=False):
                        label="merge, measured vs. reference")
         ax[1].plot(x, cmp_["predicted_pct"], "s", color=psu.PSU_WARM, label="merge, noise model")
         ax[1].plot(x, cmp_["reference_pct"], "^", color="0.5", label="reference's own noise")
+        if cmp_flat is not None and len(cmp_flat):
+            xf = np.array([list(cmp_["band"]).index(b) for b in cmp_flat["band"]]) + 0.15
+            ax[1].errorbar(xf, cmp_flat["measured_pct"], yerr=[cmp_flat["measured_pct"] - cmp_flat["measured_lo"],
+                           cmp_flat["measured_hi"] - cmp_flat["measured_pct"]], fmt="D", color=psu.PSU_GREEN,
+                           capsize=3, label="merge, measured, flat blocks only")
         ax[1].set_xticks(x, cmp_["band"], fontsize=8)
         ax[1].set_yscale("log")
         ax[1].legend(fontsize=7)
@@ -534,7 +540,8 @@ def plot_noise_dr(times, K, c_dn2, span_dn, dr, cmp_, path, show=False):
                   "of all of them, whose floor sits far below any single frame's and whose ceiling is the shortest "
                   "frame's. (b) Per band of brightness, the merge's actual noise (its difference from a many-frame "
                   "tripod average, with the average's own noise and any brightness bias removed) next to what the "
-                  "noise model predicts; above the prediction means errors the model does not hold.")
+                  "noise model predicts; above the prediction means errors the model does not hold. Green "
+                  "diamonds: flat blocks only, where a 0.2 px misregistration cannot add much error (check 7e).")
     fig.tight_layout(rect=(0, 0.1, 1, 1))
     fig.savefig(path, dpi=130)
     if show:

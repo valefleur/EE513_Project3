@@ -1,5 +1,5 @@
 
-=================== noise ===================
+=================== 07 noise ===================
 all images from the same camera: ('iPhone 16 Pro Max back camera 6.765mm f/1.78', 6.765, 24, (256, 144))
   Bracket: images/iPhone16/Lightroom/Project3/Reshoot_ISO200/Bracket1, 15 frames, ISO 200,
       iPhone 16 Pro Max back camera 6.765mm f/1.78
@@ -57,8 +57,8 @@ all images from the same camera: ('iPhone 16 Pro Max back camera 6.765mm f/1.78'
   Largest shift 6.50 plane px (13.00 sensor px) at 1/10000 s; largest pair rotation -0.059 deg
       (1/2000 s -> 1/1000 s). +/- (expected) = 0.05 px x sqrt(steps from the reference), the
       chain's simulated error.
-  Wrote output/project3/align/: alignment.png, alignment.txt, alignment_pairs.csv,
-      alignment_shifts.csv
+  Wrote output/project3/05_align/: 05_alignment.png, 05_alignment.txt, 05_alignment_pairs.csv,
+      05_alignment_shifts.csv
 
   CHECK 6a -- radiance map: range, and where it comes from
   ========================================================
@@ -101,8 +101,9 @@ all images from the same camera: ('iPhone 16 Pro Max back camera 6.765mm f/1.78'
   merged: inverse-variance weights; notebook: sum z / sum dt (notebook A); best frame: the
       longest unclipped exposure alone. Predicted from the photon transfer model (K, read
       noise) per plane pixel; measured against a reference in critical path 7.
-  Wrote output/project3/merge/: radiance.hdr (linear sRGB, 4030 x 3022, lighting 'led'),
-      radiance_planes.npy, radiance.png, merge_frames.csv, merge_noise.csv, merge_noise.txt
+  Wrote output/project3/06_merge/: 06_radiance.hdr (linear sRGB, 4030 x 3022, lighting 'led'),
+      06_radiance_planes.npy, 06_radiance.png, 06_merge_frames.csv, 06_merge_noise.csv,
+      06_merge_noise.txt
 
   CHECK 7a -- dynamic range: one frame vs. the merged bracket (95% interval)
   ==========================================================================
@@ -184,5 +185,24 @@ all images from the same camera: ('iPhone 16 Pro Max back camera 6.765mm f/1.78'
       model: near 1 = the noise model holds; above 1 = errors it does not hold (alignment,
       motion, processing). Bands: quartiles of the reference brightness; blocks near clipping,
       under 10 e- or within 15 px of the edge left out. CIs: bootstrap over 32 x 32 tiles.
-  Wrote output/project3/noise/: dynamic_range.csv/.txt, usable.csv, reference_frames.csv,
-      reference_check.csv/.txt, reference_registration.csv/.png, noise.png
+
+  CHECK 7e -- 7d on flat blocks only: is the excess noise misregistration at edges?
+  =================================================================================
+    band          kept %  bias %      noise % [95% CI]  model %       ratio [95% CI]  7d ratio
+    ------------  ------  ------  --------------------  -------  -------------------  --------
+    darkest 25%     88.2   +0.85      4.39 [4.01,4.77]     1.99     2.20 [2.01,2.39]      4.71
+    25-50%          83.3   +0.42      3.45 [3.18,3.76]     1.42     2.43 [2.24,2.64]      3.78
+    50-75%          68.8   +0.40      3.80 [3.35,4.36]     1.19     3.19 [2.81,3.65]      5.85
+    75-99%          45.0   +0.83    34.74 [7.05,57.92]     3.20   10.85 [3.80,12.44]     11.54
+    brightest 1%    19.7   +4.88  84.33 [38.23,130.91]     3.63  23.25 [10.38,42.81]     23.78
+  Flat: a 0.2 px shift changes the block by at most 0.5 of the comparison's noise sd
+      (hdr.flat_mask: shift x |gradient of the smoothed reference|), so misregistration alone
+      can raise the ratio to at most 1.12. Flat blocks are chosen on the even frames' mean and
+      measured against the odd frames' mean, so the choice does not favor blocks with smooth
+      noise. kept: share of the band's blocks that are flat. A ratio near 1 here and far above
+      1 in 7d: the noise model holds and 7d's excess is edges (registration, resampling). Still
+      far above 1: noise the model does not hold. Bands with under 100 flat blocks are left
+      out.
+  Wrote output/project3/07_noise/: 07_dynamic_range.csv/.txt, 07_usable.csv,
+      07_reference_frames.csv, 07_reference_check.csv/.txt, 07_reference_check_flat.csv/.txt,
+      07_reference_registration.csv/.png, 07_noise.png

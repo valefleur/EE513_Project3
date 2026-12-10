@@ -537,7 +537,9 @@ mostly edges here. A quick test: rerun 7d on flat blocks only (low gradient in t
 If the ratio falls to near 1, the noise model holds and the excess is registration and
 resampling at edges. Shall I add that?
 
-> A:
+> A: Yes, on top of 023.
+
+_Done (patch 024): check 7e. Waiting on the real run._
 
 ---
 
@@ -857,6 +859,14 @@ share of green within 20 DN of that maximum, in the 3a table. Add it?
   runs right after the bracket step. File names elsewhere in this tracker and in DECISIONS.md
   are the older, unnumbered ones. Tests find the reference burst by its path (`REFERENCE_DIR`),
   not by "Bursts" in the name, which the reshoot folder does not have.
+- 2026-12-10: Patch 024: check 7e, 7d on flat blocks only (`hdr.flat_mask`: where a 0.2 px
+  shift changes a block by at most half its noise sd, so misregistration alone can raise the
+  ratio to 1.12 at most). Two traps found on simulated data and fixed: choosing blocks by the
+  reference's own gradient and its own per-pixel variance favored blocks where its noise was
+  smooth or its variance estimate large, and the ratios read 0.1-0.9. Blocks are now chosen on
+  the even frames' mean with a smoothed variance and measured against the odd frames' mean.
+  Simulated (6-frame reference): ratios 0.80-1.00 except the darkest band, which is dominated by
+  the reference's own noise (wide CI). 297 tests pass.
 
 ## Patch log
 
@@ -889,3 +899,4 @@ from the command line. Earlier patches all came out as `0001-...`.
 | 021  | Mertens exposure fusion baseline (critical path 9), checked against OpenCV                                                            | `8254ddd`                  |
 | 022  | `fusion_crops.png`: fusion.png's panels for the ornament crops only (README)                                                          | `5829605`                  |
 | 023  | Number every step, its output folder and its files (`07_noise/07_noise.png`)                                                          | this patch                 |
+| 024  | Check 7e: 7d on flat blocks only (Q27); flat points in `07_noise.png`                                                                 | this patch (on 023)        |

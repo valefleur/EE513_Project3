@@ -847,6 +847,20 @@ figure `hdr_figures.plot_noise_dr`.
   shows the pair and the difference. The end-to-end test now moves the reference by (6.4, −3.2) px
   and a second test rotates it 4°. The reference is moved with the Fourier (all-pass) shift: a
   bilinear one blurred it and biased the darkest simulated band by −2.9%.
+- **Found (reshoot run):** registration passes all three checks; 7d bias +0.8 to +3.0%, but
+  measured noise 3.8 to 24 times the model, growing with brightness (tracker Q27).
+- **Decided (patch 024): check 7e, flat blocks only.** A residual shift d changes a pixel by about
+  d |grad R|. Blocks where 0.2 px of that is at most half the noise sd are kept
+  (`hdr.flat_mask`), so misregistration can raise the ratio to 1.12 at most. If 7e reads near 1
+  while 7d is far above, the noise model holds and 7d's excess is edges.
+- **Rejected:** choosing flat blocks on the same reference they are measured against. Selection
+  on its gradient and on its per-pixel variance estimate favors blocks with smooth noise or an
+  overestimated variance; on simulated data the ratio then read 0.1-0.9 where the truth was 1.
+  Blocks are chosen on the even frames' mean (threshold variance smoothed over 8 px) and
+  measured against the odd frames' mean, var(odd) = var(even − odd) (1/n_odd) / (1/n_even +
+  1/n_odd).
+- **Verification (tested):** an edge is dropped and flat areas kept; a merge shifted 0.25 px
+  reads ratio > 1.5 on all blocks and 0.85-1.15 on flat blocks; end to end, 7e's ratios < 2.
 - **Open questions:** the merge's frame-consistency chi (RMS 1.3–4.0, short frames worst; Part 3)
   says the frames disagree beyond the model. 7d on real data shows whether that is noise the
   model misses (ratio above 1) or a bias (bias column).
@@ -958,6 +972,7 @@ done yet.
 | ✅ | tested | Reference registration checks (2 tests) | Known shift, 4° rotation, unrelated scene | Recovered / rejected | Part 6 |
 | ✅ | tested | Reinhard global tone map, slope (4 tests) | Notebook A formula, numerical derivative | All pass | Part 4 |
 | ✅ | tested | Mertens fusion, pyramids (5 tests) | `cv2.createMergeMertens`, exact pyramid rebuild | Match within 0.002 mean | Part 5 |
+| ✅ | tested | Flat-block noise check 7e (2 tests) | 0.25 px shifted merge, step edge | Excess removed on flat blocks | Part 6 |
 
 ## Still unsure about (running list for the statement)
 
