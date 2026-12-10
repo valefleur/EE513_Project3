@@ -20,6 +20,7 @@ import cv2 as cv
 import rawpy
 import matplotlib.pyplot as plt
 
+import pandas as pd
 import psu_imaging as psu
 import my_library.linear_light as ll
 
@@ -379,7 +380,6 @@ def patch_table(result, **labels):
     std_*_lin8 is the same linear std times 255. std_*_srgb8 is the spread of the
     patch's pixels after sRGB encoding to 0..255, as an 8-bit image file would hold them. Extra keyword args (round=..., chart=...)
     become leading columns so many charts can be concatenated."""
-    import pandas as pd
     m, s, s8 = result["means"], result["stds"], result["stds_srgb8"]
     cols = {"patch": np.arange(1, 25), "name": psu.COLORCHECKER_NAMES}
     for j, c in enumerate("RGB"):

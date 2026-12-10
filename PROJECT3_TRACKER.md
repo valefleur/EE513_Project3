@@ -23,13 +23,15 @@ Ordered by dependency. Do the **required** items in this order; skip **optional*
 report draft exists. The [[Scope risk|assignment's own warning]] applies: a narrow project that is
 finished and honestly evaluated beats an ambitious one at 60%.
 
-1. ⬜ **Sync the Project 2 library into this repo** (no new code). This repo's `my_library/burst.py`
-   (484 lines), `demosaic.py` and `report.py` are older copies; Project 2's are newer (e.g. 20 more
-   functions in `burst.py`, including `aligned_frames`, `rggb_planes`, `average_burst_planes`,
-   `half_split_sigma`). Copy them over, plus `isp.py`, `metrics.py`, `results.py`,
-   `sample_data.py`, `calibration.py` and their tests. **Do not overwrite `noise_measurement.py`**
-   without a diff: this repo's copy is 4 lines longer. Copy `calibration/noise_model.csv` and
-   `calibration/dark_frames.csv` too.
+1. ✅ **Synced the Project 2 library** (Dec 9; no new code). The 12 shared modules now match
+   Project 2, and `calibration`, `isp`, `isp_figures`, `metrics`, `noise_iso` and
+   `sample_data` were added, along with `calibration/` and `misc/color_matrices.json` (for color).
+   `noise_measurement.py` was checked line by line: the only difference was 4 redundant
+   `import matplotlib.pyplot as plt` lines inside functions (already imported at the top). Every
+   other Project 3–only line was also a function-local import that Project 2 had moved to the top.
+   The one behaviour change is that `report.table` now warns on stderr instead of raising when a
+   table is wider than 95 characters. Tests: 8 files from Project 2, minus the 11 tests that need
+   `project2.py`, the COCO list or `make_figures_07.py`; 219 pass.
 2. ❓ **Pick the first set** (Q2, Q3). Recommendation: `Burst_Dark_ISO200`, because Project 2 already
    has a [[Photon transfer curve|PTC]] at ISO 200 (K = 0.790 DN/e⁻, read noise 2.87 e⁻) and
    [[Dark frames|dark frames]] at 64, 80, 200, 1000 and 2000. The To Do starts with ISO 400, for
@@ -101,14 +103,13 @@ of order:
 
 | Status | Label    | Task                                                                                                          | Reuse                                                                                                                       |
 | :----- | :------- | :------------------------------------------------------------------------------------------------------------ | :-------------------------------------------------------------------------------------------------------------------------- |
-| ⬜     | required | Sync Project 2 `my_library` and tests (critical path 1)                                                       | Project 2 repo, `my_library/` and `tests/`                                                                                  |
+| ✅     | required | Sync Project 2 `my_library` and tests (critical path 1)                                                       | Project 2 repo, `my_library/` and `tests/`                                                                                  |
 | ⬜     | required | `project3.py`: `build_parser`, `resolve_paths`, `--data sample/full`, constants at top, one command           | Project 1 `project1.py`, Project 2 `project2.py :: build_parser, resolve_paths, announce`                                   |
 | ⬜     | required | New `my_library/hdr.py`: pyramids, merge, clip level, Reinhard, Mertens weights, `fuse`; credit Prof. McNames | Notebook A (`gaussian_pyramid`, `laplacian_pyramid`, `collapse`, `merge`, `contrast`, `well_exposed`, `fuse`, `clip_level`) |
 | ⬜     | required | Tests for `hdr.py` against known-good references (see Verification plan)                                      | Project 2 test layout                                                                                                       |
 | ⬜     | required | Committed sample: `.npy` crop of one bracket, under 100 MB total; one command runs on it                      | Project 2 `sample_data.export_burst_crop`, `load_burst_sample`                                                              |
 | ⬜     | required | LaTeX tables to `.txt` under `output/project3/`                                                               | `latex_formatter.generate_table`                                                                                            |
 | ⬜     | optional | Tables as CSV via pandas; stdout wrapped at 95 characters                                                     | `report.say`, `report.table`                                                                                                |
-| ⬜     | optional | `results3.json` with `[value, uncertainty]` pairs                                                             | Project 2 `results.py`                                                                                                      |
 
 ### Data and calibration
 
@@ -347,3 +348,5 @@ declared 528? Measured is what Projects 1 and 2 used.
 ## Done log
 
 - 2026-12-09: Tracker created from the `project3.py` To Do, the assignment and the proposal.
+- 2026-12-09: Project 2 library, calibration files and library tests synced; 219 tests pass.
+- 2026-12-09: Decided: no `results.json` for Project 3 (not asked for by the assignment); `results.py` removed. Numbers go to CSV and LaTeX `.txt` instead.

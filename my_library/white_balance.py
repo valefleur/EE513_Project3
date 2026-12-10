@@ -4,8 +4,11 @@
 Von Kries gains (one multiplier per channel) follow Prof. James McNames,
 06_color_matrix.ipynb section 2, but are set from an unclipped mid gray instead of white.
 """
+import itertools
 import numpy as np
 import colour
+import matplotlib.pyplot as plt
+import pandas as pd
 
 REFERENCE = "ColorChecker24 - After November 2014"
 # Preferences are PATCH NUMBERS (1-based, as printed on the chart), not array indices.
@@ -139,7 +142,6 @@ def comparison_figure(cam_raw, cam_balanced, M, ref_XYZ, illuminant_xy, usable, 
     """Three charts side by side: camera RGB, white balanced (= naive sRGB), fitted matrix.
     Each patch: left half = pipeline, right half = published reference. Clipped patches: x.
     Every panel is scaled so its reference-white patch matches the reference's level."""
-    import matplotlib.pyplot as plt
     k = pick_white(usable)
     ref_disp = _xyz_d50_to_srgb8(ref_XYZ, illuminant_xy)
     raw_s, _ = scale_to_reference(cam_raw, ref_XYZ, usable)
@@ -177,7 +179,6 @@ def comparison_figure(cam_raw, cam_balanced, M, ref_XYZ, illuminant_xy, usable, 
 def plot_de_before_after(rows, names, title, save_path):
     """rows: list of (chart label, dE before, dE after, usable). One panel per chart,
     before and after bars per patch; clipped patches are left out and marked."""
-    import matplotlib.pyplot as plt
     fig, axes = plt.subplots(len(rows), 1, figsize=(13, 2.6 * len(rows) + 0.8),
                              sharex=True, squeeze=False)
     x = np.arange(24)
@@ -211,8 +212,6 @@ def column_comparison(matrices):
     degrees, and the ratio of their lengths. Neither blows up when an element is near
     zero, unlike element-by-element relative differences.
     """
-    import itertools
-    import pandas as pd
     rows = []
     for (la, A), (lb, B) in itertools.combinations(matrices.items(), 2):
         row = {"pair": f"{la} vs {lb}"}
@@ -229,7 +228,6 @@ def column_comparison(matrices):
 def plot_transfer_per_patch(series, names, title, save_path):
     """series: list of (label, per-patch mean dE over charts, NaN = clipped everywhere).
     Grouped bars, one group per patch, one bar per illuminant/matrix combination."""
-    import matplotlib.pyplot as plt
     colors = ("#000000", "#E69F00", "#56B4E9", "#009E73", "#CC79A7", "#D55E00")
     fig, ax = plt.subplots(figsize=(14, 4.8))
     x = np.arange(24)
@@ -255,7 +253,6 @@ def transfer_view_figure(panels, ref_XYZ, illuminant_xy, title, save_path):
     Each patch: left half = camera RGB through M, right half = published reference,
     with that patch's CIEDE2000 printed on it. Clipped patches are crossed out.
     """
-    import matplotlib.pyplot as plt
     ref_disp = _xyz_d50_to_srgb8(ref_XYZ, illuminant_xy)
     s, gap = 46, 8
     fig, axes = plt.subplots(1, len(panels), figsize=(5.2 * len(panels), 4.4))

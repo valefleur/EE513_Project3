@@ -18,37 +18,46 @@ def display_map(img, lo, hi, gamma=2.2):
     return np.clip((img - lo) / (hi - lo), 0, 1) ** (1 / gamma)
 
 
-def plot_crop_panels(images, names, row, col, size, path, title, window_from=-1, diff_pair=None,
-                     gamma=2.2, show=False):
-    """Save a figure of one crop shown for several full-size images, side by side.
+def plot_crop_panels(images, names, row, col, size, path, title, window_from=-1, diff_pairs=None,
+                     diff_labels=None, origin=(0, 0), gamma=2.2, show=False):
+    """Save a figure of one crop shown for several images, side by side, with optional difference panels.
 
     Attribution: layout after crop_figures.plot_crop_comparison / Professor James McNames'
     fig_zippering() (Lecture 7).
 
-    All panels share the crop, the display window (0.5th to 99.5th percentile of
+    All image panels share the crop, the display window (0.5th to 99.5th percentile of
     images[window_from] inside the crop) and the gamma, drawn nearest-neighbor so each data
     pixel is one block. A thumbnail of images[window_from] marks where the crop sits.
-    `diff_pair=(i, j)` adds a panel of images[i] - images[j] (panels are numbered from 1 in
-    the title) in the crop on a linear gray scale centered at mid-gray and scaled so the
-    99.5th percentile of |difference| reaches the ends (the scale is stated in the panel title).
+    Each pair (i, j) in `diff_pairs` adds a panel of images[i] - images[j] on a linear gray scale
+    centered at mid-gray. ALL difference panels share one scale (the 99.5th percentile of |difference|
+    over every difference panel together) so their sizes can be compared by eye, and each title gives
+    the RMS of its difference in the crop.
 
     Parameters
     ----------
-    images : list of (H, W) linear-light float arrays, mutually aligned.
+    images : list of (H, W) linear-light float arrays, mutually aligned (all the same shape).
     names : list of str, one per image.
-    row, col, size : crop's top-left corner and side, in pixels.
+    row, col, size : crop's top-left corner and side, in pixels of `images`.
     path : output PNG path.  title : figure title.  gamma : display gamma.  show : plt.show().
+    diff_pairs : list of (i, j) index pairs, or None. diff_labels : list of str, one per pair
+        (default 'panel i minus panel j', panels numbered from 1).
+    origin : (row, col) of images[0][0, 0] in the full image, so the title reports full-image
+        coordinates when `images` are slices of a larger image.
 
     Returns
     -------
-    (lo, hi, dmax) : display window in linear-light units, and the |difference| scale (None
-    when diff_pair is None).
+    (lo, hi, dmax) : display window in linear-light units, and the shared |difference| scale
+    (None when there are no difference panels).
     """
     sl = (slice(row, row + size), slice(col, col + size))
     ref = images[window_from]
     lo, hi = np.percentile(ref[sl], [0.5, 99.5])
-    n = len(images) + (diff_pair is not None)
-    fig = plt.figure(figsize=(1.8 + 4.2 * n, 5.2), constrained_layout=True)
+    pairs = list(diff_pairs or [])
+    diffs = [images[i][sl].astype(np.float64) - images[j][sl] for i, j in pairs]
+    labels = diff_labels or [f"panel {i + 1} minus panel {j + 1}" for i, j in pairs]
+    n = len(images) + len(pairs)
+    pw = 4.2 if n <= 4 else 3.3
+    fig = plt.figure(figsize=(1.8 + pw * n, 5.2), constrained_layout=True)
     gs = fig.add_gridspec(1, n + 1, width_ratios=[1] + [3] * n)
     ax0 = fig.add_subplot(gs[0])
     ax0.imshow(display_map(ref, lo, hi, gamma), cmap="gray", vmin=0, vmax=1, interpolation="nearest")
@@ -61,17 +70,18 @@ def plot_crop_panels(images, names, row, col, size, path, title, window_from=-1,
         ax.set_title(name, fontsize=10)
         ax.axis("off")
     dmax = None
-    if diff_pair is not None:
-        i, j = diff_pair
-        d = images[i][sl].astype(np.float64) - images[j][sl]
-        dmax = float(np.percentile(np.abs(d), 99.5)) or 1e-12
-        ax = fig.add_subplot(gs[n])
-        ax.imshow(0.5 + 0.5 * np.clip(d / dmax, -1, 1), cmap="gray", vmin=0, vmax=1, interpolation="nearest")
-        ax.set_title(f"difference: panel {i + 1} minus panel {j + 1}\n"
-                     f"gray = 0, white/black = +/-{dmax:.4f} (linear)", fontsize=9)
-        ax.axis("off")
-    fig.suptitle(f"{title}\ncrop rows {row}:{row + size}, cols {col}:{col + size} of the green-plane image; "
-                 f"linear {lo:.4f}-{hi:.4f} -> gray, gamma {gamma}; same window on every image panel", fontsize=10)
+    if diffs:
+        dmax = float(np.percentile(np.abs(np.concatenate([d.ravel() for d in diffs])), 99.5)) or 1e-12
+        for k, (d, label) in enumerate(zip(diffs, labels)):
+            ax = fig.add_subplot(gs[len(images) + 1 + k])
+            ax.imshow(0.5 + 0.5 * np.clip(d / dmax, -1, 1), cmap="gray", vmin=0, vmax=1, interpolation="nearest")
+            ax.set_title(f"difference:\n{label}\nRMS {np.sqrt(np.mean(d ** 2)):.4f}; gray = 0, "
+                         f"white/black = +/-{dmax:.4f}", fontsize=9)
+            ax.axis("off")
+    r0, c0 = origin[0] + row, origin[1] + col
+    fig.suptitle(f"{title}\ncrop rows {r0}:{r0 + size}, cols {c0}:{c0 + size} of the green-plane image; "
+                 f"linear {lo:.4f}-{hi:.4f} -> gray, gamma {gamma}; same window on every image panel; "
+                 "one shared scale on all difference panels", fontsize=10)
     if show:
         plt.show()
     fig.savefig(path, dpi=100)

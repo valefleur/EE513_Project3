@@ -1,0 +1,20 @@
+{
+  "factor": 8,
+  "full_plane_shape": [
+    1511,
+    2015
+  ],
+  "source": "images/iPhone16/Lightroom/Project3/linearity",
+  "files_used": [
+    "APC_0910.dng",
+    "APC_0911.dng",
+    "APC_0912.dng",
+    "APC_0913.dng",
+    "APC_0936.dng",
+    "APC_0937.dng",
+    "APC_0956.dng",
+    "APC_0957.dng"
+  ],
+  "iso": 200,
+  "black": "dark frames, ISO 200"
+}

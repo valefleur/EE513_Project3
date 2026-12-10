@@ -1,5 +1,7 @@
+import matplotlib.pyplot as plt
 import numpy as np
 import cv2 as cv
+import rawpy
 
 # Transfer functions from Prof. James McNames' psu_imaging.py (EE 513 Introduction to Image Processing).
 import psu_imaging as psu
@@ -33,7 +35,6 @@ def green_plane_from_raw(raw, which_grn=0, black_level=None, saturation=None, cl
 
 def green_plane(path, which_grn=0):
     """Open a raw file with rawpy and return one green plane as linear light in [0, 1]."""
-    import rawpy
     with rawpy.imread(str(path)) as raw:
         return green_plane_from_raw(raw, which_grn)
 
@@ -78,7 +79,6 @@ def report_reduction(res, edge_std=12.0):
 
 
 def plot_reduction(res, plot_path=None, title=""):
-    import matplotlib.pyplot as plt
     fig, axes = plt.subplots(1, 3, figsize=(12, 3.6))
     for ax, img, t in zip(axes[:2], (res["direct"], res["via_linear"]),
                           ("average of encoded values", "average in linear light, then encode")):
@@ -139,7 +139,6 @@ def quarter_rgb(linear, pattern, color_desc):
 def load_linear_quarter_rgb(path, saturation_dn, clip=True):
     """Raw file -> black-subtracted, saturation-normalized, quarter-res RGB. No interpolation.
     See raw_to_linear_light() for when to pass clip=False."""
-    import rawpy
     with rawpy.imread(str(path)) as raw:
         blacks = set(raw.black_level_per_channel)
         assert len(blacks) == 1, f"per-channel black levels differ: {blacks}"

@@ -469,7 +469,6 @@ def measure_black_level(dark_folder):
     with contextlib.redirect_stdout(io.StringIO()):         # tables reprinted by measure_dark_current
         rows = ptc.dark_frame_stats(dark_folder, K=1.0)
         fit = ptc.dark_current_fit(rows, 1.0, 0.0, plot_path=None, title="")
-    import matplotlib.pyplot as plt
     plt.close("all")
     declared = float(rows[0]["black_levels"][0])
     channels = {k: declared + v["level0"] for k, v in fit.items() if k != "summary"}
@@ -1025,7 +1024,6 @@ def plot_spectra_compared(spectra, title, out_png):
     Path
         The path written.
     """
-    import matplotlib.pyplot as plt
     fig, ax = plt.subplots(figsize=(7.2, 4.4))
     for label, spec in spectra:
         f, p = spec["radial"]
@@ -1057,7 +1055,6 @@ def plot_noise_power_spectrum(spec, title, out_png):
     Path
         The path written.
     """
-    import matplotlib.pyplot as plt
     fig, (a1, a2) = plt.subplots(1, 2, figsize=(12, 4.6))
     fx, fy = spec["fx"], spec["fy"]
     im = a1.imshow(np.log10(np.maximum(spec["nps"], 1e-3)), cmap="RdBu_r", vmin=-0.5, vmax=0.5,
@@ -1253,7 +1250,6 @@ def plot_ptc_black_level_comparison(ptc_result, out_png):
     Path
         The path written.
     """
-    import matplotlib.pyplot as plt
     rows, span = ptc_result["rows"], ptc_result["span"]
     key = _VAR_KEY[ptc_result["method"]]
     var = np.array([r[key] for r in rows])

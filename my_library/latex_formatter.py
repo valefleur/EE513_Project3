@@ -1,3 +1,4 @@
+from fractions import Fraction
 import numpy as np
 
 _LATEX_SPECIAL = {"\\": r"\textbackslash{}", "&": r"\&", "%": r"\%", "$": r"\$",
@@ -109,7 +110,6 @@ def latex_number(x, max_denominator=16):
     """Format a number exactly for LaTeX: 4 -> "4", 0.5 -> "\\tfrac{1}{2}",
     -1.5 -> "-\\tfrac{3}{2}". Uses fractions.Fraction, so a value that is not a
     simple fraction (denominator > max_denominator) falls back to 4 significant digits."""
-    from fractions import Fraction
     f = Fraction(float(x)).limit_denominator(max_denominator)
     if abs(float(f) - float(x)) > 1e-12:
         return f"{x:.4g}"

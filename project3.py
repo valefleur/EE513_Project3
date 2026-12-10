@@ -55,14 +55,6 @@ def main(argv=None):
     # if args.demo:
     #     return run_demo(args)
 
-    # if args.no_results:
-    #     print(f"\n--no-results: {report.rel(args.results)} not written")
-    #     results, _ = res.load(args.results)
-    #     results.update(entries)
-    # else:
-    #     results = res.update(entries, path=args.results)
-    #     print(f"\nWrote {len(entries)} entries to {report.rel(args.results)}")
-    # res.print_todo(results, label=report.rel(args.results))
     return 0
 
 

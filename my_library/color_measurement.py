@@ -599,7 +599,6 @@ def compare_with_hw4(rnd, entries, hw4_output="output/hw4"):
         {key: True if identical} for each entry, or None if the HW4 file does not exist.
         Prints "identical" or which keys differ.
     """
-    import json
     path = Path(hw4_output) / rnd / f"10b_{rnd}_results_color.json"
     if not path.exists():
         print(f"  (no HW4 file at {path} to compare against)")

@@ -621,6 +621,60 @@ def noise_gain(kernel):
     return float(np.sum(np.asarray(kernel, float) ** 2))
 
 
+def expected_noise_mse(kernels, sigma, reference_noise=True):
+    """Predicted noise-only MSE of a demosaicer, per output value, for white noise of std `sigma`.
+
+    Setup: every sample of the reference carries independent noise of variance sigma^2, and the
+    mosaic is sampled from that same reference. Per 2 x 2 Bayer block there are 12 output values:
+      * 4 are measured sites, returned exactly, so their error is 0;
+      * 8 are missing and are interpolated from neighbors as sum_i w_i x_i.
+    At a missing value the error is sum_i w_i n_i - n_site. The first term has variance
+    sigma^2 * sum_i w_i^2 (noise_gain). The second, the reference's own noise at that site, is
+    error for ANY method, because no interpolation can predict it, and is independent of the
+    neighbors, so it adds sigma^2 (drop it with reference_noise=False to see what the squared
+    weights alone say). The four kernels each cover two of the eight missing cases, so
+        MSE = sigma^2 * (8 / 12) * mean over kernels of (noise_gain + 1).
+    Attribution: the sum-of-squared-weights idea is Professor James McNames' (HW5 item 16); the
+    zero error at measured sites and the reference-noise term come from his feedback on it.
+
+    Parameters
+    ----------
+    kernels : dict name -> kernel, the four filters (bilinear_full_kernels / mhc_full_kernels).
+    sigma : noise standard deviation per sample. reference_noise : include the reference's own noise.
+
+    Returns
+    -------
+    float, expected mean squared error per output value (all three channels).
+    """
+    extra = 1.0 if reference_noise else 0.0
+    return float(sigma ** 2 * (8 / 12) * np.mean([noise_gain(k) + extra for k in kernels.values()]))
+
+
+def noise_mse_ratio(kernels_a, kernels_b, reference_noise=True):
+    """Ratio of the expected noise-only MSE of method a to that of method b (sigma cancels).
+
+    With the measured sites and the reference noise included, MHC / bilinear is about 1.36
+    (1.35 dB), far below the 2.3x that the missing-site gains alone suggest: PSNR averages over
+    all values, measured ones have no error, and the reference noise is a floor for both.
+    """
+    return expected_noise_mse(kernels_a, 1.0, reference_noise) / expected_noise_mse(kernels_b, 1.0, reference_noise)
+
+
+def ring_mse(psnr_whole, psnr_middle, shape, margin, peak=1.0):
+    """MSE inside the frame's outer ring, recovered from a whole-frame and a middle-only PSNR.
+
+    MSE = peak^2 10^(-PSNR/10). The whole frame has H W pixels, the middle (H - 2m)(W - 2m), and
+    mean-squared errors average by pixel count, so
+        ring_MSE = (H W MSE_whole - (H - 2m)(W - 2m) MSE_middle) / (H W - (H - 2m)(W - 2m)).
+    Returns (ring_mse, middle_mse, ring_fraction_of_pixels): no second pass over the image.
+    """
+    h, w = shape[:2]
+    mid = (h - 2 * margin) * (w - 2 * margin)
+    whole = h * w
+    mse_whole, mse_mid = (peak ** 2 * 10 ** (-p / 10) for p in (psnr_whole, psnr_middle))
+    return float((whole * mse_whole - mid * mse_mid) / (whole - mid)), float(mse_mid), float((whole - mid) / whole)
+
+
 def compare_demosaic(mine, theirs, border=2):
     """Largest absolute difference between two demosaiced images, overall and in the interior.
 
@@ -720,6 +774,18 @@ def psnr(estimate, reference, peak=1.0, margin=0):
         r = r[margin:-margin, margin:-margin]
     mse = np.mean((e - r) ** 2)
     return float("inf") if mse == 0 else float(10 * np.log10(peak ** 2 / mse))
+
+
+def psnr_sampling_error(n_pixels):
+    """Standard error (dB) of a PSNR estimated from `n_pixels` independent Gaussian-noise errors.
+
+    Math: for zero-mean Gaussian errors the sample MSE has relative standard deviation sqrt(2 / n),
+    and PSNR = -10 log10(MSE) changes by (10 / ln 10) times a relative change in MSE, so
+        sd(PSNR) = (10 / ln 10) sqrt(2 / n)  ~ 4.343 sqrt(2 / n)  (0.004 dB for 3 million pixels).
+    Assumes independent pixels and one fixed noise realization's sampling only; it does not include
+    run-to-run variation such as a different network seed.
+    """
+    return float(10 / np.log(10) * np.sqrt(2 / n_pixels))
 
 
 def box_downsample(image, factor=2):

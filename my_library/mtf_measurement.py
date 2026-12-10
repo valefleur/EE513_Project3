@@ -31,6 +31,7 @@ Note (noise step, Fri Nov 6): the raw data's noise shows a fixed sharpening-like
 within each color plane, applied after readout; the MTF measured here is of lens +
 sensor + that processing.
 """
+from fnmatch import fnmatch
 from pathlib import Path
 
 import cv2 as cv
@@ -435,7 +436,6 @@ def datasheet_series(names, pattern=None):
     list of str
         The matching names, in the given order.
     """
-    from fnmatch import fnmatch
     return [n for n in names if pattern is None or fnmatch(n, pattern)]
 
 

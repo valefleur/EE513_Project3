@@ -295,6 +295,7 @@ done yet.
 | ✅ | measured | Same test, Set A (ISO 64, sunset) | Set B | Borderline curve explained by changing light | Part 0 |
 | ✅ | measured | Spatial processing of the noise | Pure-noise band; Set A vs. Set B | ≈ −0.08 in both sets, 5× the band | Part 0 |
 | ✅ | measured | Vendor `NoiseProfile` tag read | Project 1 / 2 PTC (comparison still open) | K 0.920 DN/e⁻, read 3.13 e⁻ (vendor model) | Part 0 |
+| ✅ | tested | Project 2 library synced into this repo; `noise_measurement.py` differences reviewed line by line | Project 2's own test suite (8 files, minus 11 tests tied to `project2.py`, COCO or a figure script) | 219 pass, including the Part 0 tests | `tests/` |
 | ⬜ | planned | Laplacian pyramid rebuild | Exact to float rounding | | `tests/test_hdr.py` |
 | ⬜ | planned | Radiance merge | Synthetic bracket with known E | | `tests/test_hdr.py` |
 | ⬜ | planned | Merged noise propagation | Monte Carlo over simulated brackets | | `tests/test_hdr.py` |

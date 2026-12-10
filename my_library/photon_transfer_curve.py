@@ -308,7 +308,6 @@ def plot_snr(rows, fit, saturation_dn=None, fit_frac=0.1, max_frac=0.95,
     Points above `fit_frac` of saturation are drawn hollow; pass the same fraction the
     fit used. Returns (knee in electrons, figure).
     """
-    import matplotlib.pyplot as plt
 
     K, read = fit["K"], fit["read"]
     if not np.isfinite(read):
