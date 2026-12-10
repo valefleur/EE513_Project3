@@ -158,7 +158,7 @@ def fmt(x, digits=1):
     return "-" if np.isnan(x) else f"{x:.{digits}f}"
 
 
-SAMPLE_STEPS = ["align", "merge", "noise", "tonemap", "fusion", "localtone"]   # what runs on a sample crop
+SAMPLE_STEPS = ["align", "merge", "noise", "tonemap", "fusion", "localtone", "compare"]   # what runs on a sample crop
 
 
 def sample_path(args):
@@ -820,7 +820,7 @@ def run_noise(args, state):
     paths = [] if args.data == "sample" else meta.get_image_paths(args.reference_dir)
     if not paths:
         report.say(f"No reference burst in {report.rel(args.reference_dir)}: 7c and 7d skipped.", indent=2, hang=4)
-        return dict(dynamic_range=dr)
+        return dict(dynamic_range=dr, usable=usable, best_frame=best[0])
     check_lens(paths, args.expected_lens)
     scores = hdr.burst_outlier_scores(paths, black)
     scores["excluded"] = [Path(f).stem in REFERENCE_EXCLUDE for f in scores["file"]]
@@ -867,7 +867,7 @@ def run_noise(args, state):
         hfig.plot_noise_dr(t, K, c, span, dr, None, out / f"{n}_noise.png", show=args.show)
         wrote(out, n, ["dynamic_range.csv/.txt", "usable.csv", "reference_frames.csv",
                        "reference_registration.csv/.png", "noise.png (panel b empty)"])
-        return dict(dynamic_range=dr, registration=reg)
+        return dict(dynamic_range=dr, usable=usable, best_frame=best[0], registration=reg)
     # Fourier (all-pass) shift: a bilinear one blurs the reference, which lifts the dark side of
     # every edge (simulated: -2.9% bias in the darkest band) and lowers its noise below the truth.
     R4 = np.stack([bu.undo_shift(pl.astype(np.float32), dx, dy, bu.FOURIER) for pl in ref["mean"]]) \
@@ -967,7 +967,7 @@ def run_noise(args, state):
     hfig.plot_noise_dr(t, K, c, span, dr, cmp_, out / f"{n}_noise.png", cmp_flat=cmp_flat, show=args.show)
     wrote(out, n, ["dynamic_range.csv/.txt", "usable.csv", "reference_frames.csv", "reference_check.csv/.txt",
                    "reference_check_flat.csv/.txt", "reference_registration.csv/.png", "noise.png"])
-    return dict(dynamic_range=dr, reference_check=cmp_, reference_check_flat=cmp_flat, registration=reg)
+    return dict(dynamic_range=dr, usable=usable, best_frame=best[0], reference_check=cmp_, reference_check_flat=cmp_flat, registration=reg)
 
 
 # --------------------------------------------------------------------------------------------
@@ -1325,6 +1325,184 @@ def run_localtone(args, state):
 
 
 # --------------------------------------------------------------------------------------------
+# Critical path 11: compare the outputs, failure crops
+# --------------------------------------------------------------------------------------------
+
+COMPARE_CHI = 5.0            # a block where some frame is this many noise sd from the merge counts as disagreeing
+
+
+def run_compare(args, state):
+    """Critical path 11: the four outputs side by side, the results table, and failure crops.
+
+    Outputs: the best single frame developed at its own exposure (hdr.frame_display; the floor),
+    the Mertens fusion of the bracket (the baseline, critical path 9), and the radiance map tone
+    mapped globally (Reinhard, 8) and locally (virtual exposures fused, 10). Check 11b, the results
+    table: dynamic range at SNR >= 1 (7a), share of the scene usable (7b), and per band of scene
+    luminance the share of fine-scale contrast kept (hdr.detail_kept_ci, 95% tile-bootstrap
+    intervals) and of the overall range. Check 11c: failure windows found automatically (hdr.pick_window):
+    where frames disagree with the merge (largest share of blocks with max |chi| > COMPARE_CHI:
+    motion, misalignment), the brightest light (halos, clipped color), and the noisiest shadows (what
+    a tone map that lifts shadows makes of noise). compare.png is notebook A's part 7 with all four
+    outputs: whole image, the most detailed dark window and the most detailed bright window.
+
+    Writes to <output>/11c_compare/, each name prefixed 11c_: results.csv, results.txt (LaTeX),
+    compare.png, failures.png, failures.csv, chi_map.png.
+    """
+    if "rgb" not in state:
+        state.update(run_merge(args, state))
+    if "dynamic_range" not in state:
+        state.update(run_noise(args, state))
+    if "fused" not in state:
+        state.update(run_fusion(args, state))
+    if "local" not in state:
+        state.update(run_localtone(args, state))
+    st = state
+    out = step_dir(args, "compare")
+    n = STEPS["compare"]
+    frames, black, levels, K, read_e = (st[k] for k in ("frames", "black", "levels", "K", "read_e"))
+    rgb, merged = st["rgb"], st["merged"]
+    t = frames["exposure_s"].to_numpy()
+    gains = cal.white_balance_gains(HDR_LIGHTING)[0]
+    A = cal.camera_to_srgb(cal.color_matrix(HDR_LIGHTING)[0])
+    span = (hdr.clip_threshold(levels, black) - black).reshape(4, 1, 1)
+    best = st["best_frame"]
+    reinhard = st.get("tonemap")
+    if reinhard is None:
+        reinhard = hdr.reinhard_global(rgb, TONEMAP_KEY, TONEMAP_WHITE)["rgb"]
+    enc = {f"best single frame ({hfig.shutter_label(t[best])})": hdr.frame_display(st["aligned"][best], black, span,
+                                                                                    gains, A),
+           "Mertens fusion (baseline)": st["fused"],
+           "merged + global (Reinhard)": psu.linear_to_srgb(np.clip(reinhard, 0, 1)).astype(np.float32),
+           "merged + local (ours)": st["local"]}
+    names = list(enc)
+
+    # 11b: results table
+    Y = rgb @ hdr.REC709
+    pos = Y > 0
+    edges = np.percentile(Y[pos], [25, 50, 75, 99])
+    bands = np.where(pos, np.digitize(Y, edges), -1)
+    top = int(bands.max())
+    dr = st["dynamic_range"].set_index("snr")
+    rows = []
+    for name, img in enc.items():
+        Yd = psu.srgb_to_linear(img) @ hdr.REC709
+        ci = hdr.detail_kept_ci(Y, Yd, bands, DETAIL_SIGMA).set_index("band")
+        lo_s, hi_s = np.median(Y[bands == 0]), np.median(Y[bands == top])
+        lo_d, hi_d = np.median(Yd[bands == 0]), np.median(Yd[bands == top])
+        single = name.startswith("best single")
+        merged_route = name.startswith("merged")
+        rows.append(dict(method=name,
+                         dr_stops=dr.loc[1, "single"] if single else (dr.loc[1, "merged"] if merged_route else np.nan),
+                         dr_lo=dr.loc[1, "single_lo"] if single else (dr.loc[1, "merged_lo"] if merged_route else np.nan),
+                         dr_hi=dr.loc[1, "single_hi"] if single else (dr.loc[1, "merged_hi"] if merged_route else np.nan),
+                         usable_pct=100 * (st["usable"][frames["file"].iloc[best]] if single
+                                           else st["usable"]["merged"] if merged_route else np.nan),
+                         dark_kept=ci.loc[0, "kept"], dark_lo=ci.loc[0, "lo"], dark_hi=ci.loc[0, "hi"],
+                         top_kept=ci.loc[top, "kept"], top_lo=ci.loc[top, "lo"], top_hi=ci.loc[top, "hi"],
+                         range_kept=float(np.log2(max(hi_d, 1e-6) / max(lo_d, 1e-6)) / np.log2(hi_s / lo_s))))
+    res = pd.DataFrame(rows)
+    short = dict(zip(names, ["best single frame", "Mertens (baseline)", "merged + global", "merged + local"]))
+    fmt = lambda x, nd=2: "n/a" if not np.isfinite(x) else f"{x:.{nd}f}"
+    report.banner("CHECK", "11b", "results: the four outputs against the radiance map (95% CI)")
+    report.table(["output", "DR stops", "usable %", "detail, dark 25%", "detail, top 1%", "range"],
+                 [[short[r.method], fmt(r.dr_stops), fmt(r.usable_pct, 1),
+                   f"{r.dark_kept:.2f} [{r.dark_lo:.2f},{r.dark_hi:.2f}]",
+                   f"{r.top_kept:.2f} [{r.top_lo:.2f},{r.top_hi:.2f}]", f"{r.range_kept:.2f}"]
+                  for r in res.itertuples()])
+    report.say(f"DR: stops at SNR >= 1 that the capture records (7a; intervals in 11c_results.csv); the merged "
+               "rows share the radiance map's. usable: blocks not clipped and SNR >= 10 (7b). Fusion has neither: "
+               f"it makes a display image, not a measurement. detail: share of fine-scale contrast kept "
+               f"(rms of ln Y minus its {DETAIL_SIGMA:g} px blur, display over radiance map) in the scene's darkest "
+               "quarter and brightest 1%; a clipped area keeps 0, noise counts as detail. range: log2 of brightest "
+               "1% / darkest 25% medians, display over scene. The best single frame is the one with the most "
+               "usable blocks.", indent=2, hang=4)
+    res.to_csv(out / f"{n}_results.csv", index=False)
+    lf.generate_table([[short[m] for m in res["method"]],
+                       [fmt(a) if not np.isfinite(a) else f"{a:.2f} [{b:.2f}, {c:.2f}]"
+                        for a, b, c in zip(res.dr_stops, res.dr_lo, res.dr_hi)],
+                       [fmt(x, 1) for x in res["usable_pct"]],
+                       [f"{a:.2f} [{b:.2f}, {c:.2f}]" for a, b, c in zip(res.dark_kept, res.dark_lo, res.dark_hi)],
+                       [f"{a:.2f} [{b:.2f}, {c:.2f}]" for a, b, c in zip(res.top_kept, res.top_lo, res.top_hi)],
+                       [f"{x:.2f}" for x in res["range_kept"]]],
+                      ["Output", "DR, SNR $\\geq$ 1 (stops)", "Usable (\\%)", "Detail, darkest 25\\%",
+                       "Detail, brightest 1\\%", "Range kept"],
+                      caption="The four outputs of one bracket. DR and usable share against the photon transfer "
+                              "model; detail and range against the radiance map, 95\\% tile-bootstrap intervals.",
+                      output_path=out / f"{n}_results.txt", VERBOSE=False, align="lccccc", label="tab:results")
+
+    # windows: part 7 (most detailed dark and bright areas) and failures
+    H, W = Y.shape
+    side = int(min(256, H // 3, W // 3))
+    size = (side, side)
+    logY = np.log(np.maximum(Y, 1e-6)).astype(np.float32)
+    m1, r0s, c0s = hdr.window_scores(logY, size)
+    m2, _, _ = hdr.window_scores(logY ** 2, size)
+    sd = np.sqrt(np.maximum(m2 - m1 ** 2, 0))
+    pick = lambda keep: np.unravel_index(int(np.argmax(np.where(keep, sd, -np.inf))), sd.shape)
+    i, j = pick(m1 <= np.quantile(m1, 0.2))
+    dark_win = (int(r0s[i]), int(c0s[j]), side, side)
+    i, j = pick(m1 >= np.quantile(m1, 0.95))
+    bright_win = (int(r0s[i]), int(c0s[j]), side, side)
+    hfig.plot_methods_grid(enc, {"whole image": (0, 0, H, W), "dark detail": dark_win, "bright detail": bright_win},
+                           out / f"{n}_compare.png",
+                           "The four outputs of one bracket (notebook A, part 7): the best single frame, exposure "
+                           "fusion of the bracket (Mertens, the baseline), and the radiance map under a global "
+                           "(Reinhard) and a local tone map (virtual exposures, fused). Rows 2 and 3: the dark and "
+                           "the bright window with the most variation in log luminance, at full resolution.",
+                           max_px=700, show=args.show)
+
+    _, chi_plane = hdr.frame_consistency(st["aligned"], frames, black, levels, merged, st["clipped_aligned"], K, read_e,
+                                         var_scale=hdr.resample_variance_factor(st["shifts"]), return_map=True)
+    chi = np.repeat(np.repeat(chi_plane, 2, axis=0), 2, axis=1)[:H, :W]
+    g = (merged["E"][1] + merged["E"][2]) / 2
+    rel = np.sqrt(np.maximum((merged["var"][1] + merged["var"][2]) / 4, 0)) / np.maximum(g, 1e-6)
+    rel = np.repeat(np.repeat(np.where(merged["ok"], np.minimum(rel, 1.0), 0), 2, axis=0), 2, axis=1)[:H, :W]
+    wins = {}
+    wins["frames disagree"] = hdr.pick_window((chi > COMPARE_CHI).astype(np.float32), size)
+    wins["brightest light"] = hdr.pick_window(logY, size, exclude=[w for w in wins.values() if w])
+    wins["noisiest shadows"] = hdr.pick_window(rel, size, exclude=[w for w in wins.values() if w], valid=Y > 0)
+    wins = {k: v for k, v in wins.items() if v is not None}
+    loc_lin = psu.srgb_to_linear(st["local"]) @ hdr.REC709
+    glob_lin = np.clip(reinhard, 0, 1) @ hdr.REC709
+    frows = []
+    for name, (r, c, hh, ww) in wins.items():
+        win = np.s_[r:r + hh, c:c + ww]
+        frows.append(dict(window=name, row=r, col=c, size=hh, max_abs_chi_median=float(np.median(chi[win])),
+                          disagree_pct=100 * float((chi[win] > COMPARE_CHI).mean()),
+                          merge_noise_pct=100 * float(np.median(rel[win])),
+                          local_over_global=float(np.median(loc_lin[win]) / max(np.median(glob_lin[win]), 1e-6))))
+    fr = pd.DataFrame(frows)
+    report.banner("CHECK", "11c", f"failure windows ({side} x {side} px), found automatically")
+    report.table(["window", "row, col", f"|chi| > {COMPARE_CHI:g} %", "median max|chi|", "merge noise %",
+                  "local / global"],
+                 [[r.window, f"{r.row}, {r.col}", f"{r.disagree_pct:.1f}", f"{r.max_abs_chi_median:.1f}",
+                   f"{r.merge_noise_pct:.1f}", f"{r.local_over_global:.2f}"] for r in fr.itertuples()])
+    report.say(f"|chi| > {COMPARE_CHI:g}: blocks where some frame is more than {COMPARE_CHI:g} of its noise sd from "
+               "the merge (motion, misalignment, a frame reading wrong; hdr.frame_consistency). merge noise: "
+               "median predicted sd / Ê. local / global: median display luminance of the local tone map over "
+               "Reinhard's (above 1: the local map lifts the area, and its noise with it). If no block "
+               f"passes |chi| > {COMPARE_CHI:g}, the first window is arbitrary: nothing disagrees. Look at "
+               f"{n}_failures.png at full resolution before calling any of these a failure.", indent=2, hang=4)
+    fr.to_csv(out / f"{n}_failures.csv", index=False)
+    chi_rgb = hfig.colormap_rgb(np.clip(chi / (2 * COMPARE_CHI), 0, 1))
+    panels = dict(enc)
+    panels[f"max |chi| over frames (0 to {2 * COMPARE_CHI:g})"] = chi_rgb
+    hfig.plot_methods_grid(panels, wins, out / f"{n}_failures.png",
+                           "Failure windows, full resolution, found automatically: where frames disagree with the merge "
+                           f"(right: largest |chi| over frames, yellow = {2 * COMPARE_CHI:g} noise sd or more), the "
+                           "brightest light, and the shadows where the merge is noisiest. Look for: color that was never "
+                           "there (channels averaging different moments), doubled edges (misalignment), halos and "
+                           "flattened lights (tone maps), and noise lifted into view (local tone map).", show=args.show)
+    hfig.plot_methods_grid({f"max |chi| over frames (0 to {2 * COMPARE_CHI:g})": chi_rgb}, {"": (0, 0, H, W)},
+                           out / f"{n}_chi_map.png",
+                           "Largest |chi| over the frames at every block: how far the frame that disagrees most is from "
+                           "the merge, in its own noise sd. Edges light up when alignment is off by a fraction of a "
+                           "pixel; whole objects light up when they moved.", max_px=1200, show=args.show)
+    wrote(out, n, ["results.csv", "results.txt", "compare.png", "failures.png", "failures.csv", "chi_map.png"])
+    return dict(results=res, failures=fr)
+
+
+# --------------------------------------------------------------------------------------------
 # Critical path 11: speed
 # --------------------------------------------------------------------------------------------
 
@@ -1436,7 +1614,8 @@ def run_speed(args, state):
 # Every step's output folder and files carry its number, the critical-path item it belongs to
 # (as in the check numbers: 3a, 5b, 7d, ...), so they sort in order: <output>/07_noise/07_noise.png.
 STEPS = {"bracket": "03", "crops": "03b", "linearity": "04", "align": "05", "merge": "06", "noise": "07",
-         "tonemap": "08", "fusion": "09", "localtone": "10", "speed": "11", "sample": "11b"}
+         "tonemap": "08", "fusion": "09", "localtone": "10", "speed": "11",
+         "sample": "11b", "compare": "11c"}
 
 
 def wrote(out, n, names):
@@ -1453,7 +1632,7 @@ def step_dir(args, name):
 
 PARTS = {"bracket": run_bracket, "crops": run_crops, "linearity": run_linearity, "align": run_align,
          "merge": run_merge, "noise": run_noise, "tonemap": run_tonemap, "fusion": run_fusion,
-         "localtone": run_localtone, "speed": run_speed, "sample": run_sample}
+         "localtone": run_localtone, "compare": run_compare, "speed": run_speed, "sample": run_sample}
 ON_REQUEST = {"sample", "speed"}   # steps left out of a run with no step flags (speed repeats the pipeline)
 
 
@@ -1477,6 +1656,8 @@ def build_parser():
                        help="Mertens exposure fusion baseline, checked against OpenCV (critical path 9)")
     steps.add_argument("--localtone", action="store_true",
                        help="local tone map: virtual exposures of the radiance map, fused (critical path 10)")
+    steps.add_argument("--compare", action="store_true",
+                       help="results table, the four outputs side by side, failure crops (critical path 11)")
     steps.add_argument("--speed", action="store_true",
                        help="time every stage, end to end, over repeated runs (critical path 11)")
     steps.add_argument("--sample", action="store_true",

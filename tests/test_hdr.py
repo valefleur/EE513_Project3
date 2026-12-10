@@ -1144,3 +1144,57 @@ def test_data_sample_runs_the_pipeline_and_speed_on_the_committed_crop(monkeypat
         project3.main(["--data", "sample", "--linearity", "--output", str(out), "--sample-dir", str(sample)])
     printed = capsys.readouterr().out.splitlines()
     assert max(len(line) for line in printed) <= 95, max(printed, key=len)
+
+
+def test_detail_kept_ci_holds_the_estimate_and_matches_detail_kept():
+    Y = _two_room_scene()[..., 0]
+    bands = (np.arange(Y.shape[1])[None, :] >= Y.shape[1] // 2).astype(int) * np.ones(Y.shape, int)
+    Yd = Y / (1 + Y / np.median(Y))
+    ci = hdr.detail_kept_ci(Y, Yd, bands, tile=32, n_boot=200).set_index("band")
+    plain = hdr.detail_kept(Y, Yd, bands)
+    assert np.allclose(ci["kept"], plain)
+    assert ((ci["lo"] <= ci["kept"]) & (ci["kept"] <= ci["hi"])).all() and (ci["hi"] - ci["lo"] < 0.2).all()
+
+
+def test_pick_window_finds_the_hot_spot_and_respects_exclusions_and_validity():
+    score = np.zeros((300, 400), np.float32)
+    score[200:260, 300:360] = 1.0                      # the hot spot
+    score[20:80, 20:80] = 0.5                          # a weaker one
+    w = hdr.pick_window(score, (64, 64))
+    assert score[w[0]:w[0] + 64, w[1]:w[1] + 64].mean() > 0.7          # mostly on the hot spot (grid of 16 px)
+    w2 = hdr.pick_window(score, (64, 64), exclude=[w])
+    assert w2[0] < 100 and w2[1] < 100
+    valid = np.ones_like(score, bool)
+    valid[150:, :] = False
+    w3 = hdr.pick_window(score, (64, 64), valid=valid)
+    assert w3[0] + 64 <= 160
+
+
+def test_frame_consistency_map_marks_a_moved_object():
+    """A block that changes in one frame only (something moved) shows as large |chi| in the map."""
+    planes, frames = focus_bracket()
+    planes = planes.copy()
+    planes[6, :, 30:40, 30:40] = np.minimum(planes[6, :, 30:40, 30:40].astype(np.int32) + 400, 4095)
+    black, levels, K, read_e = BLACK4, np.full(4, float(psu.WHITE_LEVEL)), GAIN, psu.READ_NOISE
+    clipped = hdr.ladder_clipped_masks(planes, frames, levels, black, K, read_e)
+    merged = hdr.merge_radiance(planes, frames, black, levels, clipped, K, read_e)
+    _, chi = hdr.frame_consistency(planes, frames, black, levels, merged, clipped, K, read_e, return_map=True)
+    assert np.median(chi[30:40, 30:40]) > 5 and np.median(chi[60:, 60:]) < 4
+
+
+def test_compare_step_end_to_end(monkeypatch, tmp_path, capsys):
+    planes, frames = focus_bracket()
+    fake_bracket(monkeypatch, planes, list(frames["exposure_s"]))
+    monkeypatch.setattr(project3, "TONEMAP_CROPS", {})
+    assert project3.main(["--compare", "--output", str(tmp_path), "--bracket-dir", "x"]) == 0
+    out = StepOut(tmp_path, "compare")
+    for name in ("results.csv", "results.txt", "compare.png", "failures.png", "failures.csv", "chi_map.png"):
+        assert (out / name).stat().st_size > 0, name
+    res = pd.read_csv(out / "results.csv")
+    assert len(res) == 4 and res["dr_stops"].isna().sum() == 1            # fusion has no DR
+    merged = res[res["method"].str.startswith("merged")]
+    assert (merged["dr_stops"] > res.loc[0, "dr_stops"]).all()
+    assert (res["dark_lo"] <= res["dark_kept"]).all() and (res["top_kept"] <= res["top_hi"]).all()
+    assert len(pd.read_csv(out / "failures.csv")) == 3
+    printed = capsys.readouterr().out.splitlines()
+    assert max(len(line) for line in printed) <= 95, max(printed, key=len)

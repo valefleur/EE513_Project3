@@ -790,3 +790,8 @@ def plot_methods_grid(images, regions, path, caption, max_px=900, show=False):
         plt.show()
     plt.close(fig)
     return path
+
+
+def colormap_rgb(x, name="viridis"):
+    """Values 0..1 as an RGB float32 image through a Matplotlib colormap (a panel for plot_methods_grid)."""
+    return plt.get_cmap(name)(np.asarray(x, np.float32))[..., :3].astype(np.float32)

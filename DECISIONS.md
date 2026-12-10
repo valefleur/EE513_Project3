@@ -907,7 +907,40 @@ figure `hdr_figures.plot_noise_dr`.
 
 ## Part 8: Failure analysis and fabrication
 
-*(fill in)* At least three failure crops. Where could the merge invent or erase detail (averaging away moving objects, ghosting, color shifts from channels clipping at different exposures), and how did I check?
+- **Decided (patch 028):** failure windows are found by a score, not by browsing, so the choice
+  is repeatable: the window with the largest share of blocks where some frame is more than 5
+  noise sd from the merge (max |chi|, `frame_consistency(..., return_map=True)`), the window with
+  the highest mean log luminance (the brightest light), and the window where the merge's
+  predicted relative noise is highest (the noisiest shadows). Each is shown at full resolution in
+  all four outputs with the chi map beside it (`11c_failures.png`). The report picks its three
+  crops from these and from a look at the full-resolution outputs.
+- **Results table (11b):** detail kept with 95% tile-bootstrap intervals (`hdr.detail_kept_ci`);
+  DR and usable share from 7a and 7b; fusion has neither (no radiance).
+- **Verification (tested):** a block changed in one frame only (something moved) reads median
+  max |chi| > 5 against < 4 elsewhere; the window picker finds a planted hot spot, skips excluded
+  windows and invalid areas; the detail CI contains its estimate and matches `detail_kept`;
+  end to end on the simulated bracket.
+
+### Fabrication (draft paragraph for the report; check every claim against the real crops)
+
+Where this pipeline could show something that was not in the scene, and how I checked:
+
+1. **The merge.** Every frame contributes where it is unclipped, so anything that moved or
+   changed brightness between frames (a car's light, a blinking bulb) is averaged into a
+   value that was never there, and because the color channels clip at different exposures, it
+   can take a color that was never there. Check: the chi map (`11c_chi_map.png`) marks every block
+   where some frame is more than 5 noise sd from the merge; the merged brightness agrees with a
+   30-frame tripod average to +0.8 to +3.0% per band (7d).
+2. **Alignment.** A sub-pixel error doubles edges, and bilinear resampling softens them.
+   Check: two estimators agree within 0.19 px on every pair (5a); the reference registration
+   passes three checks (7c); edges light up in the chi map when alignment is off.
+3. **The tone maps.** The local tone map (and Mertens fusion) take each area from the exposures
+   that show it best and blend band by band. They can lift shadow noise into visible texture
+   (detail kept above 1 in the darkest quarter, 11b), and can draw halos at strong edges where
+   the weights change scale. Check: the "noisiest shadows" and "brightest light" windows at full
+   resolution in every output, against the best single frame and the global curve, which invent
+   nothing (one monotone curve for every pixel).
+4. **What I did not find / could not check:** _fill in from the real crops._
 
 ## Sample data and privacy (patch 016)
 
@@ -1011,6 +1044,7 @@ done yet.
 | ✅ | tested | Flat-block noise check 7e (2 tests) | 0.25 px shifted merge, step edge | Excess removed on flat blocks | Part 6 |
 | ✅ | tested | Local tone map, detail kept (5 tests) | Power curves, Reinhard's slope, two-room scene | All pass | Part 4 |
 | ✅ | tested | Stage timer, sample-mode run, crop shift (3 tests) | Fake clock; end-to-end on a committed crop | All pass | Part 7 |
+| ✅ | tested | Chi map, window picker, detail CI, compare step (4 tests) | Planted moving block and hot spot; detail_kept | All pass | Part 8 |
 
 ## Still unsure about (running list for the statement)
 

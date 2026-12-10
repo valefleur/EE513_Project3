@@ -201,9 +201,11 @@ finished and honestly evaluated beats an ambitious one at 60%.
     Mertens fusion of the bracket. `10_localtone.png`, `10_localtone_crops.png` (README),
     `10_virtual_exposures.png`, `10_local.png`. Durand (G4) stays an ambition. Waiting on the
     real run.
-11. 🟡 Compare outputs (part 7 plot, merged vs. fused), [[Speed measurement|speed]] (patch 027,
-    `--speed`), the CLI and the sample data (patch 027, `--data sample`), three failure crops,
-    the [[Fabrication|fabrication]] paragraph.
+11. 🟡 Compare outputs (part 7 plot, results table: patch 028, `--compare`),
+    [[Speed measurement|speed]] (patch 027, `--speed`), the CLI and the sample data (patch 027,
+    `--data sample`), three failure crops (patch 028; pick the ones for the report by eye), the
+    [[Fabrication|fabrication]] paragraph (drafted in DECISIONS.md Part 8; check it against the
+    real crops). Waiting on the real runs.
 12. ⬜ README, report (3–4 pp), statement (1 p), resume line, one PDF with the repo URL first.
 
 ---
@@ -321,11 +323,11 @@ behind. Overhead mains lights off (Q8).
 
 | Status | Label    | Task                                                                                                                         | Reuse                                              |
 | :----- | :------- | :--------------------------------------------------------------------------------------------------------------------------- | :------------------------------------------------- |
-| ⬜     | required | Results table: single frame, Mertens, merged + global, merged + local; DR in stops and dB, flat-region noise, local contrast | `noise_measurement.stops_to_db`, `latex_formatter` |
-| ⬜     | required | Part 7 plot: merged vs. fused (no window/room split)                                                                         | Notebook A, part 7                                 |
+| 🟡     | required | Results table: single frame, Mertens, merged + global, merged + local; DR in stops and dB, flat-region noise, local contrast (028) | `noise_measurement.stops_to_db`, `latex_formatter` |
+| 🟡     | required | Part 7 plot: merged vs. fused (no window/room split) (028, `11c_compare.png`)                                                | Notebook A, part 7                                 |
 | 🟡     | required | [[Speed measurement\|Speed]]: per stage and end to end, mean ± spread, first run discarded, image size, CPU, slowest stage (027) | Project 2 `runtime_summary`                        |
-| ⬜     | required | Three or more failure crops at full resolution (moving or blinking objects, clipping seams, halos, ghosting)                 | `burst_figures.plot_crop_panels`, `crop_figures`   |
-| ⬜     | required | [[Fabrication]] paragraph: where the merge or the tone map invents or erases detail, and how I checked                       |                                                    |
+| 🟡     | required | Three or more failure crops at full resolution (moving or blinking objects, clipping seams, halos, ghosting) (028)           | `burst_figures.plot_crop_panels`, `crop_figures`   |
+| 🟡     | required | [[Fabrication]] paragraph: where the merge or the tone map invents or erases detail, and how I checked (draft, DECISIONS)    |                                                    |
 
 ### Ambition (Q12: robust merge; fallback, a second ISO)
 
@@ -894,6 +896,19 @@ share of green within 20 DN of that maximum, in the 3a table. Add it?
     after a discarded warm-up; mean ± sd, slowest stage, image size, CPU (`hdr.time_pipeline`,
     `hdr.machine_description` from Project 2). Not in the default run. The sample step's number
     is now `11b`. 305 tests pass.
+- 2026-12-10: Patch 028 (critical path 11, part 2): `--compare` (`11c_compare/`), in the default
+  run after the local tone map and in `--data sample`.
+  - 11b, results table: best single frame (most usable blocks, developed at its own exposure),
+    Mertens fusion, merged + global, merged + local. DR at SNR ≥ 1 and usable share (from 7a,
+    7b), detail kept in the darkest 25% and brightest 1% with tile-bootstrap CIs
+    (`hdr.detail_kept_ci`), range kept.
+  - `11c_compare.png`: notebook A part 7 with all four outputs, whole image plus the most
+    detailed dark and bright windows at full resolution.
+  - 11c, failure windows picked automatically (`hdr.pick_window`): where frames disagree with
+    the merge (max |chi| > 5, from `frame_consistency(..., return_map=True)`), the brightest
+    light, the noisiest shadows; `11c_failures.png` (four outputs plus the chi map),
+    `11c_chi_map.png`. 309 tests pass.
+  - Fabrication paragraph drafted in DECISIONS.md Part 8.
 
 ## Patch log
 
@@ -928,5 +943,6 @@ from the command line. Earlier patches all came out as `0001-...`.
 | 023  | Number every step, its output folder and its files (`07_noise/07_noise.png`)                                                          | `a0b03d3`                  |
 | 024  | Check 7e: 7d on flat blocks only (Q27); flat points in `07_noise.png`                                                                 | `ea0fb60`                  |
 | 025  | Local tone map (critical path 10): virtual exposures of the radiance map, fused; detail kept (10b)                                   | `be9ff1c`                  |
-| 026  | `10_virtual_exposures_<crop>.png`: the ornament crops' virtual exposures and the fused result (README)                             | `4542816`                  |
-| 027  | One-command run on the committed sample (`--data sample`); `--speed` (critical path 11)                                              | this patch                 |
+| 026  | `10_virtual_exposures_<crop>.png`: the ornament crops' virtual exposures and the fused result (README)                             | pending                    |
+| 027  | One-command run on the committed sample (`--data sample`); `--speed` (critical path 11)                                              | pending (on 026)           |
+| 028  | `--compare` (11c): results table, the four outputs side by side (part 7), failure windows, chi map                                  | this patch (on 027)        |

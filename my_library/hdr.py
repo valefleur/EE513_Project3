@@ -953,7 +953,7 @@ def merge_radiance(aligned, frames, black, levels, clipped, K, read_e, method="i
 
 
 def frame_consistency(aligned, frames, black, levels, merged, clipped, K, read_e, taper_from=MERGE_TAPER_FROM,
-                      var_scale=None):
+                      var_scale=None, return_map=False):
     """How far each frame departs from the merge, in units of its own noise (green planes).
 
     chi = (z_j - Ê Δt_j) / sqrt(var_j) on the blocks where frame j is used (taper 1, at least
@@ -968,8 +968,12 @@ def frame_consistency(aligned, frames, black, levels, merged, clipped, K, read_e
     Returns
     -------
     DataFrame, one row per frame: file, exposure_s, n_blocks, mean_chi, rms_chi, p99_abs_chi.
+    With return_map: (DataFrame, max_abs_chi), the second a (h, w) plane map of the largest |chi|
+    over frames and both greens at each block (0 where no frame is used): where frames disagree
+    with the merge beyond their noise, a map of possible motion, misalignment or a bad frame.
     """
     t = frames["exposure_s"].to_numpy(float)
+    max_abs = np.zeros(aligned.shape[2:], np.float32) if return_map else None
     scale = np.ones(len(t)) if var_scale is None else np.asarray(var_scale, float)
     rows = []
     for j, f in enumerate(aligned):
@@ -980,13 +984,16 @@ def frame_consistency(aligned, frames, black, levels, merged, clipped, K, read_e
             pred = merged["E"][c] * t[j]
             z = f[c].astype(np.float32) - black[c]
             sd = np.sqrt(scale[j] * (K * np.clip(pred, 0, None) + (K * read_e) ** 2 + 1 / 12))
-            chis.append(((z - pred) / sd)[use])
+            chi_c = (z - pred) / sd
+            chis.append(chi_c[use])
+            if return_map:
+                np.maximum(max_abs, np.where(use, np.abs(chi_c), 0), out=max_abs)
         chi = np.concatenate(chis)
         rows.append(dict(file=frames["file"].iloc[j], exposure_s=t[j], n_blocks=int(use.sum()),
                          mean_chi=float(chi.mean()) if chi.size else np.nan,
                          rms_chi=float(np.sqrt((chi ** 2).mean())) if chi.size else np.nan,
                          p99_abs_chi=float(np.percentile(np.abs(chi), 99)) if chi.size else np.nan))
-    return pd.DataFrame(rows)
+    return (pd.DataFrame(rows), max_abs) if return_map else pd.DataFrame(rows)
 
 
 def radiance_rgb(E_planes, wb_gains, A, demosaic="bilinear"):
@@ -1660,3 +1667,75 @@ def time_pipeline(stages, repeats=3, clock=time.perf_counter):
     summary = pd.DataFrame(out)
     summary["share"] = summary["mean_s"] / per_run.mean()
     return summary, raw
+
+
+# ---------------------------------------------------------------------------- comparison and failures
+
+def detail_kept_ci(Y_scene, Y_display, bands, sigma=4.0, tile=64, n_boot=500, seed=0, eps=1e-6):
+    """detail_kept with a 95% interval from resampling tile x tile blocks (neighbors are not independent).
+
+    Per band, the sums of d_display^2 and d_scene^2 over each tile are resampled with replacement
+    and kept = sqrt(sum d_display^2 / sum d_scene^2) recomputed (percentile interval).
+
+    Returns
+    -------
+    DataFrame: band, n, kept, lo, hi (one row per band with pixels).
+    """
+    rng = np.random.default_rng(seed)
+    ls = np.log(np.maximum(np.asarray(Y_scene, np.float32), eps))
+    ld = np.log(np.maximum(np.asarray(Y_display, np.float32), eps))
+    ds2 = (ls - cv2.GaussianBlur(ls, (0, 0), sigma)) ** 2
+    dd2 = (ld - cv2.GaussianBlur(ld, (0, 0), sigma)) ** 2
+    h, w = ls.shape
+    tiles = (np.arange(h)[:, None] // tile) * ((w + tile - 1) // tile) + np.arange(w)[None, :] // tile
+    rows = []
+    for b in range(int(bands.max()) + 1):
+        m = bands == b
+        if not m.any():
+            continue
+        g = pd.DataFrame(dict(t=tiles[m], s=ds2[m], d=dd2[m])).groupby("t").sum()
+        S, D = g["s"].to_numpy(), g["d"].to_numpy()
+        kept = np.sqrt(D.sum() / S.sum())
+        idx = rng.integers(0, len(g), (n_boot, len(g)))
+        boot = np.sqrt(D[idx].sum(axis=1) / np.maximum(S[idx].sum(axis=1), 1e-30))
+        lo, hi = np.percentile(boot, [2.5, 97.5])
+        rows.append(dict(band=b, n=int(m.sum()), kept=float(kept), lo=float(lo), hi=float(hi)))
+    return pd.DataFrame(rows)
+
+
+def window_scores(score, size, stride=None):
+    """Mean of `score` over every size = (h, w) window on a grid (stride default h / 4, w / 4).
+
+    Returns
+    -------
+    (means (ny, nx), row0s (ny,), col0s (nx,)): the window at [i, j] starts at (row0s[i], col0s[j]).
+    """
+    hh, ww = size
+    H, W = score.shape
+    sy, sx = stride or (max(1, hh // 4), max(1, ww // 4))
+    r0 = np.arange(0, max(1, H - hh + 1), sy)
+    c0 = np.arange(0, max(1, W - ww + 1), sx)
+    box = cv2.boxFilter(np.asarray(score, np.float32), -1, (ww, hh), normalize=True,
+                        borderType=cv2.BORDER_REPLICATE)
+    centers = box[np.minimum(r0 + hh // 2, H - 1)][:, np.minimum(c0 + ww // 2, W - 1)]
+    return centers, r0, c0
+
+
+def pick_window(score, size, exclude=(), valid=None):
+    """The size = (h, w) window with the largest mean score, not overlapping any `exclude` window.
+
+    valid : optional bool map; a window counts only if at least 90% of it is valid.
+    Returns (row, col, h, w), or None if no window qualifies.
+    """
+    hh, ww = size
+    means, r0, c0 = window_scores(score, size)
+    if valid is not None:
+        vm, _, _ = window_scores(valid.astype(np.float32), size)
+        means = np.where(vm >= 0.9, means, -np.inf)
+    for (er, ec, eh, ew) in exclude:
+        overlap = ((r0[:, None] < er + eh) & (r0[:, None] + hh > er) & (c0[None, :] < ec + ew) & (c0[None, :] + ww > ec))
+        means = np.where(overlap, -np.inf, means)
+    if not np.isfinite(means).any():
+        return None
+    i, j = np.unravel_index(int(np.argmax(means)), means.shape)
+    return int(r0[i]), int(c0[j]), int(hh), int(ww)
