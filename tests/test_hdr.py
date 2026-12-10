@@ -665,6 +665,46 @@ def test_merge_taper_is_one_below_0_9_zero_at_the_threshold_and_zero_where_clipp
     assert hdr.merge_taper(f, BLACK4, np.full(4, float(psu.WHITE_LEVEL)), ~clipped).max() == 0
 
 
+def test_resample_variance_factor_with_correlated_noise():
+    """Noise sharpened so neighbors correlate (rho about -0.1, like these files): bilinear shifting
+    lowers its variance by the factor with rho, which white noise's formula overstates."""
+    rng = np.random.default_rng(26)
+    k = np.array([-0.06, 1.12, -0.06], np.float32)
+    noise = cv2.sepFilter2D(rng.normal(0, 10, (600, 600)).astype(np.float32), -1, k, k)
+    rho = float(np.mean([np.corrcoef(noise[:, :-1].ravel(), noise[:, 1:].ravel())[0, 1],
+                         np.corrcoef(noise[:-1].ravel(), noise[1:].ravel())[0, 1]]))
+    shift = np.array([[0.45, -0.3]])
+    shifted = cv2.warpAffine(noise, np.float32([[1, 0, -0.45], [0, 1, 0.3]]), (600, 600), flags=cv2.INTER_LINEAR)
+    measured = shifted[10:-10, 10:-10].var() / noise[10:-10, 10:-10].var()
+    assert measured == pytest.approx(hdr.resample_variance_factor(shift, rho)[0], rel=0.02)
+    assert hdr.resample_variance_factor(shift)[0] > 1.05 * measured            # rho = 0 overstates it
+
+
+def test_smoothed_taper_removes_the_bias_of_weighting_by_a_blocks_own_value():
+    """Flat light at 0.945 of the span in the long frame (taper 0.5) and half that in the short one:
+    a weight set by each block's own value pulls the merge low (about -0.02%, small but 6 standard
+    errors); set by the smoothed frame, the merge's mean is within 3 standard errors of the truth."""
+    times = [0.5, 1.0]
+    span = psu.WHITE_LEVEL - psu.BLACK_LEVEL
+    E = 0.945 * span                                             # DN/s above black
+    rng = np.random.default_rng(27)
+    planes = np.stack([BLACK4[0] + E * t + rng.normal(0, 1, (4, 300, 300)) * np.sqrt(GAIN * E * t)
+                       for t in times]).astype(np.float32)
+    frames = frames_table(times)
+    levels = np.full(4, float(psu.WHITE_LEVEL))
+    clipped = np.zeros((2, 300, 300), bool)
+    m = hdr.merge_radiance(planes, frames, BLACK4, levels, clipped, GAIN, psu.READ_NOISE)
+    se = float(m["E"][1].std() / np.sqrt(m["E"][1].size))
+    assert abs(m["E"][1].mean() - E) < 3 * se
+    orig = hdr.MERGE_TAPER_SMOOTH
+    try:
+        hdr.MERGE_TAPER_SMOOTH = 0.0                             # the block's own value
+        own = hdr.merge_radiance(planes, frames, BLACK4, levels, clipped, GAIN, psu.READ_NOISE)
+    finally:
+        hdr.MERGE_TAPER_SMOOTH = orig
+    assert own["E"][1].mean() < E - 4 * se          # real but small: about -0.02% here (6 se)
+
+
 def test_align_planes_undoes_a_known_shift_on_every_plane():
     yy, xx = np.mgrid[0:64, 0:64]
     img = (1000 + 800 * np.sin(xx / 5) * np.cos(yy / 7)).astype(np.float32)
@@ -699,14 +739,16 @@ def test_frame_consistency_is_about_one_and_catches_a_frame_that_reads_high():
     merged = hdr.merge_radiance(planes, frames, BLACK4, levels, clipped, GAIN, psu.READ_NOISE)
     c = hdr.frame_consistency(planes, frames, BLACK4, levels, merged, clipped, GAIN, psu.READ_NOISE)
     used = c[c["n_blocks"] >= 50]
-    assert len(used) >= 8 and used["rms_chi"].between(0.6, 1.2).all() and used["mean_chi"].abs().max() < 0.4
+    # The frame's own share of the merge is taken out of its noise, so agreeing frames read about 1
+    # whatever their share (dividing by the frame's noise alone read 0.6-1.2 here).
+    assert len(used) >= 8 and used["rms_chi"].between(0.85, 1.15).all() and used["mean_chi"].abs().max() < 0.4
     high = planes.copy()
     high[9] = np.clip(BLACK4[0] + (high[9].astype(float) - BLACK4[0]) * 1.05, 0, psu.WHITE_LEVEL).astype(np.uint16)
     merged = hdr.merge_radiance(high, frames, BLACK4, levels, clipped, GAIN, psu.READ_NOISE)
     c = hdr.frame_consistency(high, frames, BLACK4, levels, merged, clipped, GAIN, psu.READ_NOISE)
     others = c.drop(index=9)
     assert c.loc[9, "mean_chi"] > 0.6 and c.loc[9, "mean_chi"] > 2.5 * others["mean_chi"].abs().max()
-    assert c.loc[9, "rms_chi"] > 1.4 and others["rms_chi"].max() < 1.2
+    assert c.loc[9, "rms_chi"] > 1.4 and others["rms_chi"].max() < 1.3       # a neighbor feels frame 9's bias
 
 
 def test_radiance_rgb_keeps_neutral_gray_neutral_and_never_negative():
@@ -1238,7 +1280,9 @@ def test_virtual_exposure_stops_cover_the_scene_at_mid_gray():
     Y = _two_room_scene()[..., 0]
     s, ks = hdr.virtual_exposure_stops(Y, step=2.0)
     lo, hi = np.percentile(Y, [1, 99.9])
-    assert np.isclose(s * 2 ** ks[0] * hi, 0.5) and np.isclose(s * 2 ** ks[-1] * lo, 0.5)
+    mid = psu.srgb_to_linear(0.5)                     # sRGB mid-gray, where well-exposedness peaks
+    assert np.isclose(s * 2 ** ks[0] * hi, mid) and np.isclose(s * 2 ** ks[-1] * lo, mid)
+    assert np.isclose(psu.linear_to_srgb(s * 2 ** ks[0] * hi), 0.5, atol=1e-6)
     assert (np.diff(ks) <= 2.0 + 1e-9).all() and len(ks) >= 5          # 10+ stops, 2 apart
     v = hdr.virtual_exposure(_two_room_scene(), s, ks[0])
     assert v.dtype == np.float32 and 0 <= v.min() and v.max() <= 1

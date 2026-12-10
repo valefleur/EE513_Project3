@@ -594,7 +594,7 @@ def run_merge(args, state):
     planes, frames, black, levels, K, read_e = (st[k] for k in ("planes", "frames", "black", "levels", "K", "read_e"))
     aligned = hdr.align_planes(planes, st["shifts"])
     clipped = hdr.aligned_clipped_masks(aligned, frames, levels, black, K, read_e, st["shifts"])
-    vscale = hdr.resample_variance_factor(st["shifts"])
+    vscale = hdr.resample_variance_factor(st["shifts"], NEIGHBOR_RHO)
     # Exposure times from the frames themselves (review point 3): EXIF's can be off, most at the
     # shortest shutter times. The merge uses them; EXIF's are kept for labels and 7a.
     pairs = hdr.exposure_ratios(aligned, frames, black, levels, clipped)
@@ -1614,7 +1614,7 @@ def run_compare(args, state):
 
     _, chi_plane = hdr.frame_consistency(st["aligned"], st.get("frames_merge", frames), black, levels, merged,
                                          st["clipped_aligned"], K, read_e,
-                                         var_scale=hdr.resample_variance_factor(st["shifts"]), return_map=True)
+                                         var_scale=hdr.resample_variance_factor(st["shifts"], NEIGHBOR_RHO), return_map=True)
     chi = np.repeat(np.repeat(chi_plane, 2, axis=0), 2, axis=1)[:H, :W]
     g = (merged["E"][1] + merged["E"][2]) / 2
     rel = np.sqrt(np.maximum((merged["var"][1] + merged["var"][2]) / 4, 0)) / np.maximum(g, 1e-6)
@@ -1727,7 +1727,7 @@ def run_speed(args, state):
             pairs = hdr.exposure_ratios(ctx["aligned"], fr, black, levels, clipped)
             fr = fr.assign(exposure_s=hdr.effective_exposures(pairs, fr, ctx["ref"])["effective_s"].to_numpy())
         merged = hdr.merge_radiance(ctx["aligned"], fr, black, levels, clipped, K, read_e,
-                                    method=MERGE_METHOD, var_scale=hdr.resample_variance_factor(ctx["shifts"]))
+                                    method=MERGE_METHOD, var_scale=hdr.resample_variance_factor(ctx["shifts"], NEIGHBOR_RHO))
         ctx["rgb"] = hdr.radiance_rgb(merged["E"], gains, A)
 
     def global_tm(ctx):

@@ -793,6 +793,7 @@ def alignment_reference(clipped):
 
 
 MERGE_TAPER_FROM = 0.90   # merge weight 1 up to 0.9 of the span, falling to 0 at the clip threshold
+MERGE_TAPER_SMOOTH = 1.5  # px: the taper is judged on the frame smoothed by this (merge_taper)
 
 
 def align_planes(planes, shifts):
@@ -817,7 +818,7 @@ def align_planes(planes, shifts):
     return out
 
 
-def resample_variance_factor(shifts):
+def resample_variance_factor(shifts, rho=0.0):
     """How much bilinear resampling (align_planes) scales each frame's per-pixel noise variance.
 
     Undoing a shift with fractional parts (fx, fy) makes each output pixel the weighted mean of
@@ -828,12 +829,24 @@ def resample_variance_factor(shifts):
     use. Without it, on a simulated bracket with sub-pixel shifts, frames read RMS chi 0.53-0.87
     instead of about 1 (frame_consistency).
 
+    Correlated input noise. These files' noise is not independent: neighbors in a Bayer plane
+    correlate at rho of about -0.08 (Part 0, sharpening in the DNG). Two neighbors weighted
+    (1-f, f) then add 2 rho f (1-f) var to each axis's factor,
+        ((1-fx)^2 + fx^2 + 2 rho fx (1-fx)) ((1-fy)^2 + fy^2 + 2 rho fy (1-fy)),
+    taking the diagonal neighbor's correlation as the product of the two axes' (a separable
+    filter). At half a pixel on both axes and rho = -0.08 this is 0.21 instead of 0.25: white
+    noise's formula overstates the variance by up to 8% per axis. rho = 0 gives the formula above.
+
+    Parameters
+    ----------
+    shifts : (N, 2) (dx, dy).  rho : lag-1 noise correlation within a plane (NEIGHBOR_RHO).
+
     Returns
     -------
     (N,) float.
     """
     f = np.abs(np.asarray(shifts, float)) % 1.0
-    return np.prod((1 - f) ** 2 + f ** 2, axis=1)
+    return np.prod((1 - f) ** 2 + f ** 2 + 2 * rho * f * (1 - f), axis=1)
 
 
 def aligned_clipped_masks(aligned, frames, levels, black, K, read_e, shifts, grow=1):
@@ -858,7 +871,8 @@ def aligned_clipped_masks(aligned, frames, levels, black, K, read_e, shifts, gro
     return masks
 
 
-def merge_taper(frame_planes, black, levels, clipped, taper_from=MERGE_TAPER_FROM, fraction=CLIP_FRACTION):
+def merge_taper(frame_planes, black, levels, clipped, taper_from=MERGE_TAPER_FROM, fraction=CLIP_FRACTION,
+                smooth_sigma=0.0):
     """Per-block weight of one frame in the merge: 1 below `taper_from` of the span, 0 at clipping.
 
     x = the largest of the block's four planes as a share of its span. The weight is 1 for
@@ -866,13 +880,23 @@ def merge_taper(frame_planes, black, levels, clipped, taper_from=MERGE_TAPER_FRO
     `clipped` is set. Notebook A uses 1 or 0; the taper keeps the top of the range, where these
     files misbehave (green reads up to 2% low near saturation, tracker Q22), from counting fully.
 
+    smooth_sigma > 0 (the merge uses MERGE_TAPER_SMOOTH): x is taken on each plane smoothed by a
+    Gaussian of that many px. A weight that falls as the block's OWN value rises gives less
+    weight where noise pushed the value up, so the merge reads low inside the taper (simulated,
+    flat field at 0.945 of the span: -0.02%, small but 6 standard errors). Smoothed, the block's
+    own noise is a few percent of what sets its weight, and the bias is gone within 3 standard
+    errors. Clipping (`clipped`) is still judged per block.
+
     Returns
     -------
     float32 (h, w) in [0, 1].
     """
     b = np.asarray(black, np.float32).reshape(4, 1, 1)
     span = (np.asarray(levels, np.float32).reshape(4, 1, 1) - b)
-    x = ((np.asarray(frame_planes, np.float32) - b) / span).max(axis=0)
+    xs = (np.asarray(frame_planes, np.float32) - b) / span
+    if smooth_sigma > 0:
+        xs = np.stack([cv2.GaussianBlur(p, (0, 0), smooth_sigma) for p in xs])
+    x = xs.max(axis=0)
     w = np.clip((fraction - x) / (fraction - taper_from), 0, 1)
     return np.where(clipped, 0, w).astype(np.float32)
 
@@ -1038,12 +1062,15 @@ def merge_radiance(aligned, frames, black, levels, clipped, K, read_e, method="i
     -------
     dict: E (4, h, w) float32, DN per second above black; var (4, h, w) float32, (DN/s)^2;
     ok (h, w) bool; longest (h, w) int16, index of the longest frame with weight > 0 (-1: none);
-    n_used (h, w) int16; weight_share (N,) each frame's share of the total weight on green.
+    n_used (h, w) int16; weight_share (N,) each frame's share of the total weight on green;
+    and, so frame_consistency can rebuild each frame's weight: method, E0_green (h, w) (the
+    notebook pass on green), den_green (h, w) (sum_j w_j Δt_j), var_scale (N,), taper_from.
     """
     t = frames["exposure_s"].to_numpy(float)
     b = np.asarray(black, np.float32).reshape(4, 1, 1)
     h, w = aligned.shape[2:]
-    tapers = [merge_taper(f, black, levels, c, taper_from) for f, c in zip(aligned, clipped)]
+    tapers = [merge_taper(f, black, levels, c, taper_from, smooth_sigma=MERGE_TAPER_SMOOTH)
+              for f, c in zip(aligned, clipped)]
 
     def accumulate(weight_of):
         num = np.zeros((4, h, w), np.float64)
@@ -1096,21 +1123,29 @@ def merge_radiance(aligned, frames, black, levels, clipped, K, read_e, method="i
     pos = den > 0
     var = np.divide(np.divide(var_num, den, out=np.zeros_like(var_num), where=pos), den,
                     out=np.full_like(var_num, np.nan), where=pos).astype(np.float32)
-    return dict(E=E, var=var, ok=ok, longest=longest, n_used=n_used, weight_share=share / max(share.sum(), 1e-300))
+    return dict(E=E, var=var, ok=ok, longest=longest, n_used=n_used, weight_share=share / max(share.sum(), 1e-300),
+                method=method, E0_green=E0_g.astype(np.float32), den_green=den[1].astype(np.float32),
+                var_scale=scale, taper_from=taper_from)
 
 
 def frame_consistency(aligned, frames, black, levels, merged, clipped, K, read_e, taper_from=MERGE_TAPER_FROM,
                       var_scale=None, return_map=False):
     """How far each frame departs from the merge, in units of its own noise (green planes).
 
-    chi = (z_j - Ê Δt_j) / sqrt(var_j) on the blocks where frame j is used (taper 1, at least
-    DIM_ELECTRONS), var_j = var_scale_j (K Ê Δt_j + (K read_e)^2 + 1/12). For a frame that agrees with the
-    merge up to noise, RMS chi is about 1 (a little less, because Ê includes frame j itself).
+    chi = (z_j - Ê Δt_j) / sd_j on the blocks where frame j is used (taper 1, at least
+    DIM_ELECTRONS). Ê contains frame j itself, so the difference is smaller than frame j's own
+    noise: with Ê = sum_k w_k z_k / D, D = sum_k w_k Δt_k,
+        var(z_j - Δt_j Ê) = var_j - 2 Δt_j w_j var_j / D + Δt_j^2 var(Ê),
+    var_j = var_scale_j (K Ê Δt_j + (K read_e)^2 + 1/12) and var(Ê) the merge's own (merged["var"]).
+    With inverse-variance weights this is var_j (1 - s_j), s_j = w_j Δt_j / D the frame's share
+    at that block. The weights are rebuilt exactly as merge_radiance made them (its method,
+    E0_green, den_green, var_scale), so a frame that agrees with the merge reads RMS chi about 1
+    whatever its share; dividing by sqrt(var_j) alone read 0.68 for the frame carrying most of
+    the light, 1.05 for those carrying little. Blocks where the frame is the merge (residual
+    variance under 1% of var_j) are left out: their difference is 0 by construction.
     Misalignment shows as large chi at edges, motion as large chi on the moving object, and a
-    frame that reads low or high (exposure-time error, the green pull-down near saturation) as
-    a mean chi away from 0. On a simulated bracket, a frame made to read 5% high had mean chi 0.95
-    and RMS 1.61, against |mean| <= 0.30 and RMS <= 1.09 for the others. The frame carrying most
-    of the light reads RMS well under 1 (0.68 there), because the merge is mostly that frame.
+    frame that reads low or high (exposure-time error, the green pull-down near saturation) as a
+    mean chi away from 0.
 
     Returns
     -------
@@ -1122,19 +1157,33 @@ def frame_consistency(aligned, frames, black, levels, merged, clipped, K, read_e
     t = frames["exposure_s"].to_numpy(float)
     max_abs = np.zeros(aligned.shape[2:], np.float32) if return_map else None
     scale = np.ones(len(t)) if var_scale is None else np.asarray(var_scale, float)
+    read2 = (K * read_e) ** 2 + 1 / 12
+    w_scale = np.asarray(merged.get("var_scale", scale), float)
+    method = merged.get("method", "inverse_variance")
+    E0_g, D = merged.get("E0_green"), merged.get("den_green")
     rows = []
     for j, f in enumerate(aligned):
-        use = (merge_taper(f, black, levels, clipped[j], taper_from) >= 1) & merged["ok"]
+        taper = merge_taper(f, black, levels, clipped[j], merged.get("taper_from", taper_from),
+                            smooth_sigma=MERGE_TAPER_SMOOTH)
+        use = (taper >= 1) & merged["ok"]
         use &= electrons_per_pixel(f, black, K) >= DIM_ELECTRONS
+        if E0_g is not None:
+            wj = taper * (t[j] / (w_scale[j] * (K * E0_g * t[j] + read2)) if method == "inverse_variance" else 1.0)
+            share = np.divide(wj * t[j], D, out=np.zeros_like(D), where=D > 0)
         chis = []
         for c in (1, 2):
             pred = merged["E"][c] * t[j]
             z = f[c].astype(np.float32) - black[c]
-            sd = np.sqrt(scale[j] * (K * np.clip(pred, 0, None) + (K * read_e) ** 2 + 1 / 12))
-            chi_c = (z - pred) / sd
-            chis.append(chi_c[use])
+            var_j = scale[j] * (K * np.clip(pred, 0, None) + read2)
+            if E0_g is not None:
+                var_res = var_j - 2 * share * var_j + t[j] ** 2 * merged["var"][c]
+                ok_c = use & (var_res > 0.01 * var_j)
+            else:
+                var_res, ok_c = var_j, use
+            chi_c = (z - pred) / np.sqrt(np.where(ok_c, var_res, 1.0))
+            chis.append(chi_c[ok_c])
             if return_map:
-                np.maximum(max_abs, np.where(use, np.abs(chi_c), 0), out=max_abs)
+                np.maximum(max_abs, np.where(ok_c, np.abs(chi_c), 0), out=max_abs)
         chi = np.concatenate(chis)
         rows.append(dict(file=frames["file"].iloc[j], exposure_s=t[j], n_blocks=int(use.sum()),
                          mean_chi=float(chi.mean()) if chi.size else np.nan,
@@ -1366,7 +1415,7 @@ def exposure_fusion(get_image, n, levels=None, smooth_sigma=None, **weight_kw):
                 share=share / share.sum())
 
 
-def virtual_exposure_stops(Y, key=0.18, step=2.0, lo_pct=1.0, hi_pct=99.9, target=0.5):
+def virtual_exposure_stops(Y, key=0.18, step=2.0, lo_pct=1.0, hi_pct=99.9, target=None):
     """Exposure offsets k (stops) for virtual exposures s 2^k E of a radiance map.
 
     s = key / exp(mean ln Y) (Reinhard's scale, reinhard_global). The brightest exposure brings the
@@ -1374,10 +1423,16 @@ def virtual_exposure_stops(Y, key=0.18, step=2.0, lo_pct=1.0, hi_pct=99.9, targe
     the hi_pct percentile there. Between them, one exposure every `step` stops, ends included, so
     every part of the scene is mid-gray in at least one exposure to within step / 2 stops.
 
+    target = None: sRGB mid-gray, srgb_to_linear(0.5) = 0.214 linear. Mid-gray here means where
+    mertens_weight's well-exposedness peaks, and it is computed on the gamma-encoded image, at
+    encoded 0.5; a linear 0.5 encodes to 0.735, about 1.2 stops brighter, where that weight is
+    already down to 0.5.
+
     Returns
     -------
     (s, ks) : the base scale and the (n,) offsets, darkest exposure first.
     """
+    target = float(psu.srgb_to_linear(0.5)) if target is None else target
     s = key / log_average(Y)
     pos = np.asarray(Y)[np.asarray(Y) > 0]
     lo, hi = np.percentile(pos, [lo_pct, hi_pct])
@@ -1594,7 +1649,11 @@ def dynamic_range_with_ci(times, K, K_sd, read_e, read_sd_e, span_dn, target_snr
 
     K and read noise are drawn from normals with the photon transfer fit's standard errors
     (calibration/noise_model.csv: K_sd, read_sd_e) and both ranges recomputed per draw; the
-    interval is the 2.5-97.5 percentile. Single frame: noise_measurement.dynamic_range_at_snr
+    interval is the 2.5-97.5 percentile. They are drawn independently, though both come from one
+    straight-line fit (slope K, intercept c = (K read)^2) and so are correlated; the calibration
+    keeps no covariance. Any correlation, -1 to +1, changes the spread of a sum or difference of
+    the two terms by at most a factor sqrt(2), so these intervals (about +/- 0.02 stops) are at
+    most about 1.4x too narrow or wide. Single frame: noise_measurement.dynamic_range_at_snr
     (Project 1's method). The black level and span are taken as exact (their errors are under
     0.1 DN, far below these terms).
 

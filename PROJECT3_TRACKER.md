@@ -968,6 +968,12 @@ share of green within 20 DN of that maximum, in the 3a table. Add it?
   6c prints them with each frame's mean chi under EXIF and measured times; 7d scales to the
   reference's effective exposure. 317 tests pass. Rerun `--merge` onward; 6c on the reshoot shows
   how far the short frames' EXIF times are off.
+- 2026-12-10: Patch 036 (review minor points): chi in the frame-consistency check now takes the
+  frame's own share of the merge out of its noise (agreeing frames read RMS about 1 whatever
+  their share); the merge's taper is judged on the frame smoothed 1.5 px (own-value bias -0.02%,
+  smaller than the review guessed); the resampling factor includes the lag-1 noise correlation;
+  virtual exposures aim at sRGB mid-gray (0.214 linear). The DR intervals' K/read correlation is
+  documented, not fixed (no covariance kept). 319 tests pass. Rerun `--merge` onward.
 
 ## Patch log
 
@@ -1009,5 +1015,6 @@ from the command line. Earlier patches all came out as `0001-...`.
 | 030  | `11c_compare_crops.png`, `11c_chi_map_crop.png`: the compare and chi map figures without the whole frame                              | `a668ac0`                  |
 | 031  | 7e guards against the measured local residual (`hdr.residual_shift_field`, 7c grid); 7f control: one frame vs. the reference | `1ce167d`                  |
 | 032  | Alignment reference = the frame carrying the merge; 6b/7b noise as recorded; 7f frame Fourier-shifted | `3ce3daf`                  |
-| 034  | Merge weights shared by the four planes, from green (review point 4, Q5) | this patch |
-| 035  | Exposure times measured from the frames (check 6c), used by the merge (review point 3) | this patch (on 034) |
+| 034  | Merge weights shared by the four planes, from green (review point 4, Q5) | `5c4dd8a` |
+| 035  | Exposure times measured from the frames (check 6c), used by the merge (review point 3) | `5ea3d58` |
+| 036  | Review minor points: chi without the frame's own share, smoothed taper, resampling factor with rho, sRGB mid-gray for virtual exposures | this patch |
