@@ -1,5 +1,5 @@
 
-=================== bracket ===================
+=================== 03 bracket ===================
 all images from the same camera: ('iPhone 16 Pro Max back camera 6.765mm f/1.78', 6.765, 24, (256, 144))
   Bracket: images/iPhone16/Lightroom/Project3/Reshoot_ISO200/Bracket1, 15 frames, ISO 200,
       iPhone 16 Pro Max back camera 6.765mm f/1.78
@@ -126,10 +126,11 @@ all images from the same camera: ('iPhone 16 Pro Max back camera 6.765mm f/1.78'
       noise energy in both frames (ratio not trusted).
   Focus: 3 pair(s) flagged: APC_1228.dng vs. APC_1231.dng, APC_1249.dng vs. APC_1251.dng,
       APC_1251.dng vs. APC_1253.dng. Look at focus_zoom.png.
-  Wrote output/project3/bracket/: bracket_frames.csv, bracket_frames.txt, ceiling.csv,
-      focus_ratios.csv, bracket.png, focus_frames.png, focus_zoom.png
+  Wrote output/project3/03_bracket/: 03_bracket_frames.csv, 03_bracket_frames.txt,
+      03_ceiling.csv, 03_focus_ratios.csv, 03_bracket.png, 03_focus_frames.png,
+      03_focus_zoom.png
 
-=================== linearity ===================
+=================== 04 linearity ===================
 
   CHECK 4a -- linearity per patch and green plane (weighted fits, 95% CIs)
   ========================================================================
@@ -176,5 +177,6 @@ all images from the same camera: ('iPhone 16 Pro Max back camera 6.765mm f/1.78'
   Responsivity, sill left, G1, 6 frames at least 20 DN above black: scatter 0.42% (std),
       Spearman rho vs. exposure +0.94. Capture order vs. exposure: rho +1.00, so drift and an
       exposure-dependent error cannot be told apart here.
-  Wrote output/project3/linearity/: linearity_loglog.png, linearity_error.png,
-      linearity_fits.csv, linearity_fits.txt, linearity_levels.csv, linearity_responsivity.csv
+  Wrote output/project3/04_linearity/: 04_linearity_loglog.png, 04_linearity_error.png,
+      04_linearity_fits.csv, 04_linearity_fits.txt, 04_linearity_levels.csv,
+      04_linearity_responsivity.csv

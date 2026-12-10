@@ -1,5 +1,5 @@
 
-=================== fusion ===================
+=================== 09 fusion ===================
 all images from the same camera: ('iPhone 16 Pro Max back camera 6.765mm f/1.78', 6.765, 24, (256, 144))
   Bracket: images/iPhone16/Lightroom/Project3/Reshoot_ISO200/Bracket1, 15 frames, ISO 200,
       iPhone 16 Pro Max back camera 6.765mm f/1.78
@@ -57,8 +57,8 @@ all images from the same camera: ('iPhone 16 Pro Max back camera 6.765mm f/1.78'
   Largest shift 6.50 plane px (13.00 sensor px) at 1/10000 s; largest pair rotation -0.059 deg
       (1/2000 s -> 1/1000 s). +/- (expected) = 0.05 px x sqrt(steps from the reference), the
       chain's simulated error.
-  Wrote output/project3/align/: alignment.png, alignment.txt, alignment_pairs.csv,
-      alignment_shifts.csv
+  Wrote output/project3/05_align/: 05_alignment.png, 05_alignment.txt, 05_alignment_pairs.csv,
+      05_alignment_shifts.csv
 
   CHECK 6a -- radiance map: range, and where it comes from
   ========================================================
@@ -101,8 +101,9 @@ all images from the same camera: ('iPhone 16 Pro Max back camera 6.765mm f/1.78'
   merged: inverse-variance weights; notebook: sum z / sum dt (notebook A); best frame: the
       longest unclipped exposure alone. Predicted from the photon transfer model (K, read
       noise) per plane pixel; measured against a reference in critical path 7.
-  Wrote output/project3/merge/: radiance.hdr (linear sRGB, 4030 x 3022, lighting 'led'),
-      radiance_planes.npy, radiance.png, merge_frames.csv, merge_noise.csv, merge_noise.txt
+  Wrote output/project3/06_merge/: 06_radiance.hdr (linear sRGB, 4030 x 3022, lighting 'led'),
+      06_radiance_planes.npy, 06_radiance.png, 06_merge_frames.csv, 06_merge_noise.csv,
+      06_merge_noise.txt
 
   CHECK 9a -- exposure fusion: each frame's share of the weight
   =============================================================
@@ -123,7 +124,7 @@ all images from the same camera: ('iPhone 16 Pro Max back camera 6.765mm f/1.78'
     APC_1249.dng      1/4 s               20.2                 19.8
     APC_1251.dng      1/2 s               30.3                 34.0
     APC_1253.dng        1 s               34.8                 39.4
-  15 aligned frames, 4030 x 3022, fused in 69 s (12 pyramid levels). share: mean of the
+  15 aligned frames, 4030 x 3022, fused in 75 s (12 pyramid levels). share: mean of the
       normalized weight W_j; largest: pixels where frame j has the largest weight. Weights:
       contrast x saturation x well-exposedness, white balance 'led'.
 
@@ -136,6 +137,6 @@ all images from the same camera: ('iPhone 16 Pro Max back camera 6.765mm f/1.78'
   Display values 0..1. OpenCV's settings: no blur before the Laplacian, no 0.01 floor; the same
       pyramid depth as OpenCV. The notebook's 1 px blur and floor keep noise from counting as
       detail, so the used fusion differs from OpenCV by design, mostly in flat dark areas.
-  Wrote output/project3/fusion/: fused.png, fusion.png, fusion_crops.png, fusion_ornament.png,
-      compare_ornament.png, fusion_ornament_zoom.png, compare_ornament_zoom.png,
-      fusion_weights.csv, fusion.txt, fusion_opencv.csv
+  Wrote output/project3/09_fusion/: 09_fused.png, 09_fusion.png, 09_fusion_crops.png,
+      09_fusion_ornament.png, 09_compare_ornament.png, 09_fusion_ornament_zoom.png,
+      09_compare_ornament_zoom.png, 09_fusion_weights.csv, 09_fusion.txt, 09_fusion_opencv.csv

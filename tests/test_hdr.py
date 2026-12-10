@@ -8,6 +8,7 @@ median signal of each frame are known in closed form, so the summary is checked 
 """
 
 import json
+from pathlib import Path
 import warnings
 
 import cv2
@@ -25,6 +26,17 @@ GAIN = (psu.WHITE_LEVEL - psu.BLACK_LEVEL) / psu.FULL_WELL     # DN per electron
 BLACK4 = np.full(4, float(psu.BLACK_LEVEL))
 TIMES = [2.0 ** -k for k in range(6, -1, -1)]                    # 1/64 s .. 1 s, shortest first
 
+
+
+class StepOut:
+    """A step's output folder in a test: StepOut(tmp, "noise") / "noise.png" -> tmp/07_noise/07_noise.png."""
+
+    def __init__(self, root, step):
+        self.n = project3.STEPS[step]
+        self.dir = root / f"{self.n}_{step}"
+
+    def __truediv__(self, name):
+        return self.dir / f"{self.n}_{name}"
 
 def light_map(h=64, w=96, seed=0):
     """Light in full wells per second, log-uniform over 4 decades; the same in all four planes."""
@@ -677,7 +689,7 @@ def fake_bracket(monkeypatch, planes, times):
     frames = frames_table(times)
     names = [frames["file"][i] for i in np.random.default_rng(0).permutation(len(times))]
     by_name = {frames["file"][i]: (planes[i], times[i]) for i in range(len(times))}
-    monkeypatch.setattr(project3.meta, "get_image_paths", lambda d: [] if "Bursts" in str(d) else names)
+    monkeypatch.setattr(project3.meta, "get_image_paths", lambda d: [] if Path(d) == project3.REFERENCE_DIR else names)
     monkeypatch.setattr(project3, "check_lens", lambda paths, lens: "synthetic lens")
     monkeypatch.setattr(hdr.meta, "raw_metadata", lambda p: pd.Series(
         dict(exposure_s=by_name[p][1], iso=200, white_level=psu.WHITE_LEVEL)))
@@ -713,24 +725,24 @@ def test_all_steps_end_to_end_share_one_load_and_stay_within_95_columns(monkeypa
     assert len(loads) == 1
     for name in ("bracket_frames.csv", "bracket_frames.txt", "ceiling.csv", "focus_ratios.csv", "bracket.png",
                  "focus_frames.png", "focus_zoom.png"):
-        assert (tmp_path / "bracket" / name).stat().st_size > 0, name
+        assert (StepOut(tmp_path, "bracket") / name).stat().st_size > 0, name
     for name in ("linearity_loglog.png", "linearity_error.png", "linearity_fits.csv", "linearity_fits.txt",
                  "linearity_levels.csv", "linearity_responsivity.csv"):
-        assert (tmp_path / "linearity" / name).stat().st_size > 0, name
+        assert (StepOut(tmp_path, "linearity") / name).stat().st_size > 0, name
     for name in ("crop_overview.png", "crop_ornament.png", "crop_ornament_zoom.png", "crop_left.png",
                  "crop_right.png", "crop_probe_bulb.png"):
-        assert (tmp_path / "crops" / name).stat().st_size > 0, name
+        assert (StepOut(tmp_path, "crops") / name).stat().st_size > 0, name
     for name in ("alignment.png", "alignment.txt", "alignment_pairs.csv", "alignment_shifts.csv"):
-        assert (tmp_path / "align" / name).stat().st_size > 0, name
+        assert (StepOut(tmp_path, "align") / name).stat().st_size > 0, name
     for name in ("radiance.hdr", "radiance_planes.npy", "radiance.png", "merge_frames.csv", "merge_noise.csv",
                  "merge_noise.txt"):
-        assert (tmp_path / "merge" / name).stat().st_size > 0, name
-    E = np.load(tmp_path / "merge" / "radiance_planes.npy")
+        assert (StepOut(tmp_path, "merge") / name).stat().st_size > 0, name
+    E = np.load(StepOut(tmp_path, "merge") / "radiance_planes.npy")
     assert E.shape == (4,) + planes.shape[2:] and np.isfinite(E).all()
     assert not (tmp_path / "sample").exists()                          # never written unless asked
-    assert list(pd.read_csv(tmp_path / "bracket" / "bracket_frames.csv")["file"]) == list(frames["file"])
-    assert "\\label{tab:linearity}" in (tmp_path / "linearity" / "linearity_fits.txt").read_text()
-    assert np.abs(pd.read_csv(tmp_path / "align" / "alignment_shifts.csv")[["dx", "dy"]].to_numpy()).max() < 0.2
+    assert list(pd.read_csv(StepOut(tmp_path, "bracket") / "bracket_frames.csv")["file"]) == list(frames["file"])
+    assert "\\label{tab:linearity}" in (StepOut(tmp_path, "linearity") / "linearity_fits.txt").read_text()
+    assert np.abs(pd.read_csv(StepOut(tmp_path, "align") / "alignment_shifts.csv")[["dx", "dy"]].to_numpy()).max() < 0.2
     printed = capsys.readouterr().out.splitlines()
     assert max(len(line) for line in printed) <= 95, max(printed, key=len)
 
@@ -758,7 +770,7 @@ def test_sample_step_writes_only_the_crops_and_a_preview_outside_the_sample(monk
     orn, fr, info = hdr.load_bracket_sample(sample / "Bracket_X_ornament_zoom.npy")
     assert orn.shape == (len(frames), 4, 50 + 16, 60 + 16) and info["source_set"] == "Bracket_X"
     assert orn.shape[2] * orn.shape[3] < 0.25 * planes.shape[2] * planes.shape[3]   # far from a full frame
-    assert (tmp_path / "out" / "sample" / "sample_preview.png").stat().st_size > 0
+    assert (StepOut(tmp_path / "out", "sample") / "sample_preview.png").stat().st_size > 0
     printed = capsys.readouterr().out.splitlines()
     assert max(len(line) for line in printed) <= 95, max(printed, key=len)
 
@@ -778,14 +790,14 @@ def test_noise_step_with_a_reference_burst_end_to_end(monkeypatch, tmp_path, cap
     names = [frames["file"][i] for i in range(len(frames))]
     by_name = {n: (planes[i], frames["exposure_s"][i]) for i, n in enumerate(names)}
     by_name.update({n: (p, 0.125) for n, p in ref.items()})
-    monkeypatch.setattr(project3.meta, "get_image_paths", lambda d: list(ref) if "Bursts" in str(d) else names)
+    monkeypatch.setattr(project3.meta, "get_image_paths", lambda d: list(ref) if Path(d) == project3.REFERENCE_DIR else names)
     monkeypatch.setattr(hdr.meta, "raw_metadata", lambda p: pd.Series(
         dict(exposure_s=by_name[p][1], iso=200, white_level=psu.WHITE_LEVEL)))
     monkeypatch.setattr(hdr.bu, "load_rggb_planes_dn", lambda p: (by_name[p][0], "RGGB"))
     monkeypatch.setattr(project3, "REFERENCE_EXCLUDE", {"APC_1143"})
     monkeypatch.setattr(project3, "DR_DRAWS", 50)
     assert project3.main(["--noise", "--output", str(tmp_path), "--bracket-dir", "x"]) == 0
-    out = tmp_path / "noise"
+    out = StepOut(tmp_path, "noise")
     for name in ("dynamic_range.csv", "dynamic_range.txt", "usable.csv", "reference_frames.csv",
                  "reference_check.csv", "reference_check.txt", "reference_registration.png", "noise.png"):
         assert (out / name).stat().st_size > 0, name
@@ -837,14 +849,14 @@ def test_noise_step_skips_the_comparison_when_the_reference_does_not_line_up(mon
     names = [frames["file"][i] for i in range(len(frames))]
     by_name = {n: (planes[i], frames["exposure_s"][i]) for i, n in enumerate(names)}
     by_name.update({n: (p, 0.125) for n, p in ref.items()})
-    monkeypatch.setattr(project3.meta, "get_image_paths", lambda d: list(ref) if "Bursts" in str(d) else names)
+    monkeypatch.setattr(project3.meta, "get_image_paths", lambda d: list(ref) if Path(d) == project3.REFERENCE_DIR else names)
     monkeypatch.setattr(hdr.meta, "raw_metadata", lambda p: pd.Series(
         dict(exposure_s=by_name[p][1], iso=200, white_level=psu.WHITE_LEVEL)))
     monkeypatch.setattr(hdr.bu, "load_rggb_planes_dn", lambda p: (by_name[p][0], "RGGB"))
     monkeypatch.setattr(project3, "REFERENCE_EXCLUDE", set())
     monkeypatch.setattr(project3, "DR_DRAWS", 50)
     assert project3.main(["--noise", "--output", str(tmp_path), "--bracket-dir", "x"]) == 0
-    out = tmp_path / "noise"
+    out = StepOut(tmp_path, "noise")
     assert not pd.read_csv(out / "reference_registration.csv")["ok"].iloc[0]
     assert not (out / "reference_check.csv").exists()
     for name in ("dynamic_range.txt", "reference_registration.png", "noise.png"):
@@ -901,7 +913,7 @@ def test_tonemap_step_end_to_end(monkeypatch, tmp_path, capsys):
     fake_bracket(monkeypatch, planes, list(frames["exposure_s"]))
     monkeypatch.setattr(project3, "TONEMAP_CROPS", {"corner": (20, 40, 100, 120)})
     assert project3.main(["--tonemap", "--output", str(tmp_path), "--bracket-dir", "x"]) == 0
-    out = tmp_path / "tonemap"
+    out = StepOut(tmp_path, "tonemap")
     full = cv2.imread(str(out / "reinhard.png"))
     crop = cv2.imread(str(out / "reinhard_corner.png"))
     assert crop.shape == (100, 120, 3) and np.array_equal(crop, full[20:120, 40:160])   # same curve
@@ -969,7 +981,7 @@ def test_fusion_step_end_to_end(monkeypatch, tmp_path, capsys):
     monkeypatch.setattr(project3, "TONEMAP_CROPS", {"corner": (20, 40, 100, 120), "zoom": (60, 60, 50, 50),
                                                     "too big": (0, 0, 5000, 5000)})
     assert project3.main(["--fusion", "--output", str(tmp_path), "--bracket-dir", "x"]) == 0
-    out = tmp_path / "fusion"
+    out = StepOut(tmp_path, "fusion")
     for name in ("fused.png", "fusion.png", "fusion_crops.png", "fusion_corner.png", "compare_corner.png",
                  "fusion_zoom.png", "fusion_weights.csv",
                  "fusion.txt", "fusion_opencv.csv"):

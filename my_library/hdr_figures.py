@@ -161,7 +161,7 @@ def rough_rgb(frame_planes, black, white_level, factor=1, wb_from=None):
     return np.clip(rgb / max(top, 1e-6), 0, 1) ** (1 / GAMMA), gains
 
 
-def plot_crop_locations(planes, frames, black, white_level, crops, out_dir, overview_index, crop_index,
+def plot_crop_locations(planes, frames, black, white_level, crops, out_dir, overview_index, crop_index, prefix="",
                         thumb_width=900, show=False):
     """Where each crop sits in the frame, and what is inside it, so crop numbers can be adjusted.
 
@@ -201,7 +201,7 @@ def plot_crop_locations(planes, frames, black, white_level, crops, out_dir, over
     ax.set_title(textwrap.fill(f"Crop locations on {frames['file'].iloc[overview_index]} ({t_ov}); sensor "
                                "coordinates in project3.py. Rough color, for locating only.",
                                max(40, int(ov.shape[1] / 6.5))), fontsize=9)
-    paths.append(out_dir / "crop_overview.png")
+    paths.append(out_dir / f"{prefix}crop_overview.png")
     fig.savefig(paths[-1], dpi=100)
     plt.close(fig)
 
@@ -220,7 +220,7 @@ def plot_crop_locations(planes, frames, black, white_level, crops, out_dir, over
                           f"{f.shape[1]} x {f.shape[2]} plane px (1 per 2 x 2 block), own brightness scale",
                           fontsize=9)
         slug = "".join(ch if ch.isalnum() else "_" for ch in name)
-        paths.append(out_dir / f"crop_{slug}.png")
+        paths.append(out_dir / f"{prefix}crop_{slug}.png")
         fig.savefig(paths[-1], dpi=110)
         if show:
             plt.show()
@@ -234,7 +234,7 @@ def _caption(fig, text):
     fig.text(0.01, 0.005, textwrap.fill(text, width), fontsize=8.5, va="bottom", ha="left")
 
 
-def plot_linearity(levels_df, res, names, n_pixels, K, read_e, out_dir, min_dn=20.0, tol=0.01, corr_sum=1.0,
+def plot_linearity(levels_df, res, names, n_pixels, K, read_e, out_dir, min_dn=20.0, tol=0.01, corr_sum=1.0, prefix="",
                    show=False):
     """Two figures for the bracket linearity check, one panel per patch.
 
@@ -329,7 +329,7 @@ def plot_linearity(levels_df, res, names, n_pixels, K, read_e, out_dir, min_dn=2
                    f"agree with a linear sensor; the gray band is the +/-{100 * tol:g}% verdict threshold. "
                    "A trend with exposure would point to an exposure-time or processing error; because the "
                    "bracket was shot in reverse exposure order, slow light drift would look the same.")
-    paths = [out_dir / "linearity_loglog.png", out_dir / "linearity_error.png"]
+    paths = [out_dir / f"{prefix}linearity_loglog.png", out_dir / f"{prefix}linearity_error.png"]
     for fig, path in zip((fig1, fig2), paths):
         fig.tight_layout(rect=(0, 0.13, 1, 1))
         fig.savefig(path, dpi=130)

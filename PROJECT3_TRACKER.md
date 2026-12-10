@@ -528,6 +528,17 @@ skipped and the measured evidence is the merge's consistency check (6a) only.
 > so now we can tell if the light in the sky is shifting. I sequentially took two shots at each
 > exposure time except for 1/4000 s which got three shots accidentally.
 
+**Q27. Why is the merge's measured noise 4 to 24 times the model in 7d (reshoot)?** The bias
+is small (+0.8 to +3.0%), so the brightness is right, and registration passes (0.1 px between the
+estimators). The ratio grows with brightness: 4.7 in the darkest quarter, 24 in the brightest 1%.
+That pattern fits edges, not noise: a residual misregistration of 0.1 px across a steep edge (a
+bulb, the ornament's rim) gives a difference proportional to the gradient, and bright areas are
+mostly edges here. A quick test: rerun 7d on flat blocks only (low gradient in the reference).
+If the ratio falls to near 1, the noise model holds and the excess is registration and
+resampling at edges. Shall I add that?
+
+> A:
+
 ---
 
 ## Answered questions
@@ -836,6 +847,16 @@ share of green within 20 DN of that maximum, in the 3a table. Add it?
 - 2026-12-10: Patch 022: `fusion_crops.png`, the four fusion panels (largest weight, pixel by
   pixel, smoothed, band by band) for the ornament and ornament zoom only, no whole image, for the
   README.
+- 2026-12-10: Reshoot (`Reshoot_ISO200/Bracket1`, `Burst_125ths`, 30 frames): the reference now
+  registers (all three checks pass) and 7d reports: bias +0.8 to +3.0%, but measured noise 3.8 to
+  24 times the model, growing with brightness. Not yet explained (see Q27).
+- 2026-12-10: Patch 023: every step has a number (its critical-path item, as in the check
+  numbers), and so do its output folder and files: `03_bracket`, `03b_crops`, `04_linearity`,
+  `05_align`, `06_merge`, `07_noise`, `08_tonemap`, `09_fusion`, `11_sample`; e.g.
+  `07_noise/07_reference_check.csv`. The step banners print the number too. The crops step now
+  runs right after the bracket step. File names elsewhere in this tracker and in DECISIONS.md
+  are the older, unnumbered ones. Tests find the reference burst by its path (`REFERENCE_DIR`),
+  not by "Bursts" in the name, which the reshoot folder does not have.
 
 ## Patch log
 
@@ -866,4 +887,5 @@ from the command line. Earlier patches all came out as `0001-...`.
 | 019  | Global tone map (critical path 8): Reinhard on luminance, linear comparisons, check 8a                                                | `a9d4a1c` (018: `70113ba`) |
 | 020  | Ornament crop tone maps; fix the 0 / 0 warning in the merge variance                                                                  | `4e324ca`                  |
 | 021  | Mertens exposure fusion baseline (critical path 9), checked against OpenCV                                                            | `8254ddd`                  |
-| 022  | `fusion_crops.png`: fusion.png's panels for the ornament crops only (README)                                                          | this patch                 |
+| 022  | `fusion_crops.png`: fusion.png's panels for the ornament crops only (README)                                                          | `5829605`                  |
+| 023  | Number every step, its output folder and its files (`07_noise/07_noise.png`)                                                          | this patch                 |

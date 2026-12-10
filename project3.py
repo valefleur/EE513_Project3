@@ -202,12 +202,12 @@ def load_state(args, state, verbose=True):
 def run_bracket(args, state):
     """Critical-path item 3: clip levels and ceiling, per-frame summary, bracket and focus figures.
 
-    Writes to <output>/bracket/: bracket_frames.csv, bracket_frames.txt (LaTeX), ceiling.csv,
+    Writes to <output>/03_bracket/, each name prefixed 03_: bracket_frames.csv, bracket_frames.txt (LaTeX), ceiling.csv,
     focus_ratios.csv, bracket.png, focus_frames.png (every frame, ornament crop) and
     focus_zoom.png (every frame, centre of the ornament, full resolution).
     """
-    out = args.output / "bracket"
-    out.mkdir(parents=True, exist_ok=True)
+    out = step_dir(args, "bracket")
+    n = STEPS["bracket"]
     st = load_state(args, state)
     planes, frames, black, levels, K, white = (st[k] for k in ("planes", "frames", "black", "levels", "K", "white"))
     per_frame, found = hdr.bracket_clip_levels(planes, white)
@@ -226,7 +226,7 @@ def run_bracket(args, state):
                "see the next table.", indent=2, hang=4)
 
     ceiling = hdr.ceiling_table(planes, frames, white, black, probes=BULB_PROBES)
-    ceiling.to_csv(out / "ceiling.csv", index=False)
+    ceiling.to_csv(out / f"{n}_ceiling.csv", index=False)
     report.banner("CHECK", "3a+", f"largest value per plane, pixels at or above {clip_dn.min():.0f} DN, "
                   "and the green bulb")
     probe = BULB_PROBES[0][0]
@@ -261,7 +261,7 @@ def run_bracket(args, state):
                  [[r.file, hfig.shutter_label(r.exposure_s), f"{r.stops:.2f}", fmt(r.clipped_pct),
                    fmt(r.dim_pct), fmt(r.median_e)] for r in summary.itertuples()])
     table = summary.join(pd.DataFrame(per_frame, columns=[f"clip_{c}_dn" for c in bu.RGGB_PLANES]))
-    table.to_csv(out / "bracket_frames.csv", index=False)
+    table.to_csv(out / f"{n}_bracket_frames.csv", index=False)
     lf.generate_table(
         [summary["file"].tolist(), [hfig.shutter_label(x) for x in summary["exposure_s"]],
          [f"{x:.2f}" for x in summary["stops"]], [fmt(x) for x in summary["clipped_pct"]],
@@ -272,12 +272,12 @@ def run_bracket(args, state):
                 "shorter frame, or predicted to clip from a shorter frame at a quarter of the span or more. Dim: under {hdr.DIM_ELECTRONS:g} "
                 f"noise-equivalent electrons per pixel, with K = {K:.3f} DN/e$^-$ (per-pixel photon "
                 "transfer on these files).",
-        output_path=out / "bracket_frames.txt", VERBOSE=False, align="lrrrrr", label="tab:bracket")
-    hfig.plot_bracket(planes, frames, levels, black, K, out / "bracket.png", show=args.show, clipped=st["clipped"])
+        output_path=out / f"{n}_bracket_frames.txt", VERBOSE=False, align="lrrrrr", label="tab:bracket")
+    hfig.plot_bracket(planes, frames, levels, black, K, out / f"{n}_bracket.png", show=args.show, clipped=st["clipped"])
 
     ratios = hdr.focus_ratios(planes, frames, black, levels, K, st["read_e"], ORNAMENT_CROP, rho=NEIGHBOR_RHO,
                               rho_g=G1G2_RHO)
-    ratios.to_csv(out / "focus_ratios.csv", index=False)
+    ratios.to_csv(out / f"{n}_focus_ratios.csv", index=False)
     report.banner("CHECK", "3c", "focus: sharpness of each frame vs. the next longer one (ornament crop)")
     report.table(["frame", "shutter", "next", "pairs", "edge/noise", "ratio", "flag"],
                  [[r.file_a, hfig.shutter_label(r.t_a), hfig.shutter_label(r.t_b), r.n_pairs,
@@ -293,15 +293,15 @@ def run_bracket(args, state):
                             f"{len(flagged)} pair(s) flagged: "
                             + ", ".join(f"{a} vs. {b}" for a, b in zip(flagged["file_a"], flagged["file_b"]))
                             + ". Look at focus_zoom.png."), indent=2, hang=4)
-    hfig.plot_focus_frames(planes, frames, black, levels, K, ORNAMENT_CROP, out / "focus_frames.png",
+    hfig.plot_focus_frames(planes, frames, black, levels, K, ORNAMENT_CROP, out / f"{n}_focus_frames.png",
                            factor=2, ratios=ratios, show=args.show)
-    hfig.plot_focus_frames(planes, frames, black, levels, K, ORNAMENT_ZOOM, out / "focus_zoom.png",
+    hfig.plot_focus_frames(planes, frames, black, levels, K, ORNAMENT_ZOOM, out / f"{n}_focus_zoom.png",
                            factor=1, ratios=ratios, show=args.show,
                            title="Focus check at full resolution (one plane pixel per 2 x 2 block), "
                                  f"sensor rows {ORNAMENT_ZOOM[0]}:{ORNAMENT_ZOOM[0] + ORNAMENT_ZOOM[2]}, "
                                  f"cols {ORNAMENT_ZOOM[1]}:{ORNAMENT_ZOOM[1] + ORNAMENT_ZOOM[3]}")
-    report.say(f"Wrote {report.rel(out)}/: bracket_frames.csv, bracket_frames.txt, ceiling.csv, "
-               "focus_ratios.csv, bracket.png, focus_frames.png, focus_zoom.png", indent=2, hang=4)
+    wrote(out, n, ["bracket_frames.csv", "bracket_frames.txt", "ceiling.csv", "focus_ratios.csv", "bracket.png",
+                   "focus_frames.png", "focus_zoom.png"])
     return dict(ratios=ratios)
 
 
@@ -324,14 +324,14 @@ def run_linearity(args, state):
     responsivity signal / (k t). Only the input table (hdr.bracket_patch_levels) and the figures
     (hfig.plot_linearity) are new.
 
-    Writes to <output>/linearity/: linearity_levels.csv, linearity_fits.csv, linearity_fits.txt
+    Writes to <output>/04_linearity/, each name prefixed 04_: linearity_levels.csv, linearity_fits.csv, linearity_fits.txt
     (LaTeX), linearity_responsivity.csv, linearity_loglog.png (signal vs. exposure per patch) and
     linearity_error.png (relative error per frame, with expected noise). linearity_test's own
     six-panel plot_results is not used: its capture-order and repeat-spread panels do not apply
     to a bracket with no repeats shot in reverse exposure order.
     """
-    out = args.output / "linearity"
-    out.mkdir(parents=True, exist_ok=True)
+    out = step_dir(args, "linearity")
+    n = STEPS["linearity"]
     st = load_state(args, state, verbose="planes" not in state)
     levels_df = hdr.bracket_patch_levels(st["planes"], st["frames"], LINEARITY_PATCHES, st["black"], st["levels"])
     curves = lt.build_curves(levels_df)
@@ -392,9 +392,9 @@ def run_linearity(args, state):
                                                          if abs(rho_ot) > 0.8 else "can be told apart."),
                    indent=2, hang=4)
 
-    levels_df.to_csv(out / "linearity_levels.csv", index=False)
-    res.assign(patch_name=[names[p] for p in res["patch"]]).to_csv(out / "linearity_fits.csv", index=False)
-    fr.to_csv(out / "linearity_responsivity.csv", index=False)
+    levels_df.to_csv(out / f"{n}_linearity_levels.csv", index=False)
+    res.assign(patch_name=[names[p] for p in res["patch"]]).to_csv(out / f"{n}_linearity_fits.csv", index=False)
+    fr.to_csv(out / f"{n}_linearity_responsivity.csv", index=False)
     fit = res[res["slope"].notna()] if "slope" in res else res.iloc[0:0]
     lf.generate_table(
         [[names[p] for p in fit["patch"]], [f"G{g + 1}" for g in fit["green"]], [str(n) for n in fit["n_points"]],
@@ -410,11 +410,11 @@ def run_linearity(args, state):
                 "each exposure's expected noise (photon transfer model) plus a fitted frame-to-frame "
                 f"scatter; CIs: parametric bootstrap ({LINEARITY_BOOT} replicates). Residual: largest miss "
                 "of the best line through the origin, as a percentage of the top of the fitted range.",
-        output_path=out / "linearity_fits.txt", VERBOSE=False, align="llrcccl", label="tab:linearity")
+        output_path=out / f"{n}_linearity_fits.txt", VERBOSE=False, align="llrcccl", label="tab:linearity")
     hfig.plot_linearity(levels_df, res, names, n_pixels, st["K"], st["read_e"], out, corr_sum=NOISE_CORR_SUM,
-                        show=args.show)
-    report.say(f"Wrote {report.rel(out)}/: linearity_loglog.png, linearity_error.png, linearity_fits.csv, "
-               "linearity_fits.txt, linearity_levels.csv, linearity_responsivity.csv", indent=2, hang=4)
+                        prefix=f"{n}_", show=args.show)
+    wrote(out, n, ["linearity_loglog.png", "linearity_error.png", "linearity_fits.csv", "linearity_fits.txt",
+                   "linearity_levels.csv", "linearity_responsivity.csv"])
     return dict(linearity=res)
 
 
@@ -423,10 +423,11 @@ def run_crops(args, state):
 
     Overview: the longest frame with at most 0.5% clipped blocks. Each crop: the longest frame in
     which at most 1% of the crop is clipped (a bulb inside a crop clips early; demanding none would
-    show the rest of the crop nearly black), else the frame where it has the fewest. Writes <output>/crops/crop_overview.png and crop_<name>.png per crop.
+    show the rest of the crop nearly black), else the frame where it has the fewest. Writes <output>/03b_crops/03b_crop_overview.png and
+    03b_crop_<name>.png per crop.
     """
-    out = args.output / "crops"
-    out.mkdir(parents=True, exist_ok=True)
+    out = step_dir(args, "crops")
+    n = STEPS["crops"]
     st = load_state(args, state, verbose="planes" not in state)
     planes, frames, black, levels = (st[k] for k in ("planes", "frames", "black", "levels"))
     crops = named_crops()
@@ -443,8 +444,9 @@ def run_crops(args, state):
                      hfig.shutter_label(frames["exposure_s"].iloc[pick[name]]), fmt(100 * cs[pick[name]]), fmt(e, 0)])
     report.banner("CHECK", "crops", "crop locations (sensor px) and the frame shown for each")
     report.table(["crop", "row, col", "height x width", "shown at", "clipped %", "median e-"], rows)
-    hfig.plot_crop_locations(planes, frames, black, st["white"], crops, out, overview, pick, show=args.show)
-    report.say(f"Wrote {report.rel(out)}/: crop_overview.png and crop_<name>.png for each crop (overview: "
+    hfig.plot_crop_locations(planes, frames, black, st["white"], crops, out, overview, pick, prefix=f"{n}_",
+                             show=args.show)
+    report.say(f"Wrote {report.rel(out)}/: {n}_crop_overview.png and {n}_crop_<name>.png for each crop (overview: "
                f"{hfig.shutter_label(frames['exposure_s'].iloc[overview])}). Adjust ORNAMENT_CROP, "
                "ORNAMENT_ZOOM, LINEARITY_PATCHES and BULB_PROBES at the top of project3.py.", indent=2, hang=4)
     return {}
@@ -462,11 +464,11 @@ def run_align(args, state):
     four quadrants, and the residual before and after. The shifts are kept in `state` for the
     merge, which undoes them with burst.undo_shift on all four planes.
 
-    Writes to <output>/align/: alignment_pairs.csv, alignment_shifts.csv, alignment.txt (LaTeX),
+    Writes to <output>/05_align/, each name prefixed 05_: alignment_pairs.csv, alignment_shifts.csv, alignment.txt (LaTeX),
     alignment.png.
     """
-    out = args.output / "align"
-    out.mkdir(parents=True, exist_ok=True)
+    out = step_dir(args, "align")
+    n = STEPS["align"]
     st = load_state(args, state, verbose="planes" not in state)
     planes, frames, black, levels, K = (st[k] for k in ("planes", "frames", "black", "levels", "K"))
     summary = hdr.bracket_summary(planes, frames, levels, black, K, clipped=st["clipped"])
@@ -502,9 +504,9 @@ def run_align(args, state):
                f"+/- (expected) = {ALIGN_STEP_SD:g} px x sqrt(steps from the reference), the chain's "
                "simulated error.", indent=2, hang=4)
 
-    pairs.to_csv(out / "alignment_pairs.csv", index=False)
+    pairs.to_csv(out / f"{n}_alignment_pairs.csv", index=False)
     pd.DataFrame(dict(file=frames["file"], exposure_s=t, dx=shifts[:, 0], dy=shifts[:, 1],
-                      expected_sd=ALIGN_STEP_SD * np.sqrt(steps))).to_csv(out / "alignment_shifts.csv", index=False)
+                      expected_sd=ALIGN_STEP_SD * np.sqrt(steps))).to_csv(out / f"{n}_alignment_shifts.csv", index=False)
     lf.generate_table(
         [frames["file"].tolist(), [hfig.shutter_label(x) for x in t],
          [f"{dx:+.3f}" for dx in shifts[:, 0]], [f"{dy:+.3f}" for dy in shifts[:, 1]],
@@ -514,10 +516,9 @@ def run_align(args, state):
                 f"({hfig.shutter_label(t[ref])}), in Bayer-plane pixels (2 sensor pixels), from neighbor pairs "
                 "chained outward. Expected error: the simulated per-pair error times the square root of "
                 "the number of pairs from the reference.",
-        output_path=out / "alignment.txt", VERBOSE=False, align="lrrrr", label="tab:alignment")
-    hfig.plot_alignment(pairs, shifts, frames, ref, out / "alignment.png", step_sd=ALIGN_STEP_SD, show=args.show)
-    report.say(f"Wrote {report.rel(out)}/: alignment.png, alignment.txt, alignment_pairs.csv, "
-               "alignment_shifts.csv", indent=2, hang=4)
+        output_path=out / f"{n}_alignment.txt", VERBOSE=False, align="lrrrr", label="tab:alignment")
+    hfig.plot_alignment(pairs, shifts, frames, ref, out / f"{n}_alignment.png", step_sd=ALIGN_STEP_SD, show=args.show)
+    wrote(out, n, ["alignment.png", "alignment.txt", "alignment_pairs.csv", "alignment_shifts.csv"])
     return dict(shifts=shifts, align_ref=ref, align_pairs=pairs)
 
 
@@ -536,14 +537,14 @@ def run_merge(args, state):
     (hdr.merge_radiance; the notebook weighting is run too, for comparison), check each frame
     against the merge (hdr.frame_consistency), and render linear sRGB (hdr.radiance_rgb).
 
-    Writes to <output>/merge/: radiance.hdr (linear sRGB, Radiance RGBE), radiance_planes.npy
+    Writes to <output>/06_merge/, each name prefixed 06_: radiance.hdr (linear sRGB, Radiance RGBE), radiance_planes.npy
     (float32 (4, h, w), DN per second above black), radiance.png, merge_frames.csv,
     merge_noise.csv, merge_noise.txt (LaTeX).
     """
     if "shifts" not in state:
         state.update(run_align(args, state))
-    out = args.output / "merge"
-    out.mkdir(parents=True, exist_ok=True)
+    out = step_dir(args, "merge")
+    n = STEPS["merge"]
     st = state
     planes, frames, black, levels, K, read_e = (st[k] for k in ("planes", "frames", "black", "levels", "K", "read_e"))
     aligned = hdr.align_planes(planes, st["shifts"])
@@ -603,11 +604,11 @@ def run_merge(args, state):
     gains = cal.white_balance_gains(HDR_LIGHTING)[0]
     A = cal.camera_to_srgb(cal.color_matrix(HDR_LIGHTING)[0])
     rgb = hdr.radiance_rgb(merged["E"], gains, A)
-    np.save(out / "radiance_planes.npy", merged["E"])
-    cv2.imwrite(str(out / "radiance.hdr"), np.ascontiguousarray(rgb[..., ::-1]))
-    consistency.assign(weight_share=merged["weight_share"]).to_csv(out / "merge_frames.csv", index=False)
+    np.save(out / f"{n}_radiance_planes.npy", merged["E"])
+    cv2.imwrite(str(out / f"{n}_radiance.hdr"), np.ascontiguousarray(rgb[..., ::-1]))
+    consistency.assign(weight_share=merged["weight_share"]).to_csv(out / f"{n}_merge_frames.csv", index=False)
     noise = pd.DataFrame(noise_rows)
-    noise.to_csv(out / "merge_noise.csv", index=False)
+    noise.to_csv(out / f"{n}_merge_noise.csv", index=False)
     lf.generate_table(
         [noise["band"].tolist(), [f"{x:,.0f}" for x in noise["e_per_s"]], [f"{x:.0f}" for x in noise["n_used"]],
          [f"{x:.2f}" for x in noise["merged_pct"]], [f"{x:.2f}" for x in noise["notebook_pct"]],
@@ -616,11 +617,10 @@ def run_merge(args, state):
         caption=f"Predicted noise (sd / $\\hat E$, median per band, green) of the ISO {st['iso']} radiance map: "
                 "inverse-variance merge, notebook A's $\\sum z / \\sum \\Delta t$, and the longest unclipped "
                 "exposure alone. From the photon transfer model; measured in Section 7.",
-        output_path=out / "merge_noise.txt", VERBOSE=False, align="lrrrrr", label="tab:merge_noise")
-    hfig.plot_radiance(merged, rgb, frames, out / "radiance.png", show=args.show)
-    report.say(f"Wrote {report.rel(out)}/: radiance.hdr (linear sRGB, {rgb.shape[1]} x {rgb.shape[0]}, "
-               f"lighting '{HDR_LIGHTING}'), radiance_planes.npy, radiance.png, merge_frames.csv, merge_noise.csv, "
-               "merge_noise.txt", indent=2, hang=4)
+        output_path=out / f"{n}_merge_noise.txt", VERBOSE=False, align="lrrrrr", label="tab:merge_noise")
+    hfig.plot_radiance(merged, rgb, frames, out / f"{n}_radiance.png", show=args.show)
+    wrote(out, n, [f"radiance.hdr (linear sRGB, {rgb.shape[1]} x {rgb.shape[0]}, lighting '{HDR_LIGHTING}')",
+                   "radiance_planes.npy", "radiance.png", "merge_frames.csv", "merge_noise.csv", "merge_noise.txt"])
     return dict(aligned=aligned, clipped_aligned=clipped, merged=merged, rgb=rgb, consistency=consistency)
 
 
@@ -640,15 +640,14 @@ def run_sample(args, state):
     planes; sample_data.save_burst_sample (Project 2) writes <sample-dir>/<set>_<crop>.npy and its
     JSON sidecar (files, exposure times, ISO, white level, crop position). Nothing else of the
     frame is written. A preview of exactly what the files hold (each crop in the 1/4 s frame,
-    rough color) goes to <output>/sample/sample_preview.png, which is not committed, so the
+    rough color) goes to <output>/11_sample/11_sample_preview.png, which is not committed, so the
     content can be checked before committing.
     """
     st = load_state(args, state, verbose="planes" not in state)
     planes, frames, black = st["planes"], st["frames"], st["black"]
     crops = hdr.export_bracket_crops(planes, frames, SAMPLE_CROPS, margin=SAMPLE_MARGIN)
     args.sample_dir.mkdir(parents=True, exist_ok=True)
-    preview_dir = args.output / "sample"
-    preview_dir.mkdir(parents=True, exist_ok=True)
+    preview_dir = step_dir(args, "sample")
     tag = args.bracket_dir.name
     rows, written = [], []
     for name, (stack, info) in crops.items():
@@ -672,8 +671,8 @@ def run_sample(args, state):
     ref = int(np.argmin(np.abs(np.log(frames["exposure_s"].to_numpy() / 0.25))))
     hfig.plot_sample_preview({n: c[0][ref] for n, c in crops.items()}, black, st["white"],
                              hfig.shutter_label(frames["exposure_s"].iloc[ref]),
-                             preview_dir / "sample_preview.png")
-    report.say(f"Preview of what the files hold: {report.rel(preview_dir)}/sample_preview.png (not committed). "
+                             preview_dir / f"{STEPS['sample']}_sample_preview.png")
+    report.say(f"Preview of what the files hold: {report.rel(preview_dir)}/{STEPS['sample']}_sample_preview.png (not committed). "
                "Look at it before committing the sample.", indent=2, hang=4)
     return {}
 
@@ -704,14 +703,14 @@ def run_noise(args, state):
     7d  Ê Δt_ref against the reference per brightness band: bias, measured noise, predicted noise,
         measured / predicted, with tile-bootstrap 95% CIs (hdr.compare_to_reference).
 
-    Writes to <output>/noise/: dynamic_range.csv, dynamic_range.txt, usable.csv, reference_frames.csv,
+    Writes to <output>/07_noise/, each name prefixed 07_: dynamic_range.csv, dynamic_range.txt, usable.csv, reference_frames.csv,
     reference_check.csv, reference_check.txt, noise.png.
     """
     if "merged" not in state:
         state.update(run_merge(args, state))
     st = state
-    out = args.output / "noise"
-    out.mkdir(parents=True, exist_ok=True)
+    out = step_dir(args, "noise")
+    n = STEPS["noise"]
     frames, black, levels, K, read_e, merged = (st[k] for k in ("frames", "black", "levels", "K", "read_e", "merged"))
     t = frames["exposure_s"].to_numpy()
     calib = cal.load_calibration()
@@ -742,7 +741,7 @@ def run_noise(args, state):
                f"{nm.stops_to_db(dr_rows[0]['single']):.1f} dB, merged {nm.stops_to_db(dr_rows[0]['merged']):.1f} dB "
                "at SNR >= 1. This is what the bracket can record; the scene uses less (7b).", indent=2, hang=4)
     dr = pd.DataFrame(dr_rows)
-    dr.to_csv(out / "dynamic_range.csv", index=False)
+    dr.to_csv(out / f"{n}_dynamic_range.csv", index=False)
     lf.generate_table([[f"SNR $\\geq$ {r['snr']}" for r in dr_rows],
                        [f"{r['single']:.2f} [{r['single_lo']:.2f}, {r['single_hi']:.2f}]" for r in dr_rows],
                        [f"{r['merged']:.2f} [{r['merged_lo']:.2f}, {r['merged_hi']:.2f}]" for r in dr_rows],
@@ -751,7 +750,7 @@ def run_noise(args, state):
                       caption=f"Dynamic range at ISO {st['iso']}: one frame (Project 1's photon-transfer method) and "
                               f"the inverse-variance merge of the {len(t)}-frame bracket. 95\\% intervals from the "
                               "fit errors of $K$ and the read noise.",
-                      output_path=out / "dynamic_range.txt", VERBOSE=False, align="lccc", label="tab:dynamic_range")
+                      output_path=out / f"{n}_dynamic_range.txt", VERBOSE=False, align="lccc", label="tab:dynamic_range")
 
     # 7b: usable share of the scene
     var_g = merged["var"][1]
@@ -772,7 +771,7 @@ def run_noise(args, state):
                f"{np.log2(np.percentile(g[merged['ok'] & (g > 0)], 99.9) / np.percentile(g[merged['ok'] & (g > 0)], 0.1)):.1f}"
                f" stops (0.1-99.9 percentile) against one frame's {dr_rows[0]['single']:.2f} at SNR >= 1.",
                indent=2, hang=4)
-    pd.DataFrame(dict(source=list(usable), share=list(usable.values()))).to_csv(out / "usable.csv", index=False)
+    pd.DataFrame(dict(source=list(usable), share=list(usable.values()))).to_csv(out / f"{n}_usable.csv", index=False)
 
     # 7c: the reference burst
     paths = meta.get_image_paths(args.reference_dir)
@@ -800,7 +799,7 @@ def run_noise(args, state):
                                     black, levels, K)
     reg = hdr.register_reference(a, b)
     dx, dy = reg["dx"], reg["dy"]
-    hfig.plot_reference_registration(a, b, reg, out / "reference_registration.png")
+    hfig.plot_reference_registration(a, b, reg, out / f"{n}_reference_registration.png")
     report.say(f"{ref['n']} frames averaged ({int(scores['flag'].eq('dropped (car)').sum())} dropped for the car, "
                f"{int(changed.sum())} more because they differ from the burst); burst shifts up to "
                f"{np.abs(ref['shifts']).max():.2f} px. Residual noise of the reference (even/odd halves, green): "
@@ -815,16 +814,16 @@ def run_noise(args, state):
                   ["quadrant spread (px)", f"{reg['quad_spread_px']:.2f}", "1.0", "yes" if reg["rigid"] else "NO"],
                   ["smoothed RMS before / after", f"{reg['rms_before']:.4f} / {reg['rms_after']:.4f}",
                    "after <= before", "yes" if reg["improves"] else "NO"]])
-    pd.DataFrame([reg]).to_csv(out / "reference_registration.csv", index=False)
+    pd.DataFrame([reg]).to_csv(out / f"{n}_reference_registration.csv", index=False)
     if not reg["ok"]:
         report.say("The reference does not line up with the merge, so 7d would compare different parts of the "
                    "scene (biases of hundreds of percent, noise far above the model). 7d skipped. See "
-                   f"{report.rel(out / 'reference_registration.png')}: a reframed tripod, a rotation or a "
+                   f"{report.rel(out / f'{n}_reference_registration.png')}: a reframed tripod, a rotation or a "
                    "changed scene each fail a different check above.", indent=2, hang=4)
-        scores.to_csv(out / "reference_frames.csv", index=False)
-        hfig.plot_noise_dr(t, K, c, span, dr, None, out / "noise.png", show=args.show)
-        report.say(f"Wrote {report.rel(out)}/: dynamic_range.csv/.txt, usable.csv, reference_frames.csv, "
-                   "reference_registration.csv/.png, noise.png (panel b empty)", indent=2, hang=4)
+        scores.to_csv(out / f"{n}_reference_frames.csv", index=False)
+        hfig.plot_noise_dr(t, K, c, span, dr, None, out / f"{n}_noise.png", show=args.show)
+        wrote(out, n, ["dynamic_range.csv/.txt", "usable.csv", "reference_frames.csv",
+                       "reference_registration.csv/.png", "noise.png (panel b empty)"])
         return dict(dynamic_range=dr, registration=reg)
     # Fourier (all-pass) shift: a bilinear one blurs the reference, which lifts the dark side of
     # every edge (simulated: -2.9% bias in the darkest band) and lowers its noise below the truth.
@@ -861,8 +860,8 @@ def run_noise(args, state):
                "(alignment, motion, processing). Bands: quartiles of the reference brightness; blocks "
                f"near clipping, under {hdr.DIM_ELECTRONS:g} e- or within {m} px of the edge left out. CIs: "
                "bootstrap over 32 x 32 tiles.", indent=2, hang=4)
-    scores.to_csv(out / "reference_frames.csv", index=False)
-    cmp_.to_csv(out / "reference_check.csv", index=False)
+    scores.to_csv(out / f"{n}_reference_frames.csv", index=False)
+    cmp_.to_csv(out / f"{n}_reference_check.csv", index=False)
     lf.generate_table([cmp_["band"].tolist(), [f"{x:,.0f}" for x in cmp_["mean_dn"]],
                        [f"{a:+.2f} [{b:+.2f}, {c:+.2f}]" for a, b, c in zip(cmp_.bias_pct, cmp_.bias_lo, cmp_.bias_hi)],
                        [f"{a:.2f} [{b:.2f}, {c:.2f}]" for a, b, c in zip(cmp_.measured_pct, cmp_.measured_lo, cmp_.measured_hi)],
@@ -874,10 +873,10 @@ def run_noise(args, state):
                       caption=f"The radiance map against a {ref['n']}-frame tripod average at "
                               f"{hfig.shutter_label(t_ref)}, green, per band of reference brightness, 95\\% "
                               "tile-bootstrap intervals.",
-                      output_path=out / "reference_check.txt", VERBOSE=False, align="lrccccc", label="tab:reference")
-    hfig.plot_noise_dr(t, K, c, span, dr, cmp_, out / "noise.png", show=args.show)
-    report.say(f"Wrote {report.rel(out)}/: dynamic_range.csv/.txt, usable.csv, reference_frames.csv, "
-               "reference_check.csv/.txt, reference_registration.csv/.png, noise.png", indent=2, hang=4)
+                      output_path=out / f"{n}_reference_check.txt", VERBOSE=False, align="lrccccc", label="tab:reference")
+    hfig.plot_noise_dr(t, K, c, span, dr, cmp_, out / f"{n}_noise.png", show=args.show)
+    wrote(out, n, ["dynamic_range.csv/.txt", "usable.csv", "reference_frames.csv", "reference_check.csv/.txt",
+                   "reference_registration.csv/.png", "noise.png"])
     return dict(dynamic_range=dr, reference_check=cmp_, registration=reg)
 
 
@@ -901,7 +900,7 @@ def run_tonemap(args, state):
     pixels crushed to black or burned to white (sRGB code 0 or 255) and the local contrast kept
     (log-log slope of the curve, hdr.tone_slope) at the median and the 99.9th percentile.
 
-    Writes to <output>/tonemap/: reinhard.png (8-bit sRGB, full size), tonemap.png (figure),
+    Writes to <output>/08_tonemap/, each name prefixed 08_: reinhard.png (8-bit sRGB, full size), tonemap.png (figure),
     tonemap.csv, tonemap.txt (LaTeX); for each crop in TONEMAP_CROPS, tonemap_<crop>.png (the
     same curves, cut to the crop, at full resolution) and reinhard_<crop>.png (8-bit). The crops
     use the whole image's curves (same s), so they match reinhard.png.
@@ -909,8 +908,8 @@ def run_tonemap(args, state):
     if "rgb" not in state:
         state.update(run_merge(args, state))
     rgb = state["rgb"]
-    out = args.output / "tonemap"
-    out.mkdir(parents=True, exist_ok=True)
+    out = step_dir(args, "tonemap")
+    n = STEPS["tonemap"]
     tm = hdr.reinhard_global(rgb, TONEMAP_KEY, TONEMAP_WHITE)
     Y = tm["Y"]
     pos = Y[Y > 0]
@@ -946,7 +945,7 @@ def run_tonemap(args, state):
                "bright saturated color (a colored bulb) loses its hue even if its luminance fits. slope: the curve's log-log slope, the "
                "share of local contrast kept (1 = all; 0.1 = a 10% radiance step shows as 1%), at the median "
                f"({y_med:,.0f} DN/s) and 99.9th percentile ({y_hi:,.0f} DN/s) luminance.", indent=2, hang=4)
-    res.to_csv(out / "tonemap.csv", index=False)
+    res.to_csv(out / f"{n}_tonemap.csv", index=False)
     lf.generate_table([res["curve"].tolist(), [f"{x:.2f}" for x in res.black_pct],
                        [f"{x:.2f}" for x in res.white_pct], [f"{x:.2f}" for x in res.channel_pct],
                        [f"{x:.2f}" for x in res.slope_median], [f"{x:.3f}" for x in res.slope_p999]],
@@ -955,11 +954,11 @@ def run_tonemap(args, state):
                       caption="Global tone curves on the radiance map: pixels whose luminance is lost to black "
                               "(sRGB code 0) or white (255), pixels with a color channel at 255, and the share of local contrast kept (log-log slope) at "
                               "the median and 99.9th-percentile luminance.",
-                      output_path=out / "tonemap.txt", VERBOSE=False, align="lccccc", label="tab:tonemap")
+                      output_path=out / f"{n}_tonemap.txt", VERBOSE=False, align="lccccc", label="tab:tonemap")
     code8 = np.round(255 * np.clip(psu.linear_to_srgb(tm["rgb"]), 0, 1)).astype(np.uint8)
-    cv2.imwrite(str(out / "reinhard.png"), cv2.cvtColor(code8, cv2.COLOR_RGB2BGR))
+    cv2.imwrite(str(out / f"{n}_reinhard.png"), cv2.cvtColor(code8, cv2.COLOR_RGB2BGR))
     hfig.plot_tonemap({f"({'abc'[k]}) {n}": c["img"] for k, n, c in zip(range(3), curves, curves.values())},
-                      {n: c["f"] for n, c in curves.items()}, Y, out / "tonemap.png", show=args.show)
+                      {n: c["f"] for n, c in curves.items()}, Y, out / f"{n}_tonemap.png", show=args.show)
     for name, (r0, c0, hh, ww) in TONEMAP_CROPS.items():
         if r0 + hh > Y.shape[0] or c0 + ww > Y.shape[1]:
             report.say(f"Crop {name} ({r0}, {c0}, {hh}, {ww}) is outside the {Y.shape[0]} x {Y.shape[1]} image; "
@@ -973,18 +972,17 @@ def run_tonemap(args, state):
                    f"percentile); Reinhard keeps a slope of {float(hdr.tone_slope(tm['s'] * np.median(pc), white_L)):.2f}"
                    f" at its median, {float(hdr.tone_slope(tm['s'] * np.percentile(pc, 99.9), white_L)):.3f} at "
                    "its 99.9th percentile.", indent=2, hang=4)
-        cv2.imwrite(str(out / f"reinhard_{name}.png"), cv2.cvtColor(code8[win], cv2.COLOR_RGB2BGR))
+        cv2.imwrite(str(out / f"{n}_reinhard_{name}.png"), cv2.cvtColor(code8[win], cv2.COLOR_RGB2BGR))
         hfig.plot_tonemap({f"({'abc'[k]}) {n}": c["img"][win] for k, n, c in zip(range(3), curves, curves.values())},
-                          {n: c["f"] for n, c in curves.items()}, Yc, out / f"tonemap_{name}.png", width=ww,
+                          {n: c["f"] for n, c in curves.items()}, Yc, out / f"{n}_tonemap_{name}.png", width=ww,
                           caption=f"The {name.replace('_', ' ')} crop of the radiance map under the same three curves "
                                   "as the whole image (same scales; reinhard_<crop>.png is full size). Linear "
                                   "set for the lights keeps the bulbs' color and detail but leaves the rest dark; set for the room it "
                                   "shows the room and burns the bulbs out; Reinhard's curve shows both, with little "
                                   "contrast left in the brightest areas.", show=args.show)
-    crops = ", ".join(f"tonemap_{n}.png, reinhard_{n}.png" for n in TONEMAP_CROPS
-                      if (out / f"reinhard_{n}.png").exists())
-    report.say(f"Wrote {report.rel(out)}/: reinhard.png, tonemap.png, tonemap.csv, tonemap.txt, {crops}",
-               indent=2, hang=4)
+    crops = [f"{kind}_{c}.png" for c in TONEMAP_CROPS for kind in ("tonemap", "reinhard")
+             if (out / f"{n}_reinhard_{c}.png").exists()]
+    wrote(out, n, ["reinhard.png", "tonemap.png", "tonemap.csv", "tonemap.txt", *crops])
     return dict(tonemap=tm["rgb"], tonemap_check=res)
 
 
@@ -1007,7 +1005,7 @@ def run_fusion(args, state):
     the same fusion with OpenCV's settings (no blur, no floor) against cv2.createMergeMertens on
     the bracket shrunk FUSION_CHECK_SCALE times per side (the known-good comparison).
 
-    Writes to <output>/fusion/: fused.png (8-bit, full size), fusion.png (figure), fusion_crops.png
+    Writes to <output>/09_fusion/, each name prefixed 09_: fused.png (8-bit, full size), fusion.png (figure), fusion_crops.png
     (the same panels for the TONEMAP_CROPS only, no whole image: for the README), fusion_<crop>.png
     and compare_<crop>.png (Reinhard vs. fused) for each crop in TONEMAP_CROPS, fusion_weights.csv,
     fusion.txt (LaTeX), fusion_opencv.csv.
@@ -1017,8 +1015,8 @@ def run_fusion(args, state):
     st = state
     frames, black, levels, aligned = st["frames"], st["black"], st["levels"], st["aligned"]
     t = frames["exposure_s"].to_numpy()
-    out = args.output / "fusion"
-    out.mkdir(parents=True, exist_ok=True)
+    out = step_dir(args, "fusion")
+    n = STEPS["fusion"]
     gains = cal.white_balance_gains(HDR_LIGHTING)[0]
     A = cal.camera_to_srgb(cal.color_matrix(HDR_LIGHTING)[0])
     span = (hdr.clip_threshold(levels, black) - black).reshape(4, 1, 1)
@@ -1036,13 +1034,13 @@ def run_fusion(args, state):
                f"{seconds:.0f} s ({hdr.pyramid_levels(res['fused'].shape)} pyramid levels). share: mean of the "
                "normalized weight W_j; largest: pixels where frame j has the largest weight. Weights: contrast x "
                f"saturation x well-exposedness, white balance '{HDR_LIGHTING}'.", indent=2, hang=4)
-    wt.to_csv(out / "fusion_weights.csv", index=False)
+    wt.to_csv(out / f"{n}_fusion_weights.csv", index=False)
     lf.generate_table([[hfig.shutter_label(x) for x in t], [f"{100 * x:.1f}" for x in wt.weight_share],
                        [f"{100 * x:.1f}" for x in wt.largest_share]],
                       ["Shutter", "Share of weight (\\%)", "Largest weight at (\\%)"],
                       caption="Exposure fusion: each frame's share of the normalized weight, and of the pixels "
                               "where it has the largest weight.",
-                      output_path=out / "fusion.txt", VERBOSE=False, align="lcc", label="tab:fusion")
+                      output_path=out / f"{n}_fusion.txt", VERBOSE=False, align="lcc", label="tab:fusion")
 
     # 9b: OpenCV's MergeMertens on a shrunk copy
     small = [cv2.resize(develop(j), None, fx=1 / FUSION_CHECK_SCALE, fy=1 / FUSION_CHECK_SCALE,
@@ -1064,17 +1062,17 @@ def run_fusion(args, state):
     report.say("Display values 0..1. OpenCV's settings: no blur before the Laplacian, no 0.01 floor; the same "
                "pyramid depth as OpenCV. The notebook's 1 px blur and floor keep noise from counting as detail, "
                "so the used fusion differs from OpenCV by design, mostly in flat dark areas.", indent=2, hang=4)
-    cv.to_csv(out / "fusion_opencv.csv", index=False)
+    cv.to_csv(out / f"{n}_fusion_opencv.csv", index=False)
 
     code8 = np.round(255 * res["fused"]).astype(np.uint8)
-    cv2.imwrite(str(out / "fused.png"), cv2.cvtColor(code8, cv2.COLOR_RGB2BGR))
+    cv2.imwrite(str(out / f"{n}_fused.png"), cv2.cvtColor(code8, cv2.COLOR_RGB2BGR))
     labels = [hfig.shutter_label(x) for x in t]
     h, w = res["fused"].shape[:2]
     zr, zc, zh, zw = FUSION_ZOOM
     zoom = FUSION_ZOOM if zr + zh <= h and zc + zw <= w else (0, 0, min(h, 256), min(w, 256))
-    hfig.plot_fusion(res, labels, zoom, out / "fusion.png", show=args.show)
+    hfig.plot_fusion(res, labels, zoom, out / f"{n}_fusion.png", show=args.show)
     crops_fig = hfig.plot_fusion_crops(res, labels, {n.replace("_", " "): c for n, c in TONEMAP_CROPS.items()},
-                                       out / "fusion_crops.png", show=args.show)
+                                       out / f"{n}_fusion_crops.png", show=args.show)
     reinhard = st.get("tonemap")
     if reinhard is None:
         reinhard = hdr.reinhard_global(st["rgb"], TONEMAP_KEY, TONEMAP_WHITE)["rgb"]
@@ -1084,24 +1082,41 @@ def run_fusion(args, state):
         if r0 + hh > h or c0 + ww > w:
             continue
         win = np.s_[r0:r0 + hh, c0:c0 + ww]
-        cv2.imwrite(str(out / f"fusion_{name}.png"), cv2.cvtColor(code8[win], cv2.COLOR_RGB2BGR))
+        cv2.imwrite(str(out / f"{n}_fusion_{name}.png"), cv2.cvtColor(code8[win], cv2.COLOR_RGB2BGR))
         hfig.plot_side_by_side({"(a) merged, then Reinhard sY / (1 + sY)": reinhard[win],
                                 "(b) fused, band by band (Mertens)": res["fused"][win]},
-                               out / f"compare_{name}.png",
+                               out / f"{n}_compare_{name}.png",
                                f"The {name.replace('_', ' ')} crop, both routes from the same aligned bracket. (a) "
                                "Radiance map, then one global curve: brightness follows the scene, but the brightest "
                                "areas keep little contrast. (b) Exposure fusion: each area from the exposures that "
                                "show it best, blended band by band; more local contrast in the lights, but the "
                                "brightness order of distant areas is not kept.", show=args.show)
         written += [f"fusion_{name}.png", f"compare_{name}.png"]
-    report.say(f"Wrote {report.rel(out)}/: " + ", ".join(["fused.png", "fusion.png", *(["fusion_crops.png"] if crops_fig else []), *written, "fusion_weights.csv",
-                                                          "fusion.txt", "fusion_opencv.csv"]), indent=2, hang=4)
+    wrote(out, n, ["fused.png", "fusion.png", *(["fusion_crops.png"] if crops_fig else []), *written,
+                   "fusion_weights.csv", "fusion.txt", "fusion_opencv.csv"])
     return dict(fused=res["fused"], fusion_weights=wt, fusion_opencv=cv)
 
 
-PARTS = {"bracket": run_bracket, "linearity": run_linearity, "crops": run_crops, "align": run_align,
-         "merge": run_merge, "noise": run_noise, "tonemap": run_tonemap,
-         "fusion": run_fusion, "sample": run_sample}
+# Every step's output folder and files carry its number, the critical-path item it belongs to
+# (as in the check numbers: 3a, 5b, 7d, ...), so they sort in order: <output>/07_noise/07_noise.png.
+STEPS = {"bracket": "03", "crops": "03b", "linearity": "04", "align": "05", "merge": "06", "noise": "07",
+         "tonemap": "08", "fusion": "09", "sample": "11"}
+
+
+def wrote(out, n, names):
+    """One 'Wrote <folder>/: <n>_a, <n>_b, ...' line for a step's output files."""
+    report.say(f"Wrote {report.rel(out)}/: " + ", ".join(f"{n}_{x}" for x in names), indent=2, hang=4)
+
+
+def step_dir(args, name):
+    """<output>/<number>_<name>/, created: one step's output folder (STEPS)."""
+    out = args.output / f"{STEPS[name]}_{name}"
+    out.mkdir(parents=True, exist_ok=True)
+    return out
+
+
+PARTS = {"bracket": run_bracket, "crops": run_crops, "linearity": run_linearity, "align": run_align,
+         "merge": run_merge, "noise": run_noise, "tonemap": run_tonemap, "fusion": run_fusion, "sample": run_sample}
 ON_REQUEST = {"sample"}      # steps left out of a run with no step flags
 
 
@@ -1145,7 +1160,7 @@ def main(argv=None):
     chosen = [name for name in PARTS if getattr(args, name)] or [n for n in PARTS if n not in ON_REQUEST]
     state = {}
     for name in chosen:
-        print(f"\n=================== {name} ===================")
+        print(f"\n=================== {STEPS[name]} {name} ===================")
         state.update(PARTS[name](args, state) or {})
     return 0
 
