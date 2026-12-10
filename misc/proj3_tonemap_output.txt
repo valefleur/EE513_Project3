@@ -35,26 +35,26 @@ all images from the same camera: ('iPhone 16 Pro Max back camera 6.765mm f/1.78'
       Rotation: clockwise +, from the four quadrants. RMS: smoothed difference of the pair
       before and after undoing the shift.
 
-  CHECK 5b -- shift of each frame vs. the reference, 1/8 s (APC_1247.dng)
-  =======================================================================
+  CHECK 5b -- shift of each frame vs. the reference, 1 s (APC_1253.dng)
+  =====================================================================
     file            shutter      dx      dy  |shift|  +/- (expected)
     ------------  ---------  ------  ------  -------  --------------
-    APC_1224.dng  1/10000 s  +6.450  +0.800    6.499           0.166
-    APC_1226.dng   1/8000 s  +6.170  +0.870    6.231           0.158
-    APC_1228.dng   1/4000 s  +5.730  +0.720    5.775           0.150
-    APC_1231.dng   1/2000 s  +3.410  +0.480    3.444           0.141
-    APC_1233.dng   1/1000 s  +1.800  +0.460    1.858           0.132
-    APC_1235.dng    1/500 s  +1.400  +0.360    1.446           0.122
-    APC_1237.dng    1/250 s  +1.030  +0.300    1.073           0.112
-    APC_1239.dng    1/125 s  +0.840  +0.240    0.874           0.100
-    APC_1241.dng     1/60 s  +0.580  +0.200    0.614           0.087
-    APC_1243.dng     1/30 s  +0.200  +0.110    0.228           0.071
-    APC_1245.dng     1/15 s  +0.160  +0.040    0.165           0.050
-    APC_1247.dng      1/8 s  +0.000  +0.000    0.000           0.000
-    APC_1249.dng      1/4 s  -0.050  -0.040    0.064           0.050
-    APC_1251.dng      1/2 s  -0.290  -0.100    0.307           0.071
-    APC_1253.dng        1 s  -1.440  -0.290    1.469           0.087
-  Largest shift 6.50 plane px (13.00 sensor px) at 1/10000 s; largest pair rotation -0.059 deg
+    APC_1224.dng  1/10000 s  +7.890  +1.090    7.965           0.187
+    APC_1226.dng   1/8000 s  +7.610  +1.160    7.698           0.180
+    APC_1228.dng   1/4000 s  +7.170  +1.010    7.241           0.173
+    APC_1231.dng   1/2000 s  +4.850  +0.770    4.911           0.166
+    APC_1233.dng   1/1000 s  +3.240  +0.750    3.326           0.158
+    APC_1235.dng    1/500 s  +2.840  +0.650    2.913           0.150
+    APC_1237.dng    1/250 s  +2.470  +0.590    2.539           0.141
+    APC_1239.dng    1/125 s  +2.280  +0.530    2.341           0.132
+    APC_1241.dng     1/60 s  +2.020  +0.490    2.079           0.122
+    APC_1243.dng     1/30 s  +1.640  +0.400    1.688           0.112
+    APC_1245.dng     1/15 s  +1.600  +0.330    1.634           0.100
+    APC_1247.dng      1/8 s  +1.440  +0.290    1.469           0.087
+    APC_1249.dng      1/4 s  +1.390  +0.250    1.412           0.071
+    APC_1251.dng      1/2 s  +1.150  +0.190    1.166           0.050
+    APC_1253.dng        1 s  +0.000  +0.000    0.000           0.000
+  Largest shift 7.96 plane px (15.93 sensor px) at 1/10000 s; largest pair rotation -0.059 deg
       (1/2000 s -> 1/1000 s). +/- (expected) = 0.05 px x sqrt(steps from the reference), the
       chain's simulated error.
   Wrote output/project3/05_align/: 05_alignment.png, 05_alignment.txt, 05_alignment_pairs.csv,
@@ -62,27 +62,27 @@ all images from the same camera: ('iPhone 16 Pro Max back camera 6.765mm f/1.78'
 
   CHECK 6a -- radiance map: range, and where it comes from
   ========================================================
-  Ê (mean green) spans 9.9 stops between its 0.1 and 99.9 percentiles: 74 to 70,150 electrons
+  Ê (mean green) spans 9.9 stops between its 0.1 and 99.9 percentiles: 73 to 68,299 electrons
       per second per pixel (K = 0.7897 DN/e-). Clipped in every frame: 0.004% of blocks
       (shortest frame used, a lower bound). Weights: inverse variance; clip masks rebuilt on
       the aligned frames and grown 1 px.
     frame           shutter  share of light  longest used at  mean chi  RMS chi  99% |chi|
     ------------  ---------  --------------  ---------------  --------  -------  ---------
-    APC_1224.dng  1/10000 s            0.0%             0.0%      0.95     4.38       17.8
-    APC_1226.dng   1/8000 s            0.0%             0.0%      0.85     4.32       17.0
-    APC_1228.dng   1/4000 s            0.0%             0.0%      1.50     5.76       21.0
-    APC_1231.dng   1/2000 s            0.0%             0.0%      0.53     2.46       10.2
-    APC_1233.dng   1/1000 s            0.0%             0.0%      0.14     1.55        5.6
-    APC_1235.dng    1/500 s            0.0%             0.0%      0.17     1.46        5.2
-    APC_1237.dng    1/250 s            0.0%             0.0%      0.25     1.19        3.2
-    APC_1239.dng    1/125 s            0.1%             0.0%      0.19     1.05        2.8
-    APC_1241.dng     1/60 s            0.5%             0.0%      0.12     1.05        2.7
-    APC_1243.dng     1/30 s            0.8%             0.1%     -0.02     1.01        2.7
-    APC_1245.dng     1/15 s            1.5%             0.1%     -0.01     1.03        2.7
-    APC_1247.dng      1/8 s            2.2%             1.5%     -0.07     1.08        2.8
-    APC_1249.dng      1/4 s            5.8%             1.9%     -0.06     1.11        2.9
-    APC_1251.dng      1/2 s           20.8%             4.8%     -0.01     1.08        3.0
-    APC_1253.dng        1 s           68.2%            91.5%      0.04     0.81        2.6
+    APC_1224.dng  1/10000 s            0.0%             0.0%      0.64     3.50       13.6
+    APC_1226.dng   1/8000 s            0.0%             0.0%      1.31     4.84       20.5
+    APC_1228.dng   1/4000 s            0.0%             0.0%      1.15     4.64       17.7
+    APC_1231.dng   1/2000 s            0.0%             0.0%      0.49     2.04        8.0
+    APC_1233.dng   1/1000 s            0.0%             0.0%      0.15     1.51        5.4
+    APC_1235.dng    1/500 s            0.0%             0.0%      0.19     1.30        4.1
+    APC_1237.dng    1/250 s            0.1%             0.0%      0.20     1.13        3.2
+    APC_1239.dng    1/125 s            0.3%             0.0%      0.16     1.03        2.8
+    APC_1241.dng     1/60 s            0.5%             0.1%      0.12     1.03        2.7
+    APC_1243.dng     1/30 s            2.2%             0.1%     -0.02     0.98        2.6
+    APC_1245.dng     1/15 s            5.3%             0.2%      0.00     0.98        2.6
+    APC_1247.dng      1/8 s           10.9%             0.9%     -0.06     1.01        2.6
+    APC_1249.dng      1/4 s           21.6%             1.5%     -0.03     1.00        2.6
+    APC_1251.dng      1/2 s           28.8%             3.0%      0.04     1.00        2.5
+    APC_1253.dng        1 s           30.3%            94.0%      0.03     1.24        4.1
   share of light: the frame's share of sum w dt on green. longest used at: blocks where it is
       the longest unclipped exposure. chi: (frame - merge) / the frame's predicted noise on the
       blocks it fully counts in; a frame that agrees has mean about 0 and RMS about 1. A mean
@@ -91,16 +91,20 @@ all images from the same camera: ('iPhone 16 Pro Max back camera 6.765mm f/1.78'
 
   CHECK 6b -- predicted noise (sd / Ê, median %) by brightness band, green
   ========================================================================
-    band          e- per s  frames  merged  notebook  best frame
-    ------------  --------  ------  ------  --------  ----------
-    darkest 25%        319      15    2.57      2.99        5.68
-    25-50%             613      15    1.83      2.06        4.07
-    50-75%             879      15    1.53      1.71        3.40
-    75-99%           1,675      15    1.20      1.31        2.61
-    brightest 1%    21,521      12    1.18      1.23        1.98
+    band          e- per s  frames  merged  notebook  best frame  after resampling
+    ------------  --------  ------  ------  --------  ----------  ----------------
+    darkest 25%        316      15    4.13      4.34        5.70              3.16
+    25-50%             611      15    2.92      3.00        4.08              2.22
+    50-75%             877      15    2.43      2.47        3.40              1.83
+    75-99%           1,675      15    1.82      1.84        2.55              1.36
+    brightest 1%    21,457      12    1.41      1.41        2.00              0.78
   merged: inverse-variance weights; notebook: sum z / sum dt (notebook A); best frame: the
-      longest unclipped exposure alone. Predicted from the photon transfer model (K, read
-      noise) per plane pixel; measured against a reference in critical path 7.
+      longest unclipped exposure alone. All three with each frame's noise as recorded, so the
+      gain is merging alone. after resampling: the merged map's per-pixel noise as written;
+      aligning averages neighbors in every frame but the reference (APC_1253.dng), lowering
+      noise and resolution together, so that column is lower but not a fairer comparison.
+      Predicted from the photon transfer model (K, read noise) per plane pixel; measured
+      against a reference in critical path 7.
   Wrote output/project3/06_merge/: 06_radiance.hdr (linear sRGB, 4030 x 3022, lighting 'led'),
       06_radiance_planes.npy, 06_radiance.png, 06_merge_frames.csv, 06_merge_noise.csv,
       06_merge_noise.txt
@@ -110,18 +114,18 @@ all images from the same camera: ('iPhone 16 Pro Max back camera 6.765mm f/1.78'
     curve                       black %  white %  a channel %  slope, median  slope, 99.9%
     --------------------------  -------  -------  -----------  -------------  ------------
     linear, set for the lights     0.00     0.01         0.26           1.00         1.000
-    linear, set for the room       0.00     1.24        30.22           1.00         0.000
-    Reinhard sY / (1 + sY)         0.00     0.00        19.58           0.85         0.050
-  s = 0.00022 per DN/s: the log-average luminance 816.8 DN/s goes to 0.18. The two linear
+    linear, set for the room       0.00     1.24        30.24           1.00         0.000
+    Reinhard sY / (1 + sY)         0.00     0.00        19.57           0.85         0.051
+  s = 0.000221 per DN/s: the log-average luminance 814.8 DN/s goes to 0.18. The two linear
       scales are 4.3 stops apart. black / white: luminance at sRGB code 0 / 255. a channel:
       pixels with R, G or B at 255, where a bright saturated color (a colored bulb) loses its
       hue even if its luminance fits. slope: the curve's log-log slope, the share of local
-      contrast kept (1 = all; 0.1 = a 10% radiance step shows as 1%), at the median (796 DN/s)
-      and 99.9th percentile (87,060 DN/s) luminance.
-  Crop ornament (sensor rows 560:2020, cols 450:1550): luminance spans 11.1 stops (0.1-99.9
+      contrast kept (1 = all; 0.1 = a 10% radiance step shows as 1%), at the median (794 DN/s)
+      and 99.9th percentile (84,703 DN/s) luminance.
+  Crop ornament (sensor rows 560:2020, cols 450:1550): luminance spans 11.0 stops (0.1-99.9
       percentile); Reinhard keeps a slope of 0.73 at its median, 0.003 at its 99.9th
       percentile.
-  Crop ornament_zoom (sensor rows 1150:1650, cols 650:1150): luminance spans 13.6 stops
+  Crop ornament_zoom (sensor rows 1150:1650, cols 650:1150): luminance spans 13.4 stops
       (0.1-99.9 percentile); Reinhard keeps a slope of 0.68 at its median, 0.000 at its 99.9th
       percentile.
   Wrote output/project3/08_tonemap/: 08_reinhard.png, 08_tonemap.png, 08_tonemap.csv,

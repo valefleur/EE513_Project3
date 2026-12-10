@@ -464,9 +464,38 @@ def test_rotation_shows_in_the_pairs_into_and_out_of_the_rotated_frame():
     assert np.abs(np.delete(rot, [9, 10])).max() < 0.1
 
 
-def test_alignment_reference_is_the_frame_with_the_least_clipped_plus_dim():
-    assert hdr.alignment_reference([0.0, 0.1, 2.0], [90.0, 5.0, 0.0]) == 2
-    assert hdr.alignment_reference([0.0, 0.5, 9.0], [90.0, 1.0, 0.0]) == 1
+def test_alignment_reference_is_the_longest_unclipped_frame_on_the_most_blocks():
+    """Masks are monotone up the ladder (clipped once, clipped after). Frame 2 unclipped on 70% of
+    blocks: it carries the merge there and is the reference. If it clips on 60%, frame 1 is the
+    longest unclipped on more blocks (the 60%, against 40%) and becomes the reference."""
+    c = np.zeros((3, 10, 10), bool)
+    c[2, :3] = True
+    assert hdr.alignment_reference(c) == 2
+    c[2, :6] = True
+    assert hdr.alignment_reference(c) == 1
+    c[:, 0, 0] = True                                  # a block clipped everywhere counts for none
+    assert hdr.alignment_reference(c) == 1
+
+
+def test_merged_noise_as_recorded_is_merging_alone():
+    """Flat light, every frame unclipped: the inverse-variance merge's predicted variance is exactly
+    1 / sum dt^2 / (K E dt + c), the best frame's (K E dt_max + c) / dt_max^2; with the resampling
+    factor applied the merge reads lower by that factor, which is interpolation, not merging."""
+    times = [2.0 ** -k for k in range(4, -1, -1)]
+    E = 2000.0                                          # DN/s above black: 2000 DN in the 1 s frame
+    planes = np.stack([np.full((4, 8, 8), BLACK4[0] + E * t) for t in times]).round().astype(np.uint16)
+    fr = frames_table(times)
+    none = np.zeros((len(times), 8, 8), bool)
+    args = (planes, fr, BLACK4, np.full(4, float(psu.WHITE_LEVEL)), none, GAIN, psu.READ_NOISE)
+    c = (GAIN * psu.READ_NOISE) ** 2 + 1 / 12
+    t = np.array(times)
+    rec = hdr.merge_radiance(*args)
+    want = 1 / np.sum(t ** 2 / (GAIN * E * t + c))
+    assert np.allclose(rec["var"][1], want, rtol=2e-3)
+    assert want < (GAIN * E + c) / 1.0 ** 2                      # lower than the best (1 s) frame alone
+    scale = hdr.resample_variance_factor(np.array([[0.5, 0.5]] * 4 + [[0.0, 0.0]]))   # all but 1 s shifted
+    rs = hdr.merge_radiance(*args, var_scale=scale)
+    assert (rs["var"][1] < rec["var"][1]).all()
 
 
 # ---------------------------------------------------------------- merge
@@ -743,6 +772,11 @@ def test_all_steps_end_to_end_share_one_load_and_stay_within_95_columns(monkeypa
     assert list(pd.read_csv(StepOut(tmp_path, "bracket") / "bracket_frames.csv")["file"]) == list(frames["file"])
     assert "\\label{tab:linearity}" in (StepOut(tmp_path, "linearity") / "linearity_fits.txt").read_text()
     assert np.abs(pd.read_csv(StepOut(tmp_path, "align") / "alignment_shifts.csv")[["dx", "dy"]].to_numpy()).max() < 0.2
+    shifts = pd.read_csv(StepOut(tmp_path, "align") / "alignment_shifts.csv")
+    share = pd.read_csv(StepOut(tmp_path, "merge") / "merge_frames.csv")["weight_share"]
+    assert (shifts.loc[int(share.idxmax()), ["dx", "dy"]] == 0).all()   # the frame carrying the merge is not resampled
+    noise = pd.read_csv(StepOut(tmp_path, "merge") / "merge_noise.csv")
+    assert (noise["resampled_pct"] <= noise["merged_pct"] + 1e-9).all() and (noise["merged_pct"] < noise["single_pct"]).all()
     printed = capsys.readouterr().out.splitlines()
     assert max(len(line) for line in printed) <= 95, max(printed, key=len)
 

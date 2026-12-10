@@ -1,5 +1,5 @@
 
-=================== sample ===================
+=================== 11b sample ===================
 all images from the same camera: ('iPhone 16 Pro Max back camera 6.765mm f/1.78', 6.765, 24, (256, 144))
   Bracket: images/iPhone16/Lightroom/Project3/Reshoot_ISO200/Bracket1, 15 frames, ISO 200,
       iPhone 16 Pro Max back camera 6.765mm f/1.78
@@ -19,5 +19,5 @@ all images from the same camera: ('iPhone 16 Pro Max back camera 6.765mm f/1.78'
   Total 9.2 MB, raw DN, unaligned, crops only (plus 8 plane px of margin). Each .npy has a
       .json sidecar with file names, exposure times, ISO and the crop position; no other EXIF
       and no other part of the frame.
-  Preview of what the files hold: output/project3/sample/sample_preview.png (not committed).
-      Look at it before committing the sample.
+  Preview of what the files hold: output/project3/11b_sample/11b_sample_preview.png (not
+      committed). Look at it before committing the sample.

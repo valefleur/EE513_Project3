@@ -604,7 +604,17 @@ frames are mostly noise and the long ones mostly clipped.
   exposed pixels, so direct alignment to one frame fails at the ends. Cost: per-pair errors add up,
   growing like √(steps).
 - **Reference frame:** the one with the most blocks neither clipped (ladder masks) nor dim
-  (`hdr.alignment_reference`).
+  (`hdr.alignment_reference`). *Replaced in patch 032, below.*
+- **Decided (patch 032): the reference is the frame that carries the merge**, the longest
+  unclipped exposure on the most blocks (`hdr.alignment_reference(clipped)`). Every other frame
+  is bilinearly resampled, which averages neighbours: per-pixel variance falls by
+  ((1−fx)² + fx²)((1−fy)² + fy²) and resolution falls with it. With the 1/8 s reference, the 1 s
+  frame (68% of the light, longest unclipped on 91.5% of blocks) sat at fractional shifts
+  (0.44, 0.29), factor 0.30: the merge was blurred there and its noise looked 0.55x lower for a
+  reason that is not merging. The inverse-variance weight grows with Δt (shot noise), so the
+  longest unclipped frame carries at least half the weight on its blocks. Shifts are still
+  measured between neighbours and chained; only the zero moves. Cost: the farthest frame is up
+  to 14 steps away, chained error about 0.05 × √14 = 0.19 px (was √11, 0.17 px).
 - **Common-range images** (`hdr.common_range_pair`): both frames of a pair in light per second
   (mean green above black / Δt), 3 × 3 median (hot pixels out), clamped to [10 e⁻ in the shorter
   frame, the clip threshold of the longer], then log. Inside that range both frames measure the
@@ -693,6 +703,19 @@ cross_correlation_shift, rotation_from_quadrants, bracket_shifts, alignment_refe
 - **Resampling-aware noise.** A frame shifted by fractional (fx, fy) has its per-pixel variance
   scaled by ((1−fx)² + fx²)((1−fy)² + fy²) (`hdr.resample_variance_factor`), in both the weights
   and the predicted noise.
+- **Decided (patch 032): noise comparisons use each frame's noise as recorded.** The resampled
+  variance is the right per-pixel noise of the map as written (the merge's weights, the frame
+  consistency check, 7d), but resampling lowers noise and resolution together, so it is not a
+  merging gain. Check 6b's merged, notebook and best-frame columns, and 7b's merged usable share,
+  now use the merge with `var_scale` left out (the best frame never had it). The after-resampling
+  noise is a fourth 6b column and is printed beside 7b. Reshoot before this patch, darkest
+  quarter: 2.57% merged against 5.68% best frame; shot-limited merging alone gives about
+  5.68 × √(1 / Σ Δt) ≈ 4.0% (Σ Δt ≈ 2 s), and the resampling factor 0.30 took it the rest of the
+  way. Rerun for the new numbers.
+- **Verification (tested, patch 032):** the reference is the longest unclipped frame on the most
+  blocks, and changes when it clips; the as-recorded merged variance equals 1 / Σ Δt²/(K E Δt + c)
+  on a flat field (within 0.2%) and is below the best frame's; end to end, the frame with the
+  largest weight share has shift (0, 0), and after-resampling noise ≤ as recorded < best frame.
 - **Where every frame clips:** the shortest frame's z / Δt, a lower bound, flagged (notebook A).
 - **Predicted noise:** var(Ê) = Σ w_j² var_j / (Σ w_j Δt_j)², per plane pixel, kept for item 7.
 - **Colour** (`hdr.radiance_rgb`): Project 2's ISP functions, in this order:
@@ -901,15 +924,18 @@ figure `hdr_figures.plot_noise_dr`.
   global Fourier shift: warping it by the field would resample (blur) it, the -2.9% bias the
   Fourier shift was chosen to avoid.
 - **Decided (patch 031): check 7f, a control.** The bracket frame nearest the reference exposure
-  (1/8 s, the alignment reference, so not resampled) alone against the same reference, blocks
-  and bands, with its own per-pixel model. Its ratio near the merge's: the excess is in the
+  (1/8 s) alone against the same reference, blocks and bands, with its own per-pixel model. Since
+  patch 032 that frame is no longer the alignment reference, so 7f moves the raw frame onto the
+  merge's grid by the all-pass Fourier shift (no blur, noise as recorded) and leaves out blocks
+  within 4 px of clipping, where a Fourier shift rings. Its ratio near the merge's: the excess is in the
   comparison (registration, scene change between the shoots, fixed pattern, since the frame and
   the reference see each point through pixels about 2 px apart). Near 1 while the merge's is not:
   the merge adds it.
 - **Not covered by 7e:** a blur mismatch. The merge's frames are bilinearly resampled (the 1 s frame
   at fractional shifts 0.44, 0.29 px), the reference is not; a first-order gradient guard does not
   screen that. Simulated, a bilinear 0.5-0.6 degree rotation still read 1.08-1.34 on the field's
-  flat blocks. 7f's frame is not resampled, so 7f minus 7e also bounds this.
+  flat blocks. 7f's frame is not blurred (Fourier shift), so 7f minus 7e also bounds this. Since
+  patch 032 the merge's main frame (1 s) is not resampled either, which shrinks the mismatch.
 - **Verification (tested, patch 031):** a 0.4 degree rotation: every tile reads theta r within
   0.1 px and the corners within 0.1 px; a pure translation leaves under 0.15 px. Smooth texture
   0.5 degrees off: the fixed 0.2 px guard reads ratio 1.43, the measured field 1.08. End to end
@@ -1034,6 +1060,7 @@ done yet.
 | ✅ | tested | Clipped share, median signal and stops per frame | Closed form on a `psu` bracket over 4 decades of light | Within 0.5 points (clipped) and 3% (median) at every exposure | `tests/test_hdr.py` |
 | ✅ | tested | Frames sorted by exposure, mixed ISO refused, K from PTC then NoiseProfile | Fake files with known metadata | Exact | `tests/test_hdr.py` |
 | ✅ | tested | Focus window avoids clipped areas; reference frame choice | Synthetic scenes with known light | Exact (1/4 s reference, worked by hand in the test) | `tests/test_hdr.py` |
+| ✅ | tested | Alignment reference = the frame carrying the merge; noise compared as recorded (patch 032) | Hand-built ladder masks; closed-form inverse-variance variance on a flat field | Exact; within 0.2%; end to end the heaviest frame is unshifted | `tests/test_hdr.py` |
 | ✅ | tested | `run_bracket` end to end: outputs written, every printed line ≤ 95 characters | Synthetic 7-frame bracket | Pass | `tests/test_hdr.py` |
 | ✅ | measured | The real ISO 200 bracket: clip levels, clipped and dim shares, focus at both ends | My captures; declared white level | R and B clip at 4095 DN (= declared); green unmeasured; 1.6% clipped at 1 s; focus check covered 4 of 15 frames (failure mode 3) | Part 1 |
 | ✅ | tested | Focus ratio: equal sharpness reads 1, one blurred frame is flagged from both sides | Course sensor model (`psu`), blur σ = 2 px | Strong pairs 0.96–1.00; blurred frame about 3 before, 0.25 after | `tests/test_hdr.py` |

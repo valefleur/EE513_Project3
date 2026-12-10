@@ -760,22 +760,36 @@ def bracket_shifts(planes, frames, black, levels, K, ref_index):
     return pd.DataFrame(rows), cum - cum[ref_index]
 
 
-def alignment_reference(clipped, dim):
-    """Index of the frame with the most blocks neither clipped nor dim: the alignment reference.
+def alignment_reference(clipped):
+    """The frame the others are aligned to: the one that carries the merge, so it is not resampled.
+
+    Why. Aligning resamples every frame but the reference (bilinear, align_planes), and a
+    fractional shift averages neighbors: per-pixel noise variance falls by
+    resample_variance_factor (0.25-1, 0.30 at (0.44, 0.29) px) while resolution falls with it.
+    In the inverse-variance merge a frame's weight grows with its exposure (Δt^2 / var, about Δt
+    under shot noise), so on each block the longest unclipped frame carries the most weight
+    (with one-stop spacing, at least half). Resampling that frame would make the merge blurrier
+    and credit it with a noise reduction that is interpolation, not merging (the reshoot: the
+    1 s frame, 68% of the light, was resampled at variance factor 0.30). So the reference is the
+    frame that is the longest unclipped exposure on the most blocks.
+
+    The shifts are measured between neighbors and chained either way (bracket_shifts); the
+    reference only sets which frame stays at zero. The farthest frame is up to N - 1 steps away,
+    chained error about step_sd sqrt(N - 1) (0.19 px for 15 frames at 0.05 px per step).
 
     Parameters
     ----------
-    clipped, dim : (N, h, w) bool or (N,) shares.
+    clipped : (N, h, w) bool, sorted by exposure (ladder_clipped_masks).
 
     Returns
     -------
     int
     """
-    c = np.asarray(clipped, float)
-    d = np.asarray(dim, float)
-    if c.ndim > 1:
-        c, d = c.reshape(len(c), -1).mean(axis=1), d.reshape(len(d), -1).mean(axis=1)
-    return int(np.argmin(c + d))
+    c = np.asarray(clipped, bool)
+    ok = ~c
+    longest = len(c) - 1 - np.argmax(ok[::-1], axis=0)        # last unclipped frame per block
+    counts = np.bincount(longest[ok.any(axis=0)].ravel(), minlength=len(c))
+    return int(np.argmax(counts))
 
 
 MERGE_TAPER_FROM = 0.90   # merge weight 1 up to 0.9 of the span, falling to 0 at the clip threshold

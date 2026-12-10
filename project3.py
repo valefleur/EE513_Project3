@@ -499,7 +499,8 @@ ALIGN_STEP_SD = 0.05     # px per neighbor pair: cross_correlation_shift's error
 def run_align(args, state):
     """Critical-path item 5: the shift of every frame relative to a reference frame.
 
-    Reference: the frame with the most blocks neither clipped (ladder masks) nor dim. Each frame
+    Reference: the frame that carries the merge, the longest unclipped exposure on the most blocks
+    (hdr.alignment_reference), so it is not resampled. Each frame
     is measured against its one-stop neighbor (hdr.bracket_shifts) and the steps are chained out
     from the reference. Checks: Project 2's phase correlation on the same pair, rotation from the
     four quadrants, and the residual before and after. The shifts are kept in `state` for the
@@ -512,8 +513,7 @@ def run_align(args, state):
     n = STEPS["align"]
     st = load_state(args, state, verbose="planes" not in state)
     planes, frames, black, levels, K = (st[k] for k in ("planes", "frames", "black", "levels", "K"))
-    summary = hdr.bracket_summary(planes, frames, levels, black, K, clipped=st["clipped"])
-    ref = hdr.alignment_reference(summary["clipped_pct"].to_numpy(), summary["dim_pct"].to_numpy())
+    ref = hdr.alignment_reference(st["clipped"])
     pairs, shifts = hdr.bracket_shifts(planes, frames, black, levels, K, ref)
     t = frames["exposure_s"].to_numpy()
     steps = np.abs(np.arange(len(t)) - ref)
@@ -593,8 +593,11 @@ def run_merge(args, state):
     vscale = hdr.resample_variance_factor(st["shifts"])
     merged = hdr.merge_radiance(aligned, frames, black, levels, clipped, K, read_e, method=MERGE_METHOD,
                                 var_scale=vscale)
-    plain = hdr.merge_radiance(aligned, frames, black, levels, clipped, K, read_e, method="notebook",
-                               var_scale=vscale)
+    # The same merges with each frame's noise as recorded (no resampling credit): for comparing
+    # with a single frame, which the model also takes as recorded. Resampling a frame averages
+    # neighbors, lowering its noise and its resolution together, so that drop is not a merging gain.
+    recorded = hdr.merge_radiance(aligned, frames, black, levels, clipped, K, read_e, method=MERGE_METHOD)
+    plain = hdr.merge_radiance(aligned, frames, black, levels, clipped, K, read_e, method="notebook")
     consistency = hdr.frame_consistency(aligned, frames, black, levels, merged, clipped, K, read_e,
                                         var_scale=vscale)
 
@@ -619,7 +622,8 @@ def run_merge(args, state):
                "(misalignment) or something that moved.", indent=2, hang=4)
 
     # noise by brightness band: merged (both weightings) vs. the best single frame
-    rel = np.sqrt(merged["var"][1]) / np.where(merged["E"][1] > 0, merged["E"][1], np.nan)
+    rel = np.sqrt(recorded["var"][1]) / np.where(recorded["E"][1] > 0, recorded["E"][1], np.nan)
+    rel_rs = np.sqrt(merged["var"][1]) / np.where(merged["E"][1] > 0, merged["E"][1], np.nan)
     rel_nb = np.sqrt(plain["var"][1]) / np.where(plain["E"][1] > 0, plain["E"][1], np.nan)
     j = np.clip(merged["longest"], 0, None)
     z_best = np.take_along_axis(aligned[:, 1], j[None], 0)[0].astype(np.float32) - black[1]
@@ -629,18 +633,23 @@ def run_merge(args, state):
     band = np.digitize(np.log2(np.where(ok, g, lo)), edges[1:-1])
     rows, noise_rows = [], []
     for b, name in enumerate(names):
-        m = ok & (band == b) & (merged["longest"] >= 0) & np.isfinite(rel) & np.isfinite(rel_nb)
+        m = ok & (band == b) & (merged["longest"] >= 0) & np.isfinite(rel) & np.isfinite(rel_nb) & np.isfinite(rel_rs)
         r = dict(band=name, e_per_s=float(np.median(g[m]) / K), n_used=float(np.median(merged["n_used"][m])),
                  merged_pct=100 * float(np.median(rel[m])), notebook_pct=100 * float(np.median(rel_nb[m])),
-                 single_pct=100 * float(np.median(rel_single[m])))
+                 single_pct=100 * float(np.median(rel_single[m])), resampled_pct=100 * float(np.median(rel_rs[m])))
         noise_rows.append(r)
         rows.append([name, f"{r['e_per_s']:,.0f}", f"{r['n_used']:.0f}", f"{r['merged_pct']:.2f}",
-                     f"{r['notebook_pct']:.2f}", f"{r['single_pct']:.2f}"])
+                     f"{r['notebook_pct']:.2f}", f"{r['single_pct']:.2f}", f"{r['resampled_pct']:.2f}"])
     report.banner("CHECK", "6b", "predicted noise (sd / Ê, median %) by brightness band, green")
-    report.table(["band", "e- per s", "frames", "merged", "notebook", "best frame"], rows)
+    report.table(["band", "e- per s", "frames", "merged", "notebook", "best frame", "after resampling"], rows)
     report.say("merged: inverse-variance weights; notebook: sum z / sum dt (notebook A); best frame: the "
-               "longest unclipped exposure alone. Predicted from the photon transfer model (K, read noise) "
-               "per plane pixel; measured against a reference in critical path 7.", indent=2, hang=4)
+               "longest unclipped exposure alone. All three with each frame's noise as recorded, so the "
+               "gain is merging alone. after resampling: the merged map's per-pixel noise as written; "
+               "aligning averages neighbors in every frame but the reference "
+               f"({frames['file'].iloc[st['align_ref']]}), lowering noise and resolution together, so that "
+               "column is lower but not a fairer comparison. Predicted from the photon transfer model (K, "
+               "read noise) per plane pixel; measured against a reference in critical path 7.",
+               indent=2, hang=4)
 
     gains = cal.white_balance_gains(HDR_LIGHTING)[0]
     A = cal.camera_to_srgb(cal.color_matrix(HDR_LIGHTING)[0])
@@ -653,16 +662,20 @@ def run_merge(args, state):
     lf.generate_table(
         [noise["band"].tolist(), [f"{x:,.0f}" for x in noise["e_per_s"]], [f"{x:.0f}" for x in noise["n_used"]],
          [f"{x:.2f}" for x in noise["merged_pct"]], [f"{x:.2f}" for x in noise["notebook_pct"]],
-         [f"{x:.2f}" for x in noise["single_pct"]]],
-        ["Brightness band", "e$^-$/s per pixel", "Frames", "Merged (\\%)", "Notebook (\\%)", "Best frame (\\%)"],
+         [f"{x:.2f}" for x in noise["single_pct"]], [f"{x:.2f}" for x in noise["resampled_pct"]]],
+        ["Brightness band", "e$^-$/s per pixel", "Frames", "Merged (\\%)", "Notebook (\\%)", "Best frame (\\%)",
+         "After resampling (\\%)"],
         caption=f"Predicted noise (sd / $\\hat E$, median per band, green) of the ISO {st['iso']} radiance map: "
                 "inverse-variance merge, notebook A's $\\sum z / \\sum \\Delta t$, and the longest unclipped "
-                "exposure alone. From the photon transfer model; measured in Section 7.",
-        output_path=out / f"{n}_merge_noise.txt", VERBOSE=False, align="lrrrrr", label="tab:merge_noise")
+                "exposure alone, each frame's noise as recorded; and the merge's per-pixel noise after the "
+                "alignment's resampling, which lowers noise and resolution together. From the photon transfer "
+                "model; measured in Section 7.",
+        output_path=out / f"{n}_merge_noise.txt", VERBOSE=False, align="lrrrrrr", label="tab:merge_noise")
     hfig.plot_radiance(merged, rgb, frames, out / f"{n}_radiance.png", show=args.show)
     wrote(out, n, [f"radiance.hdr (linear sRGB, {rgb.shape[1]} x {rgb.shape[0]}, lighting '{HDR_LIGHTING}')",
                    "radiance_planes.npy", "radiance.png", "merge_frames.csv", "merge_noise.csv", "merge_noise.txt"])
-    return dict(aligned=aligned, clipped_aligned=clipped, merged=merged, rgb=rgb, consistency=consistency)
+    return dict(aligned=aligned, clipped_aligned=clipped, merged=merged, merged_recorded=recorded, rgb=rgb,
+                consistency=consistency)
 
 
 # The committed sample: these crops only, every frame, raw DN. No full frame and no figure of the
@@ -727,6 +740,7 @@ DR_DRAWS = 2000              # Monte Carlo draws of K and read noise for the dyn
 BAND_NAMES = ["darkest 25%", "25-50%", "50-75%", "75-99%", "brightest 1%"]
 FLAT_SHIFT_PX = 0.2          # 7e: least residual misregistration assumed anywhere (estimator error, 5b: 0.05-0.17 px)
 RESIDUAL_TILES = (4, 4)      # 7c: tiles for the local residual shift after the global registration
+CONTROL_CLIP_GUARD = 4       # 7f: px around clipped blocks left out (the Fourier shift rings there)
 FLAT_ERROR_SHARE = 0.5       # 7e: keep blocks where that shift's error is at most half the noise sd
 
 
@@ -749,7 +763,7 @@ def run_noise(args, state):
     7e  7d on flat blocks only, where the local residual shift (hdr.residual_shift_field, at least
         FLAT_SHIFT_PX) changes a block by at most FLAT_ERROR_SHARE of the noise sd.
     7f  Control: the bracket frame nearest the reference exposure, alone, against the same
-        reference on the same blocks. No merge, no resampling if it is the alignment reference.
+        reference on the same blocks, moved by an all-pass Fourier shift (no blur). No merge.
         Its ratio near the merge's: the excess comes from the comparison (registration, scene
         change, fixed pattern), not the merge. Near 1 while the merge's is not: it is the merge.
 
@@ -802,11 +816,16 @@ def run_noise(args, state):
                               "fit errors of $K$ and the read noise.",
                       output_path=out / f"{n}_dynamic_range.txt", VERBOSE=False, align="lccc", label="tab:dynamic_range")
 
-    # 7b: usable share of the scene
-    var_g = merged["var"][1]
+    # 7b: usable share of the scene. The merge's noise as recorded (no credit for the smoothing that
+    # resampling adds), like the single frames'; the share after resampling is reported beside it.
+    def usable_share(m):
+        var_g, g_ = m["var"][1], m["E"][1]
+        snr = np.where(m["ok"] & (g_ > 0), g_ / np.sqrt(np.where(var_g > 0, var_g, np.inf)), 0)
+        return float((snr >= 10).mean())
+    rec = st.get("merged_recorded", merged)
+    usable = {"merged": usable_share(rec)}
+    usable_resampled = usable_share(merged)
     g = merged["E"][1]
-    snr_merged = np.where(merged["ok"] & (g > 0), g / np.sqrt(np.where(var_g > 0, var_g, np.inf)), 0)
-    usable = {"merged": float((snr_merged >= 10).mean())}
     best = (None, -1.0)
     for j, f in enumerate(st["aligned"]):
         z = f[1].astype(np.float32) - black[1]
@@ -816,8 +835,10 @@ def run_noise(args, state):
         if share > best[1]:
             best = (j, share)
     report.banner("CHECK", "7b", "share of the scene usable: not clipped and SNR >= 10 (green, per pixel)")
+    usable["merged_after_resampling"] = usable_resampled
     report.say(f"Best single frame: {frames['file'].iloc[best[0]]} ({hfig.shutter_label(t[best[0]])}), "
-               f"{100 * best[1]:.1f}% of blocks. Merged: {100 * usable['merged']:.1f}%. Ê spans "
+               f"{100 * best[1]:.1f}% of blocks. Merged: {100 * usable['merged']:.1f}% (noise as recorded; "
+               f"{100 * usable_resampled:.1f}% after resampling). Ê spans "
                f"{np.log2(np.percentile(g[merged['ok'] & (g > 0)], 99.9) / np.percentile(g[merged['ok'] & (g > 0)], 0.1)):.1f}"
                f" stops (0.1-99.9 percentile) against one frame's {dr_rows[0]['single']:.2f} at SNR >= 1.",
                indent=2, hang=4)
@@ -990,13 +1011,20 @@ def run_noise(args, state):
                       label="tab:reference_flat")
     # 7f: control. The bracket frame nearest the reference exposure, alone, on the same blocks: what the
     # comparison itself adds (registration, scene change between shoots, fixed pattern), with no merge.
-    fj = st["aligned"][j_ref]
-    scale_j = float(hdr.resample_variance_factor(st["shifts"])[j_ref])
+    # The raw frame is moved onto the merge's grid by the all-pass Fourier shift, not the bilinear one
+    # of the merge: no blur and its noise as recorded (variance factor 1). Fourier shifting rings next
+    # to clipped pixels, so blocks within CONTROL_CLIP_GUARD px of clipping are left out.
+    sx, sy = st["shifts"][j_ref]
+    raw = st["planes"][j_ref]
+    gpl = [bu.undo_shift(raw[c_].astype(np.float32), sx, sy, bu.FOURIER) if (sx or sy) else raw[c_].astype(np.float32)
+           for c_ in (1, 2)]
+    scale_j = 1.0
     k_t = t_ref / t[j_ref]
-    pred_1 = ((fj[1].astype(np.float32) - black[1]) + (fj[2].astype(np.float32) - black[2])) / 2 * k_t
+    pred_1 = ((gpl[0] - black[1]) + (gpl[1] - black[2])) / 2 * k_t
     var_1 = scale_j * sum(K * np.clip(merged["E"][c_] * t[j_ref], 0, None) + c for c_ in (1, 2)) / 4 \
         * (1 + G1G2_RHO) * k_t ** 2
-    use_1 = ~st["clipped_aligned"][j_ref]
+    guard = np.ones((2 * CONTROL_CLIP_GUARD + 1,) * 2, np.uint8)
+    use_1 = ~cv2.dilate(st["clipped_aligned"][j_ref].astype(np.uint8), guard).astype(bool)
     ctl = hdr.compare_to_reference(pred_1, R, var_1, var_R, np.where(use_1, bands, -1))
     ctl_flat = hdr.compare_to_reference(pred_1, R_odd, var_1, var_odd, np.where(use_1 & flat, bands, -1))
     ctl["band"] = [BAND_NAMES[b] for b in ctl["band"]]
@@ -1018,8 +1046,9 @@ def run_noise(args, state):
                    "-" if not np.isfinite(r.flat_ratio) else f"{r.flat_ratio:.2f} [{r.flat_lo:.2f},{r.flat_hi:.2f}]",
                    f"{r.merge_ratio:.2f}", fmt(r.merge_flat_ratio, 2)] for r in c7f.itertuples()])
     shift_j = st["shifts"][j_ref]
-    report.say(f"The same bands, blocks and reference as 7d/7e, with one frame in place of the merge (shifted "
-               f"({shift_j[0]:+.2f}, {shift_j[1]:+.2f}) px, variance factor {scale_j:.2f}; x {k_t:.3g} to the reference "
+    report.say(f"The same bands, blocks and reference as 7d/7e, with one frame in place of the merge (moved "
+               f"({-shift_j[0]:+.2f}, {-shift_j[1]:+.2f}) px by an all-pass Fourier shift: no blur, noise as recorded; "
+               f"blocks within {CONTROL_CLIP_GUARD} px of clipping left out; x {k_t:.3g} to the reference "
                "exposure). Its own noise model: shot + read, per pixel. Ratios near the merge's: the excess is in "
                "the comparison (registration, scene change between the shoots, fixed pattern: the frame and the "
                "reference see each point with different pixels), not the merge. Near 1 while the merge's are not: "
@@ -1636,8 +1665,7 @@ def run_speed(args, state):
         ctx["clipped"] = hdr.ladder_clipped_masks(ctx["planes"], ctx["frames"], levels, black, K, read_e)
 
     def align(ctx):
-        summary = hdr.bracket_summary(ctx["planes"], ctx["frames"], levels, black, K, clipped=ctx["clipped"])
-        ref = hdr.alignment_reference(summary["clipped_pct"].to_numpy(), summary["dim_pct"].to_numpy())
+        ref = hdr.alignment_reference(ctx["clipped"])
         _, ctx["shifts"] = hdr.bracket_shifts(ctx["planes"], ctx["frames"], black, levels, K, ref)
         ctx["aligned"] = hdr.align_planes(ctx["planes"], ctx["shifts"])
 
