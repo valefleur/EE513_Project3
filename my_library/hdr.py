@@ -14,6 +14,10 @@ Attribution: clip_level and the clipped / dim marking are adapted from Professor
 clip_level and marked, extended here to the four Bayer planes and to per-frame reporting.
 Written with help from Claude Opus 5.5 (Anthropic).
 """
+import os
+import platform
+import subprocess
+import time
 import warnings
 from pathlib import Path
 
@@ -1587,3 +1591,72 @@ def compare_to_reference(pred, R, var_pred, var_R, bands, n_boot=1000, tile=32, 
                          reference_pct=100 * np.sqrt(g.vr.sum() / g.n.sum()) / (g.r.sum() / g.n.sum()),
                          ratio=ratio, ratio_lo=lo[3], ratio_hi=hi[3]))
     return pd.DataFrame(rows)
+
+
+# ---------------------------------------------------------------------------- speed
+
+def cpu_model():
+    """Best available CPU name: sysctl on macOS, /proc/cpuinfo on Linux, platform.processor() otherwise.
+
+    From Project 2 (my_library/onnx_export.py, _cpu_model), without its onnxruntime import.
+    """
+    try:
+        if platform.system() == "Darwin":
+            return subprocess.run(["sysctl", "-n", "machdep.cpu.brand_string"], capture_output=True, text=True,
+                                  timeout=5).stdout.strip() or platform.processor()
+        if platform.system() == "Linux":
+            with open("/proc/cpuinfo") as f:
+                for line in f:
+                    if line.lower().startswith("model name"):
+                        return line.split(":", 1)[1].strip()
+    except (OSError, subprocess.SubprocessError):
+        pass
+    return platform.processor() or platform.machine()
+
+
+def machine_description():
+    """What a timing belongs to: CPU, logical cores, OS, machine, Python, NumPy and OpenCV versions."""
+    return {"cpu": cpu_model(), "logical_cores": os.cpu_count(), "os": f"{platform.system()} {platform.release()}",
+            "machine": platform.machine(), "python": platform.python_version(), "numpy": np.__version__,
+            "opencv": cv2.__version__}
+
+
+def time_pipeline(stages, repeats=3, clock=time.perf_counter):
+    """Wall time of each stage of a pipeline over repeated runs, the first run discarded.
+
+    Each run calls every stage in order with one shared dict (a stage reads what earlier stages
+    put there). The first run is a warm-up (file cache, memory allocation, imports, OpenCV's
+    thread pool) and is not counted; the next `repeats` are. Per stage and for the total:
+    mean, sample sd (ddof = 1; 0 for one repeat), min and max, in seconds, and each stage's share
+    of the mean total.
+
+    Parameters
+    ----------
+    stages : list of (name, callable(ctx: dict) -> None).
+    repeats : counted runs, >= 1.
+
+    Returns
+    -------
+    (summary DataFrame: stage, mean_s, sd_s, min_s, max_s, share; the last row is "total"),
+    (raw DataFrame: run, stage, seconds, counted).
+    """
+    rows = []
+    for run in range(repeats + 1):
+        ctx = {}
+        for name, fn in stages:
+            t0 = clock()
+            fn(ctx)
+            rows.append(dict(run=run, stage=name, seconds=clock() - t0, counted=run > 0))
+    raw = pd.DataFrame(rows)
+    kept = raw[raw["counted"]]
+    per_run = kept.groupby("run")["seconds"].sum()
+    out = []
+    for name, _ in stages:
+        x = kept.loc[kept["stage"] == name, "seconds"]
+        out.append(dict(stage=name, mean_s=x.mean(), sd_s=x.std(ddof=1) if len(x) > 1 else 0.0,
+                        min_s=x.min(), max_s=x.max()))
+    out.append(dict(stage="total", mean_s=per_run.mean(), sd_s=per_run.std(ddof=1) if len(per_run) > 1 else 0.0,
+                    min_s=per_run.min(), max_s=per_run.max()))
+    summary = pd.DataFrame(out)
+    summary["share"] = summary["mean_s"] / per_run.mean()
+    return summary, raw

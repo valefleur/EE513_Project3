@@ -1090,3 +1090,57 @@ def test_localtone_step_end_to_end(monkeypatch, tmp_path, capsys):
     assert (dk["range_kept"] > 0).all()
     printed = capsys.readouterr().out.splitlines()
     assert max(len(line) for line in printed) <= 95, max(printed, key=len)
+
+
+def test_time_pipeline_discards_the_first_run_and_sums_stages():
+    ticks = iter(range(10_000))
+    clock = lambda: float(next(ticks))                     # every call advances 1 s
+    calls = []
+    stages = [("a", lambda ctx: (calls.append("a"), ctx.update(x=1))), ("b", lambda ctx: calls.append(ctx["x"]))]
+    summary, raw = hdr.time_pipeline(stages, repeats=3, clock=clock)
+    assert calls == ["a", 1] * 4                            # warm-up + 3 counted runs, ctx shared within a run
+    assert raw["counted"].sum() == 6 and not raw.loc[raw["run"] == 0, "counted"].any()
+    s = summary.set_index("stage")
+    assert np.allclose(s.loc[["a", "b"], "mean_s"], 1.0) and np.allclose(s.loc["total", "mean_s"], 2.0)
+    assert np.isclose(s.loc["a", "share"], 0.5) and s.loc["a", "sd_s"] == 0
+    m = hdr.machine_description()
+    assert m["logical_cores"] >= 1 and m["cpu"] and m["opencv"] == cv2.__version__
+
+
+def test_image_crops_shift_by_the_sample_origin_and_drop_what_does_not_fit():
+    state = {"planes": np.zeros((3, 4, 60, 80), np.uint16), "origin": (100, 40)}    # image 120 x 160
+    crops = {"inside": (110, 60, 50, 50), "outside": (0, 0, 50, 50), "too far": (200, 60, 50, 50)}
+    assert project3.image_crops(state, crops) == {"inside": (10, 20, 50, 50)}
+    full = {"planes": np.zeros((3, 4, 60, 80), np.uint16)}
+    assert project3.image_crops(full, crops) == {"outside": (0, 0, 50, 50)}
+
+
+def test_data_sample_runs_the_pipeline_and_speed_on_the_committed_crop(monkeypatch, tmp_path, capsys):
+    """One-command reproduction: --sample writes the crop, --data sample runs every step that can run
+    on it (align, merge, noise, tone maps, fusion), and --speed times the pipeline on it."""
+    planes, frames = focus_bracket()
+    fake_bracket(monkeypatch, planes, list(frames["exposure_s"]))
+    monkeypatch.setattr(project3, "SAMPLE_CROPS", {"ornament_zoom": (20, 20, 100, 120)})
+    monkeypatch.setattr(project3, "TONEMAP_CROPS", {"ornament_zoom": (40, 40, 60, 60), "elsewhere": (200, 0, 40, 40)})
+    sample = tmp_path / "sample"
+    assert project3.main(["--sample", "--output", str(tmp_path / "full"), "--bracket-dir", "Bracket_X",
+                          "--sample-dir", str(sample)]) == 0
+    out = tmp_path / "out"
+    assert project3.main(["--data", "sample", "--output", str(out), "--bracket-dir", "Bracket_X",
+                          "--sample-dir", str(sample)]) == 0
+    for step, name in (("merge", "radiance.hdr"), ("noise", "dynamic_range.csv"), ("tonemap", "reinhard.png"),
+                       ("tonemap", "reinhard_ornament_zoom.png"), ("fusion", "fused.png"),
+                       ("localtone", "local.png"), ("localtone", "virtual_exposures_ornament_zoom.png")):
+        assert (StepOut(out, step) / name).stat().st_size > 0, (step, name)
+    assert not (StepOut(out, "tonemap") / "reinhard_elsewhere.png").exists()      # outside the sample
+    assert not (StepOut(out, "noise") / "reference_check.csv").exists()          # no reference burst
+    assert project3.main(["--data", "sample", "--speed", "--repeats", "1", "--output", str(out),
+                          "--bracket-dir", "Bracket_X", "--sample-dir", str(sample)]) == 0
+    sp = pd.read_csv(StepOut(out, "speed") / "speed.csv").set_index("stage")
+    assert {"load", "align", "local tone map", "Mertens fusion (baseline)"} <= set(sp.index)
+    ship = sp.loc["shipped, end to end", "mean_s"]
+    assert np.isclose(ship, sp.loc[["load", "clip masks", "align", "merge + color", "local tone map"], "mean_s"].sum())
+    with pytest.raises(SystemExit):
+        project3.main(["--data", "sample", "--linearity", "--output", str(out), "--sample-dir", str(sample)])
+    printed = capsys.readouterr().out.splitlines()
+    assert max(len(line) for line in printed) <= 95, max(printed, key=len)

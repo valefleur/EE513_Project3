@@ -68,6 +68,7 @@ BRACKET_SET_NAMES = ["Bracket_at_Dusk_ISO10000", "Bracket_Dark_ISO200", "Bracket
                      "Bracket_Dark_ISO400_Handheld", "Bracket_Dark_ISO1000", "Bracket_Dark_ISO2000"]
 DEFAULT_BRACKET = PROJECT3_IMAGES / "Reshoot_ISO200/Bracket1"   # Q3: ISO 200 has a PTC and dark frames
 DEFAULT_OUTPUT = Path("output/project3")
+SAMPLE_OUTPUT = Path("output/project3_sample")     # --data sample writes here unless --output is given
 # Every input must come from the Project 1 camera (LensModel in the DNG).
 EXPECTED_LENS = "iPhone 16 Pro Max back camera 6.765mm f/1.78"
 # Fallback black level if calibration/ has no dark frames: Project 1's measured value (Q13).
@@ -157,6 +158,39 @@ def fmt(x, digits=1):
     return "-" if np.isnan(x) else f"{x:.{digits}f}"
 
 
+SAMPLE_STEPS = ["align", "merge", "noise", "tonemap", "fusion", "localtone"]   # what runs on a sample crop
+
+
+def sample_path(args):
+    """The committed crop for --data sample: <sample-dir>/<bracket folder name>_<sample-crop>.npy, or
+    the only *_<sample-crop>.npy there."""
+    path = args.sample_dir / f"{args.bracket_dir.name}_{args.sample_crop}.npy"
+    if path.exists():
+        return path
+    found = sorted(args.sample_dir.glob(f"*_{args.sample_crop}.npy"))
+    if len(found) != 1:
+        raise SystemExit(f"--data sample: no single *_{args.sample_crop}.npy in {report.rel(args.sample_dir)} "
+                         f"({len(found)} found); write one with --sample")
+    return found[0]
+
+
+def image_crops(state, crops=None):
+    """Crops (sensor (row, col, h, w), default TONEMAP_CROPS) in the loaded image's pixels, those that fit.
+
+    The full bracket's image is the sensor, so nothing moves; a committed sample starts at
+    state["origin"] (sensor pixels), so each crop is shifted by it and kept only if it lies inside
+    the sample. Image = demosaiced planes: 2 x the plane size.
+    """
+    r_off, c_off = state.get("origin", (0, 0))
+    H, W = 2 * state["planes"].shape[2], 2 * state["planes"].shape[3]
+    out = {}
+    for name, (r, c, h, w) in (TONEMAP_CROPS if crops is None else crops).items():
+        r, c = r - r_off, c - c_off
+        if r >= 0 and c >= 0 and r + h <= H and c + w <= W:
+            out[name] = (r, c, h, w)
+    return out
+
+
 def load_state(args, state, verbose=True):
     """Load the bracket and its calibration once; later steps reuse them from `state`.
 
@@ -165,11 +199,18 @@ def load_state(args, state, verbose=True):
     """
     if "planes" in state:
         return state
-    paths = meta.get_image_paths(args.bracket_dir)
-    if not paths:
-        raise SystemExit(f"no raw files in {report.rel(args.bracket_dir)}")
-    lens = check_lens(paths, args.expected_lens)
-    planes, frames = hdr.load_bracket(paths)
+    if args.data == "sample":
+        path = sample_path(args)
+        planes, frames, info = hdr.load_bracket_sample(path)
+        paths, lens, source = [None], info.get("lens_model", "lens not recorded"), path
+        origin = tuple(2 * v for v in info["plane_origin_row_col"])        # sensor pixels
+    else:
+        paths = meta.get_image_paths(args.bracket_dir)
+        if not paths:
+            raise SystemExit(f"no raw files in {report.rel(args.bracket_dir)}")
+        lens = check_lens(paths, args.expected_lens)
+        planes, frames = hdr.load_bracket(paths)
+        source, origin = args.bracket_dir, (0, 0)
     iso, white = int(frames["iso"].iloc[0]), float(frames["white_level"].iloc[0])
     calib = cal.load_calibration()
     black, black_src = cal.black_levels(calib, iso, BLACK_LEVEL_DN)
@@ -179,11 +220,11 @@ def load_state(args, state, verbose=True):
     # Clipping from the whole bracket (Q17, Q22): what the merge must not use.
     clipped = hdr.ladder_clipped_masks(planes, frames, levels, black, K, read_e)
     state.update(planes=planes, frames=frames, black=black, levels=levels, K=K,
-                 read_e=read_e, iso=iso, white=white, clipped=clipped)
+                 read_e=read_e, iso=iso, white=white, clipped=clipped, origin=origin, paths=paths)
     t = frames["exposure_s"].to_numpy()
     if verbose:
         steps = np.log2(t[1:] / t[:-1])
-        report.say(f"Bracket: {report.rel(args.bracket_dir)}, {len(frames)} frames, ISO {iso}, {lens}",
+        report.say(f"Bracket: {report.rel(source)}, {len(frames)} frames, ISO {iso}, {lens}",
                    indent=2, hang=4)
         report.say(f"Shutter {hfig.shutter_label(t[0])} to {hfig.shutter_label(t[-1])}: "
                    f"{np.log2(t[-1] / t[0]):.1f} stops; spacing {steps.min():.2f} to {steps.max():.2f} stops",
@@ -776,7 +817,7 @@ def run_noise(args, state):
     pd.DataFrame(dict(source=list(usable), share=list(usable.values()))).to_csv(out / f"{n}_usable.csv", index=False)
 
     # 7c: the reference burst
-    paths = meta.get_image_paths(args.reference_dir)
+    paths = [] if args.data == "sample" else meta.get_image_paths(args.reference_dir)
     if not paths:
         report.say(f"No reference burst in {report.rel(args.reference_dir)}: 7c and 7d skipped.", indent=2, hang=4)
         return dict(dynamic_range=dr)
@@ -1008,7 +1049,7 @@ def run_tonemap(args, state):
     cv2.imwrite(str(out / f"{n}_reinhard.png"), cv2.cvtColor(code8, cv2.COLOR_RGB2BGR))
     hfig.plot_tonemap({f"({'abc'[k]}) {n}": c["img"] for k, n, c in zip(range(3), curves, curves.values())},
                       {n: c["f"] for n, c in curves.items()}, Y, out / f"{n}_tonemap.png", show=args.show)
-    for name, (r0, c0, hh, ww) in TONEMAP_CROPS.items():
+    for name, (r0, c0, hh, ww) in image_crops(state).items():
         if r0 + hh > Y.shape[0] or c0 + ww > Y.shape[1]:
             report.say(f"Crop {name} ({r0}, {c0}, {hh}, {ww}) is outside the {Y.shape[0]} x {Y.shape[1]} image; "
                        "skipped.", indent=2, hang=4)
@@ -1029,7 +1070,7 @@ def run_tonemap(args, state):
                                   "set for the lights keeps the bulbs' color and detail but leaves the rest dark; set for the room it "
                                   "shows the room and burns the bulbs out; Reinhard's curve shows both, with little "
                                   "contrast left in the brightest areas.", show=args.show)
-    crops = [f"{kind}_{c}.png" for c in TONEMAP_CROPS for kind in ("tonemap", "reinhard")
+    crops = [f"{kind}_{c}.png" for c in image_crops(state) for kind in ("tonemap", "reinhard")
              if (out / f"{n}_reinhard_{c}.png").exists()]
     wrote(out, n, ["reinhard.png", "tonemap.png", "tonemap.csv", "tonemap.txt", *crops])
     return dict(tonemap=tm["rgb"], tonemap_check=res)
@@ -1117,17 +1158,16 @@ def run_fusion(args, state):
     cv2.imwrite(str(out / f"{n}_fused.png"), cv2.cvtColor(code8, cv2.COLOR_RGB2BGR))
     labels = [hfig.shutter_label(x) for x in t]
     h, w = res["fused"].shape[:2]
-    zr, zc, zh, zw = FUSION_ZOOM
-    zoom = FUSION_ZOOM if zr + zh <= h and zc + zw <= w else (0, 0, min(h, 256), min(w, 256))
+    zoom = image_crops(st, {"zoom": FUSION_ZOOM}).get("zoom", (0, 0, min(h, 256), min(w, 256)))
     hfig.plot_fusion(res, labels, zoom, out / f"{n}_fusion.png", show=args.show)
-    crops_fig = hfig.plot_fusion_crops(res, labels, {n.replace("_", " "): c for n, c in TONEMAP_CROPS.items()},
+    crops_fig = hfig.plot_fusion_crops(res, labels, {n.replace("_", " "): c for n, c in image_crops(st).items()},
                                        out / f"{n}_fusion_crops.png", show=args.show)
     reinhard = st.get("tonemap")
     if reinhard is None:
         reinhard = hdr.reinhard_global(st["rgb"], TONEMAP_KEY, TONEMAP_WHITE)["rgb"]
     reinhard = psu.linear_to_srgb(reinhard)
     written = []
-    for name, (r0, c0, hh, ww) in TONEMAP_CROPS.items():
+    for name, (r0, c0, hh, ww) in image_crops(st).items():
         if r0 + hh > h or c0 + ww > w:
             continue
         win = np.s_[r0:r0 + hh, c0:c0 + ww]
@@ -1249,7 +1289,7 @@ def run_localtone(args, state):
                            "lose their local contrast. Local: the radiance map exposed several times in software and "
                            "fused band by band, so each area keeps the contrast of the exposure that shows it best "
                            "while large areas are pulled toward mid-gray.", show=args.show)
-    crops_fig = hfig.plot_methods_grid(enc, {c.replace("_", " "): v for c, v in TONEMAP_CROPS.items()},
+    crops_fig = hfig.plot_methods_grid(enc, {c.replace("_", " "): v for c, v in image_crops(st).items()},
                                        out / f"{n}_localtone_crops.png",
                                        "Crops of the same radiance map under a global tone curve (Reinhard), a local "
                                        "tone map (virtual exposures of the radiance map, fused band by band), and "
@@ -1261,7 +1301,7 @@ def run_localtone(args, state):
                            f"{LOCAL_STEP:g} stops apart, clipped at 1 and gamma-encoded, from the one that shows the "
                            "lights to the one that shows the shadows.", max_px=500, show=args.show)
     written = []
-    for name, (r0, c0, hh, ww) in TONEMAP_CROPS.items():
+    for name, (r0, c0, hh, ww) in image_crops(st).items():
         if r0 + hh <= H and c0 + ww <= W:
             cv2.imwrite(str(out / f"{n}_local_{name}.png"), cv2.cvtColor(code8[r0:r0 + hh, c0:c0 + ww],
                                                                            cv2.COLOR_RGB2BGR))
@@ -1284,10 +1324,119 @@ def run_localtone(args, state):
     return dict(local=res["fused"], detail_kept=dk, virtual_exposures=vx)
 
 
+# --------------------------------------------------------------------------------------------
+# Critical path 11: speed
+# --------------------------------------------------------------------------------------------
+
+SPEED_REPEATS = 3            # counted runs after one discarded warm-up (--repeats)
+
+
+def run_speed(args, state):
+    """Critical path 11: wall time of every stage and of the shipped pipeline end to end.
+
+    The pipeline from raw files to a displayable image, stage by stage, as the steps above run it
+    but without their checks and figures: load the bracket (raw files, or the committed sample),
+    ladder clip masks, alignment (neighbor shifts chained, frames shifted), the inverse-variance
+    merge and its color rendering, then the global (Reinhard) and local (virtual exposures,
+    fused) tone maps. The Mertens fusion of the bracket, the baseline, is timed as a separate stage.
+    hdr.time_pipeline runs it args.repeats + 1 times and discards the first run; check 11a gives
+    mean +/- sd per stage, the slowest stage, the image size and the machine (hdr.machine_description).
+    The end-to-end time is load to local tone map (what I would ship); the baseline's time is
+    load, clip masks, alignment and its own fusion.
+
+    Writes to <output>/11_speed/, each name prefixed 11_: speed.csv, speed_runs.csv, speed.txt
+    (LaTeX), machine.csv.
+    """
+    st = load_state(args, state, verbose="planes" not in state)
+    out = step_dir(args, "speed")
+    n = STEPS["speed"]
+    frames, black, levels, K, read_e = (st[k] for k in ("frames", "black", "levels", "K", "read_e"))
+    gains = cal.white_balance_gains(HDR_LIGHTING)[0]
+    A = cal.camera_to_srgb(cal.color_matrix(HDR_LIGHTING)[0])
+    span = (hdr.clip_threshold(levels, black) - black).reshape(4, 1, 1)
+
+    def load(ctx):
+        if args.data == "sample":
+            ctx["planes"], ctx["frames"], _ = hdr.load_bracket_sample(sample_path(args))
+        else:
+            ctx["planes"], ctx["frames"] = hdr.load_bracket(st["paths"])
+
+    def clip_masks(ctx):
+        ctx["clipped"] = hdr.ladder_clipped_masks(ctx["planes"], ctx["frames"], levels, black, K, read_e)
+
+    def align(ctx):
+        summary = hdr.bracket_summary(ctx["planes"], ctx["frames"], levels, black, K, clipped=ctx["clipped"])
+        ref = hdr.alignment_reference(summary["clipped_pct"].to_numpy(), summary["dim_pct"].to_numpy())
+        _, ctx["shifts"] = hdr.bracket_shifts(ctx["planes"], ctx["frames"], black, levels, K, ref)
+        ctx["aligned"] = hdr.align_planes(ctx["planes"], ctx["shifts"])
+
+    def merge(ctx):
+        clipped = hdr.aligned_clipped_masks(ctx["aligned"], ctx["frames"], levels, black, K, read_e, ctx["shifts"])
+        merged = hdr.merge_radiance(ctx["aligned"], ctx["frames"], black, levels, clipped, K, read_e,
+                                    method=MERGE_METHOD, var_scale=hdr.resample_variance_factor(ctx["shifts"]))
+        ctx["rgb"] = hdr.radiance_rgb(merged["E"], gains, A)
+
+    def global_tm(ctx):
+        hdr.reinhard_global(ctx["rgb"], TONEMAP_KEY, TONEMAP_WHITE)
+
+    def local_tm(ctx):
+        hdr.local_tonemap_fusion(ctx["rgb"], TONEMAP_KEY, LOCAL_STEP)
+
+    def mertens(ctx):
+        hdr.exposure_fusion(lambda j: hdr.frame_display(ctx["aligned"][j], black, span, gains, A),
+                            len(ctx["aligned"]))
+
+    stages = [("load", load), ("clip masks", clip_masks), ("align", align), ("merge + color", merge),
+              ("global tone map", global_tm), ("local tone map", local_tm), ("Mertens fusion (baseline)", mertens)]
+    summary, raw = hdr.time_pipeline(stages, args.repeats)
+    ship = ["load", "clip masks", "align", "merge + color", "local tone map"]
+    base = ["load", "clip masks", "align", "Mertens fusion (baseline)"]
+    kept = raw[raw["counted"]]
+    for label, names in (("shipped, end to end", ship), ("baseline, end to end", base)):
+        per_run = kept[kept["stage"].isin(names)].groupby("run")["seconds"].sum()
+        summary = pd.concat([summary, pd.DataFrame([dict(stage=label, mean_s=per_run.mean(),
+                                                         sd_s=per_run.std(ddof=1) if len(per_run) > 1 else 0.0,
+                                                         min_s=per_run.min(), max_s=per_run.max(), share=np.nan)])],
+                            ignore_index=True)
+    summary = summary[summary["stage"] != "total"].reset_index(drop=True)
+    stage_rows = summary.iloc[:len(stages)]
+    shipped = stage_rows[stage_rows["stage"].isin(ship)]
+    slowest = shipped.loc[shipped["mean_s"].idxmax()]
+    ship_total = float(summary.loc[summary["stage"] == "shipped, end to end", "mean_s"].iloc[0])
+    summary = summary.drop(columns="share")
+    summary["share_of_shipped"] = np.where(summary["stage"].isin(ship), summary["mean_s"] / ship_total, np.nan)
+    machine = hdr.machine_description()
+    h, w = 2 * st["planes"].shape[2], 2 * st["planes"].shape[3]
+    report.banner("CHECK", "11a", f"speed: {args.repeats} runs after one discarded, {len(frames)} frames, "
+                                  f"{w} x {h} px")
+    report.table(["stage", "mean s", "sd s", "min s", "max s", "% of shipped"],
+                 [[r.stage, f"{r.mean_s:.2f}", f"{r.sd_s:.2f}", f"{r.min_s:.2f}", f"{r.max_s:.2f}",
+                   f"{100 * r.mean_s / ship_total:.0f}" if r.stage in ship else ""] for r in summary.itertuples()])
+    report.say(f"Slowest stage of the shipped pipeline: {slowest.stage}, {slowest.mean_s:.2f} s of "
+               f"{ship_total:.2f} s ({100 * slowest.mean_s / ship_total:.0f}%). Image {w} x {h} px (demosaiced), "
+               f"{len(frames)} frames of {st['planes'].shape[2]} x {st['planes'].shape[3]} px per Bayer plane. "
+               f"Machine: {machine['cpu']}, {machine['logical_cores']} logical cores, {machine['os']}, Python "
+               f"{machine['python']}, NumPy {machine['numpy']}, OpenCV {machine['opencv']}. Wall time "
+               "(time.perf_counter), one process, CPU only; sd over the counted runs. shipped: load to local tone "
+               "map; baseline: load, clip masks, align, Mertens fusion.", indent=2, hang=4)
+    summary.to_csv(out / f"{n}_speed.csv", index=False)
+    raw.to_csv(out / f"{n}_speed_runs.csv", index=False)
+    pd.DataFrame([machine]).to_csv(out / f"{n}_machine.csv", index=False)
+    lf.generate_table([summary["stage"].tolist(), [f"{m:.2f} $\\pm$ {d:.2f}" for m, d in zip(summary.mean_s, summary.sd_s)],
+                       [f"{100 * m / ship_total:.0f}" if s_ in ship else "" for s_, m in zip(summary.stage, summary.mean_s)]],
+                      ["Stage", "Time (s)", "Share of shipped (\\%)"],
+                      caption=f"Wall time per stage, mean $\\pm$ sd over {args.repeats} runs after a discarded "
+                              f"warm-up, {len(frames)} frames, {w} $\\times$ {h} px, on {machine['cpu']} "
+                              f"({machine['logical_cores']} logical cores), CPU only.",
+                      output_path=out / f"{n}_speed.txt", VERBOSE=False, align="lrr", label="tab:speed")
+    wrote(out, n, ["speed.csv", "speed_runs.csv", "speed.txt", "machine.csv"])
+    return dict(speed=summary)
+
+
 # Every step's output folder and files carry its number, the critical-path item it belongs to
 # (as in the check numbers: 3a, 5b, 7d, ...), so they sort in order: <output>/07_noise/07_noise.png.
 STEPS = {"bracket": "03", "crops": "03b", "linearity": "04", "align": "05", "merge": "06", "noise": "07",
-         "tonemap": "08", "fusion": "09", "localtone": "10", "sample": "11"}
+         "tonemap": "08", "fusion": "09", "localtone": "10", "speed": "11", "sample": "11b"}
 
 
 def wrote(out, n, names):
@@ -1304,8 +1453,8 @@ def step_dir(args, name):
 
 PARTS = {"bracket": run_bracket, "crops": run_crops, "linearity": run_linearity, "align": run_align,
          "merge": run_merge, "noise": run_noise, "tonemap": run_tonemap, "fusion": run_fusion,
-         "localtone": run_localtone, "sample": run_sample}
-ON_REQUEST = {"sample"}      # steps left out of a run with no step flags
+         "localtone": run_localtone, "speed": run_speed, "sample": run_sample}
+ON_REQUEST = {"sample", "speed"}   # steps left out of a run with no step flags (speed repeats the pipeline)
 
 
 def build_parser():
@@ -1328,9 +1477,17 @@ def build_parser():
                        help="Mertens exposure fusion baseline, checked against OpenCV (critical path 9)")
     steps.add_argument("--localtone", action="store_true",
                        help="local tone map: virtual exposures of the radiance map, fused (critical path 10)")
+    steps.add_argument("--speed", action="store_true",
+                       help="time every stage, end to end, over repeated runs (critical path 11)")
     steps.add_argument("--sample", action="store_true",
                        help="write the committed sample crops (only when asked)")
     p.add_argument("--sample-dir", type=Path, default=SAMPLE_DIR, help=f"default {SAMPLE_DIR}")
+    p.add_argument("--data", choices=["full", "sample"], default="full",
+                   help="full: the raw bracket in --bracket-dir; sample: the committed crop in --sample-dir "
+                        f"(runs {', '.join(SAMPLE_STEPS)}; output to {SAMPLE_OUTPUT})")
+    p.add_argument("--sample-crop", default="ornament_zoom", help="which committed crop --data sample loads")
+    p.add_argument("--repeats", type=int, default=SPEED_REPEATS,
+                   help=f"--speed: counted runs after one discarded warm-up (default {SPEED_REPEATS})")
     p.add_argument("--reference-dir", type=Path, default=REFERENCE_DIR,
                    help=f"tripod burst for the noise reference (default {REFERENCE_DIR})")
     steps.add_argument("--crops", action="store_true",
@@ -1346,8 +1503,17 @@ def build_parser():
 
 def main(argv=None):
     args = build_parser().parse_args(argv)
+    if args.data == "sample" and args.output == DEFAULT_OUTPUT:
+        args.output = SAMPLE_OUTPUT
     args.output.mkdir(parents=True, exist_ok=True)
-    chosen = [name for name in PARTS if getattr(args, name)] or [n for n in PARTS if n not in ON_REQUEST]
+    chosen = [name for name in PARTS if getattr(args, name)]
+    if args.data == "sample":
+        bad = [c for c in chosen if c not in SAMPLE_STEPS + ["speed"]]
+        if bad:
+            raise SystemExit(f"--data sample runs {', '.join(SAMPLE_STEPS)} and speed; not {', '.join(bad)} "
+                             "(they use crop positions in the full frame)")
+        chosen = chosen or SAMPLE_STEPS
+    chosen = chosen or [n for n in PARTS if n not in ON_REQUEST]
     state = {}
     for name in chosen:
         print(f"\n=================== {STEPS[name]} {name} ===================")

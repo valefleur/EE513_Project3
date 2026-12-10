@@ -201,8 +201,9 @@ finished and honestly evaluated beats an ambitious one at 60%.
     Mertens fusion of the bracket. `10_localtone.png`, `10_localtone_crops.png` (README),
     `10_virtual_exposures.png`, `10_local.png`. Durand (G4) stays an ambition. Waiting on the
     real run.
-11. ⬜ Compare outputs (part 7 plot, merged vs. fused), [[Speed measurement|speed]], the CLI,
-    the sample data, three failure crops, the [[Fabrication|fabrication]] paragraph.
+11. 🟡 Compare outputs (part 7 plot, merged vs. fused), [[Speed measurement|speed]] (patch 027,
+    `--speed`), the CLI and the sample data (patch 027, `--data sample`), three failure crops,
+    the [[Fabrication|fabrication]] paragraph.
 12. ⬜ README, report (3–4 pp), statement (1 p), resume line, one PDF with the repo URL first.
 
 ---
@@ -322,7 +323,7 @@ behind. Overhead mains lights off (Q8).
 | :----- | :------- | :--------------------------------------------------------------------------------------------------------------------------- | :------------------------------------------------- |
 | ⬜     | required | Results table: single frame, Mertens, merged + global, merged + local; DR in stops and dB, flat-region noise, local contrast | `noise_measurement.stops_to_db`, `latex_formatter` |
 | ⬜     | required | Part 7 plot: merged vs. fused (no window/room split)                                                                         | Notebook A, part 7                                 |
-| ⬜     | required | [[Speed measurement\|Speed]]: per stage and end to end, mean ± spread, first run discarded, image size, CPU, slowest stage   | Project 2 `runtime_summary`                        |
+| 🟡     | required | [[Speed measurement\|Speed]]: per stage and end to end, mean ± spread, first run discarded, image size, CPU, slowest stage (027) | Project 2 `runtime_summary`                        |
 | ⬜     | required | Three or more failure crops at full resolution (moving or blinking objects, clipping seams, halos, ghosting)                 | `burst_figures.plot_crop_panels`, `crop_figures`   |
 | ⬜     | required | [[Fabrication]] paragraph: where the merge or the tone map invents or erases detail, and how I checked                       |                                                    |
 
@@ -882,6 +883,17 @@ share of green within 20 DN of that maximum, in the 3a table. Add it?
 - 2026-12-10: Patch 026: `10_virtual_exposures_<crop>.png` for the ornament and ornament zoom:
   the crop's virtual exposures (same scale and stops as the whole image) and, on the right, the
   fused local tone map, for the README.
+- 2026-12-10: Patch 027 (critical path 11, part 1):
+  - `--data sample` runs align, merge, noise (7a, 7b), both tone maps, fusion and the local tone
+    map on the committed crop (`sample/<set>_ornament_zoom.npy`), writing to
+    `output/project3_sample/`. Crops are shifted by the sample's origin and kept if they fit.
+    The one-command reproduction is `uv run python project3.py --data sample`, once the sample
+    `.npy` is committed (Q25).
+  - `--speed` (11_speed): every stage of the shipped pipeline (load, clip masks, align, merge +
+    color, global and local tone maps) and the Mertens baseline, `--repeats` runs (default 3)
+    after a discarded warm-up; mean ± sd, slowest stage, image size, CPU (`hdr.time_pipeline`,
+    `hdr.machine_description` from Project 2). Not in the default run. The sample step's number
+    is now `11b`. 305 tests pass.
 
 ## Patch log
 
@@ -916,4 +928,5 @@ from the command line. Earlier patches all came out as `0001-...`.
 | 023  | Number every step, its output folder and its files (`07_noise/07_noise.png`)                                                          | `a0b03d3`                  |
 | 024  | Check 7e: 7d on flat blocks only (Q27); flat points in `07_noise.png`                                                                 | `ea0fb60`                  |
 | 025  | Local tone map (critical path 10): virtual exposures of the radiance map, fused; detail kept (10b)                                   | `be9ff1c`                  |
-| 026  | `10_virtual_exposures_<crop>.png`: the ornament crops' virtual exposures and the fused result (README)                             | this patch                 |
+| 026  | `10_virtual_exposures_<crop>.png`: the ornament crops' virtual exposures and the fused result (README)                             | `4542816`                  |
+| 027  | One-command run on the committed sample (`--data sample`); `--speed` (critical path 11)                                              | this patch                 |

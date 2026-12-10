@@ -892,7 +892,18 @@ figure `hdr_figures.plot_noise_dr`.
 
 ## Part 7: Speed (end-to-end time, per-stage)
 
-*(fill in)* Mean over repeated runs with spread, first run discarded, image size, laptop CPU.
+- **Decided:** time the pipeline as shipped, raw files to a displayable image: load, clip masks,
+  alignment, merge + color, global and local tone maps; the Mertens baseline as its own stage.
+  `--repeats` counted runs (default 3) after one discarded warm-up; mean ± sample sd per stage and
+  end to end; the slowest stage; image size; CPU, cores, OS, Python, NumPy, OpenCV
+  (`hdr.time_pipeline`, `hdr.machine_description`, the CPU lookup from Project 2). Wall time, one
+  process, CPU only.
+- **Rejected:** timing the steps as they run (`--merge` etc.): they include checks, figures and
+  file writes that a user of the pipeline would not run.
+- **Verification (tested):** with a fake clock, the first run is discarded, the stage times and
+  totals are exact and the context is shared within a run; on the sample, the shipped total is
+  the sum of its stages.
+- **Result:** _from the real run._
 
 ## Part 8: Failure analysis and fabrication
 
@@ -999,6 +1010,7 @@ done yet.
 | ✅ | tested | Mertens fusion, pyramids (5 tests) | `cv2.createMergeMertens`, exact pyramid rebuild | Match within 0.002 mean | Part 5 |
 | ✅ | tested | Flat-block noise check 7e (2 tests) | 0.25 px shifted merge, step edge | Excess removed on flat blocks | Part 6 |
 | ✅ | tested | Local tone map, detail kept (5 tests) | Power curves, Reinhard's slope, two-room scene | All pass | Part 4 |
+| ✅ | tested | Stage timer, sample-mode run, crop shift (3 tests) | Fake clock; end-to-end on a committed crop | All pass | Part 7 |
 
 ## Still unsure about (running list for the statement)
 
