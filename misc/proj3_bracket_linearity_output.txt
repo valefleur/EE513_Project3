@@ -1,8 +1,8 @@
 
 =================== bracket ===================
 all images from the same camera: ('iPhone 16 Pro Max back camera 6.765mm f/1.78', 6.765, 24, (256, 144))
-  Bracket: images/iPhone16/Lightroom/Project3/Bracket_Dark_ISO200, 15 frames, ISO 200, iPhone
-      16 Pro Max back camera 6.765mm f/1.78
+  Bracket: images/iPhone16/Lightroom/Project3/Reshoot_ISO200/Bracket1, 15 frames, ISO 200,
+      iPhone 16 Pro Max back camera 6.765mm f/1.78
   Shutter 1/10000 s to 1 s: 13.3 stops; spacing 0.32 to 1.06 stops
   Planes 1511 x 2015 per Bayer channel; black 527.52, 527.51, 527.51, 527.46 DN (dark frames,
       ISO 200)
@@ -26,8 +26,8 @@ all images from the same camera: ('iPhone 16 Pro Max back camera 6.765mm f/1.78'
     1/30 s        -     -     -     -
     1/15 s        -     -     -     -
     1/8 s         -     -     -     -
-    1/4 s         -     -     -  4095
-    1/2 s         -     -     -  4095
+    1/4 s         -     -     -     -
+    1/2 s         -     -     -     -
     1 s        4095     -     -  4095
     ---------  ----  ----  ----  ----
     bracket    4095  4095  4095  4095
@@ -39,42 +39,42 @@ all images from the same camera: ('iPhone 16 Pro Max back camera 6.765mm f/1.78'
   ====================================================================================
     shutter    max R  max G1  max G2  max B  near G1  near G2  near R+B  bulb G
     ---------  -----  ------  ------  -----  -------  -------  --------  ------
-    1/10000 s   4095    4091    4095   4095        7       12        40    4062
-    1/8000 s    4095    4095    4095   4095        9       15        52    4086
-    1/4000 s    4095    4095    4095   4095       22       25       101    4065
-    1/2000 s    4095    4095    4095   4095       43       53       178    4095
-    1/1000 s    4095    4095    4095   4095       72       82       332    4068
-    1/500 s     4095    4095    4095   4095      116      117       565    4080
-    1/250 s     4095    4095    4095   4095      188      182       896    4075
-    1/125 s     4095    4095    4095   4095      334      321      1382    4084
-    1/60 s      4095    4095    4095   4095      472      459      2184    4090
-    1/30 s      4095    4095    4095   4095      603      601      3238    4072
-    1/15 s      4095    4095    4095   4095      825      826      4582    4046
-    1/8 s       4095    4095    4095   4095     1167     1154      6571    4029
-    1/4 s       4095    4095    4095   4095     1981     1963     10161    4018
-    1/2 s       4095    4095    4095   4095     3684     3589     20372    4017
-    1 s         4095    4095    4095   4095    13026    12691     71474    4018
-  bulb G = largest green value within 8 plane pixels of sensor row 610, col 800.
+    1/10000 s   4095    4095    4084   4095        6        5        83    4004
+    1/8000 s    4095    4095    4095   4095        4        3       103    4013
+    1/4000 s    4095    4095    4095   4095       15       18       148    4009
+    1/2000 s    4095    4095    4095   4095       27       28       199    4039
+    1/1000 s    4095    4095    4095   4095       54       50       309    4034
+    1/500 s     4095    4095    4095   4095       75       78       490    4046
+    1/250 s     4095    4095    4095   4095      151      159       804    4068
+    1/125 s     4095    4095    4095   4095      227      230      1213    4041
+    1/60 s      4095    4095    4095   4095      294      321      1734    4037
+    1/30 s      4095    4095    4095   4095      391      393      2435    4059
+    1/15 s      4095    4095    4095   4095      507      522      3517    4052
+    1/8 s       4095    4095    4095   4095      733      777      5165    4054
+    1/4 s       4095    4095    4095   4095     1635     1843      8709    4060
+    1/2 s       4095    4095    4095   4095     3871     4204     26452    4013
+    1 s         4095    4095    4095   4095    15226    16246    103134    4013
+  bulb G = largest green value within 8 plane pixels of sensor row 840, col 825.
 
   CHECK 3d -- clipping from the whole bracket (carried up the exposure ladder and predicted)
   ==========================================================================================
     shutter    direct %  ladder %  added blocks  bulb R  bulb G  bulb B  bulb clipped %
     ---------  --------  --------  ------------  ------  ------  ------  --------------
-    1/10000 s      0.00      0.00             0    3529    4062    2724          0 -> 0
-    1/8000 s       0.00      0.02           608    4031    4086    3410         0 -> 33
-    1/4000 s       0.00      0.03           865    4032    4065    4095         1 -> 38
-    1/2000 s       0.01      0.04          1097    4032    4095    4095         7 -> 41
-    1/1000 s       0.01      0.06          1420    4033    4068    4095        12 -> 59
-    1/500 s        0.02      0.09          2024    4033    4080    4095        17 -> 76
-    1/250 s        0.03      0.13          3000    4032    4075    4095        20 -> 93
-    1/125 s        0.05      0.18          4039    4033    4084    4095        27 -> 96
-    1/60 s         0.07      0.25          5532    4033    4090    4095        44 -> 98
-    1/30 s         0.10      0.36          8148    4033    4072    4095        61 -> 99
-    1/15 s         0.14      0.50         11064    4033    4046    4095       68 -> 100
-    1/8 s          0.20      0.76         17124    4033    4029    4095       77 -> 100
-    1/4 s          0.32      1.81         45314    4032    4018    4095       79 -> 100
-    1/2 s          0.68      3.28         79103    4032    4017    4095       94 -> 100
-    1 s            2.37      7.23        147940    4032    4018    4095      100 -> 100
+    1/10000 s      0.00      0.00             0    1143    4004    1562          0 -> 0
+    1/8000 s       0.00      0.02           634    1825    4013    1742          0 -> 7
+    1/4000 s       0.00      0.04          1040    4026    4009    3295         0 -> 10
+    1/2000 s       0.01      0.06          1500    4027    4039    4095         1 -> 18
+    1/1000 s       0.01      0.08          2196    4027    4034    4095         4 -> 30
+    1/500 s        0.02      0.11          2941    4027    4046    4095         5 -> 43
+    1/250 s        0.03      0.14          3530    4027    4068    4095         7 -> 55
+    1/125 s        0.04      0.18          4228    4027    4041    4095        12 -> 63
+    1/60 s         0.05      0.22          5207    4028    4037    4095        22 -> 76
+    1/30 s         0.07      0.30          7059    4028    4059    4095        36 -> 85
+    1/15 s         0.10      0.43         10013    4028    4052    4095        46 -> 93
+    1/8 s          0.16      0.63         14515    4028    4054    4095        54 -> 96
+    1/4 s          0.30      1.58         38775    4028    4060    4095       66 -> 100
+    1/2 s          0.93      3.29         71842    4028    4013    4095       81 -> 100
+    1 s            3.32      8.67        162777    4028    4013    4095       95 -> 100
   direct: this frame alone (any plane at or above the threshold). ladder: plus blocks clipped
       in a shorter frame, and blocks a shorter frame at >= 25% of the span predicts will clip
       (its value minus 3 sd, times the exposure ratio); those are grown by 2 px for frame
@@ -85,46 +85,47 @@ all images from the same camera: ('iPhone 16 Pro Max back camera 6.765mm f/1.78'
   ==========================================================================
     file            shutter   stops  clipped %  dim %  median e-
     ------------  ---------  ------  ---------  -----  ---------
-    APC_1129.dng  1/10000 s  -13.29        0.0   99.9        0.3
-    APC_1128.dng   1/8000 s  -12.97        0.0   99.9        0.3
-    APC_1125.dng   1/4000 s  -11.97        0.0   99.8        0.3
-    APC_1124.dng   1/2000 s  -10.97        0.0   99.6        0.6
-    APC_1123.dng   1/1000 s   -9.97        0.1   99.0        0.6
-    APC_1122.dng    1/500 s   -8.97        0.1   97.9        0.9
-    APC_1121.dng    1/250 s   -7.97        0.1   95.0        1.9
-    APC_1120.dng    1/125 s   -6.97        0.2   88.5        3.5
-    APC_1115.dng     1/60 s   -5.91        0.3   70.4        6.6
-    APC_1114.dng     1/30 s   -4.91        0.4   34.1       13.3
-    APC_1111.dng     1/15 s   -3.91        0.5    8.2       26.0
-    APC_1110.dng      1/8 s   -3.00        0.8    1.3       48.8
-    APC_1109.dng      1/4 s   -2.00        1.8    0.0       98.1
-    APC_1108.dng      1/2 s   -1.00        3.3    0.0      196.0
-    APC_1107.dng        1 s    0.00        7.2    0.0      391.0
+    APC_1224.dng  1/10000 s  -13.29        0.0   99.9        0.3
+    APC_1226.dng   1/8000 s  -12.97        0.0   99.9        0.3
+    APC_1228.dng   1/4000 s  -11.97        0.0   99.9        0.3
+    APC_1231.dng   1/2000 s  -10.97        0.1   99.6        0.6
+    APC_1233.dng   1/1000 s   -9.97        0.1   99.1        0.9
+    APC_1235.dng    1/500 s   -8.97        0.1   97.7        1.9
+    APC_1237.dng    1/250 s   -7.97        0.1   93.1        3.2
+    APC_1239.dng    1/125 s   -6.97        0.2   77.0        5.7
+    APC_1241.dng     1/60 s   -5.91        0.2   40.6       11.7
+    APC_1243.dng     1/30 s   -4.91        0.3   14.1       22.8
+    APC_1245.dng     1/15 s   -3.91        0.4    4.3       45.9
+    APC_1247.dng      1/8 s   -3.00        0.6    0.4       85.5
+    APC_1249.dng      1/4 s   -2.00        1.6    0.0      171.0
+    APC_1251.dng      1/2 s   -1.00        3.3    0.0      342.9
+    APC_1253.dng        1 s    0.00        8.7    0.0      685.4
 
   CHECK 3c -- focus: sharpness of each frame vs. the next longer one (ornament crop)
   ==================================================================================
-    frame           shutter      next   pairs   edge/noise  ratio   flag
-    ------------  ---------  --------  ------  -----------  -----  -----
-    APC_1129.dng  1/10000 s  1/8000 s    2301  70.5 / 92.0   1.01     ok
-    APC_1128.dng   1/8000 s  1/4000 s    2411  36.5 / 80.2   1.00     ok
-    APC_1125.dng   1/4000 s  1/2000 s    3535  27.0 / 48.7   1.21     ok
-    APC_1124.dng   1/2000 s  1/1000 s    5256  16.7 / 41.2   0.92     ok
-    APC_1123.dng   1/1000 s   1/500 s    8735  13.9 / 20.0   1.48  check
-    APC_1122.dng    1/500 s   1/250 s   20316   9.2 / 18.1   1.15     ok
-    APC_1121.dng    1/250 s   1/125 s   46455   8.0 / 18.1   1.03     ok
-    APC_1120.dng    1/125 s    1/60 s  120190   4.5 / 10.5   1.03     ok
-    APC_1115.dng     1/60 s    1/30 s  347467    2.8 / 7.0   0.95     ok
-    APC_1114.dng     1/30 s    1/15 s  647161    2.8 / 6.1   1.05     ok
-    APC_1111.dng     1/15 s     1/8 s  768543    3.7 / 7.1   1.07     ok
-    APC_1110.dng      1/8 s     1/4 s  754638   5.2 / 10.3   1.06     ok
-    APC_1109.dng      1/4 s     1/2 s  718359   7.1 / 13.1   1.11     ok
-    APC_1108.dng      1/2 s       1 s  666541   9.7 / 17.1   1.14     ok
+    frame           shutter      next   pairs     edge/noise  ratio   flag
+    ------------  ---------  --------  ------  -------------  -----  -----
+    APC_1224.dng  1/10000 s  1/8000 s    1646  210.4 / 253.5   1.07     ok
+    APC_1226.dng   1/8000 s  1/4000 s    1748  184.2 / 335.8   1.11     ok
+    APC_1228.dng   1/4000 s  1/2000 s    1792  124.4 / 155.9   1.33  check
+    APC_1231.dng   1/2000 s  1/1000 s    3364  102.2 / 160.9   1.18     ok
+    APC_1233.dng   1/1000 s   1/500 s    8372    42.7 / 90.9   1.08     ok
+    APC_1235.dng    1/500 s   1/250 s   27767    18.1 / 37.2   1.17     ok
+    APC_1237.dng    1/250 s   1/125 s  125372     6.0 / 12.7   1.13     ok
+    APC_1239.dng    1/125 s    1/60 s  449782      2.3 / 5.6   1.02     ok
+    APC_1241.dng     1/60 s    1/30 s  773744      2.2 / 4.6   1.06     ok
+    APC_1243.dng     1/30 s    1/15 s  787798      3.4 / 6.9   1.08     ok
+    APC_1245.dng     1/15 s     1/8 s  779621      5.6 / 9.8   1.11     ok
+    APC_1247.dng      1/8 s     1/4 s  761545     7.5 / 12.9   1.19     ok
+    APC_1249.dng      1/4 s     1/2 s  716911     9.5 / 15.3   1.26  check
+    APC_1251.dng      1/2 s       1 s  599198    10.1 / 15.1   1.33  check
   ratio = noise-corrected edge contrast of a frame over the next frame's, on pixels 2 px clear
       of clipping and above 10 e- in both (1 = equally sharp; pairs with edge/noise under about
       2 read up to 20% low on simulated data). A frame that lost focus alone reads >> 1 before
       it and << 1 after it. 'check' = outside 1/1.25 to 1.25; 'low SNR' = edges under 0.5x the
       noise energy in both frames (ratio not trusted).
-  Focus: 1 pair(s) flagged: APC_1123.dng vs. APC_1122.dng. Look at focus_zoom.png.
+  Focus: 3 pair(s) flagged: APC_1228.dng vs. APC_1231.dng, APC_1249.dng vs. APC_1251.dng,
+      APC_1251.dng vs. APC_1253.dng. Look at focus_zoom.png.
   Wrote output/project3/bracket/: bracket_frames.csv, bracket_frames.txt, ceiling.csv,
       focus_ratios.csv, bracket.png, focus_frames.png, focus_zoom.png
 
@@ -134,12 +135,12 @@ all images from the same camera: ('iPhone 16 Pro Max back camera 6.765mm f/1.78'
   ========================================================================
     patch       plane   n              exponent           intercept (DN)  max res %  verdict
     ----------  -----  --  --------------------  -----------------------  ---------  -------
-    sill left      G1  15  1.001 [0.990, 1.014]  +0.024 [+0.003, +0.045]      0.239   linear
-    sill right     G1  15  1.002 [1.001, 1.010]  +0.023 [+0.002, +0.043]      0.245   linear
-    flat white     G1  15  1.002 [0.996, 1.014]  +0.077 [+0.064, +0.090]      0.936   linear
-    sill left      G2  15  1.001 [0.997, 1.008]  +0.026 [+0.008, +0.046]      0.103   linear
-    sill right     G2  15  1.002 [1.001, 1.009]  +0.024 [+0.004, +0.045]      0.244   linear
-    flat white     G2  15  1.002 [0.999, 1.013]  +0.078 [+0.066, +0.091]      0.548   linear
+    sill left      G1  15  1.003 [1.002, 1.013]  +0.031 [+0.012, +0.051]      0.119   linear
+    sill right     G1  15  1.000 [0.993, 1.008]  +0.023 [+0.000, +0.048]      0.103   linear
+    flat white     G1  15  1.002 [1.000, 1.009]  +0.038 [+0.016, +0.062]      0.158   linear
+    sill left      G2  15  1.003 [1.003, 1.013]  +0.028 [+0.009, +0.048]      0.165   linear
+    sill right     G2  15  1.000 [0.993, 1.009]  +0.023 [-0.001, +0.048]      0.110   linear
+    flat white     G2  15  1.002 [1.000, 1.009]  +0.040 [+0.018, +0.064]      0.161   linear
   n = exposures used (signal under 0.9 of the span, no clipped pixels). Exponent: slope of log
       signal vs. log time over points above 1% of the span (1 = linear). Intercept: black-level
       error in DN. max res %: largest miss of the best line through the origin, as % of the top
@@ -151,12 +152,12 @@ all images from the same camera: ('iPhone 16 Pro Max back camera 6.765mm f/1.78'
   ==========================================================================
     patch       plane   n  chi2 / dof        p  scatter %
     ----------  -----  --  ----------  -------  ---------
-    sill left      G1  15  109.4 / 13  2.5e-17       1.30
-    sill right     G1  15  103.2 / 13    4e-16       0.36
-    flat white     G1  15  279.3 / 13    5e-52       0.98
-    sill left      G2  15  103.4 / 13  3.6e-16       0.57
-    sill right     G2  15  101.1 / 13    1e-15       0.39
-    flat white     G2  15  471.5 / 13  1.7e-92       0.72
+    sill left      G1  15  215.0 / 13  1.1e-38       0.61
+    sill right     G1  15   55.1 / 13  3.9e-07       0.81
+    flat white     G1  15  302.2 / 13  8.5e-57       0.60
+    sill left      G2  15  234.9 / 13  8.7e-43       0.59
+    sill right     G2  15   60.5 / 13  4.2e-08       0.85
+    flat white     G2  15  313.2 / 13  4.2e-59       0.62
   chi2 / dof: the line against temporal noise alone (K, read noise, S = 0.59, patch size).
       Small p: the frames scatter more than noise allows (drift, flicker, exposure-time error,
       or curvature). scatter %: the extra relative scatter per frame that makes chi2 = dof; it
@@ -166,14 +167,14 @@ all images from the same camera: ('iPhone 16 Pro Max back camera 6.765mm f/1.78'
   ======================================================================
     patch       plane  worst %      at  DN above black  points
     ----------  -----  -------  ------  --------------  ------
-    sill left      G1     -0.9   1/8 s             118       6
-    sill right     G1     -0.7  1/30 s              28       6
-    flat white     G1     -1.6  1/15 s              53       6
-    sill left      G2     -0.8   1/8 s             118       6
-    sill right     G2     -0.7  1/30 s              28       6
-    flat white     G2     -1.4  1/15 s              53       6
-  Responsivity, sill left, G1, 6 frames at least 20 DN above black: scatter 0.33% (std),
-      Spearman rho vs. exposure +0.31. Capture order vs. exposure: rho -1.00, so drift and an
+    sill left      G1     -1.1  1/30 s              37       6
+    sill right     G1     -0.5   1/8 s             123       6
+    flat white     G1      1.0  1/60 s              22       7
+    sill left      G2     -1.1  1/30 s              37       6
+    sill right     G2     -0.5  1/30 s              33       6
+    flat white     G2     -1.0   1/8 s             160       7
+  Responsivity, sill left, G1, 6 frames at least 20 DN above black: scatter 0.42% (std),
+      Spearman rho vs. exposure +0.94. Capture order vs. exposure: rho +1.00, so drift and an
       exposure-dependent error cannot be told apart here.
   Wrote output/project3/linearity/: linearity_loglog.png, linearity_error.png,
       linearity_fits.csv, linearity_fits.txt, linearity_levels.csv, linearity_responsivity.csv

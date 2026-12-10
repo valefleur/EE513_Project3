@@ -1,8 +1,8 @@
 
 =================== noise ===================
 all images from the same camera: ('iPhone 16 Pro Max back camera 6.765mm f/1.78', 6.765, 24, (256, 144))
-  Bracket: images/iPhone16/Lightroom/Project3/Bracket_Dark_ISO200, 15 frames, ISO 200, iPhone
-      16 Pro Max back camera 6.765mm f/1.78
+  Bracket: images/iPhone16/Lightroom/Project3/Reshoot_ISO200/Bracket1, 15 frames, ISO 200,
+      iPhone 16 Pro Max back camera 6.765mm f/1.78
   Shutter 1/10000 s to 1 s: 13.3 stops; spacing 0.32 to 1.06 stops
   Planes 1511 x 2015 per Bayer channel; black 527.52, 527.51, 527.51, 527.46 DN (dark frames,
       ISO 200)
@@ -14,20 +14,20 @@ all images from the same camera: ('iPhone 16 Pro Max back camera 6.765mm f/1.78'
   ===================================================================
     pair                       dx      dy  phase corr. diff  rotation (deg)  RMS before   after
     ---------------------  ------  ------  ----------------  --------------  ----------  ------
-    1/10000 s -> 1/8000 s  +0.080  -0.120             0.023          +0.002      0.0021  0.0012
-    1/8000 s -> 1/4000 s   +0.040  +0.010             0.037          -0.000      0.0014  0.0013
-    1/4000 s -> 1/2000 s   +0.130  +0.010             0.059          +0.000      0.0052  0.0042
-    1/2000 s -> 1/1000 s   -0.340  -0.040             0.087          -0.006      0.0075  0.0041
-    1/1000 s -> 1/500 s    +0.560  +0.120             0.186          +0.030      0.0250  0.0193
-    1/500 s -> 1/250 s     +0.660  -0.170             0.032          +0.006      0.0176  0.0095
-    1/250 s -> 1/125 s     +0.040  -0.050             0.100          +0.004      0.0117  0.0117
-    1/125 s -> 1/60 s      -0.030  -0.970             0.102          +0.003      0.0458  0.0222
-    1/60 s -> 1/30 s       -0.120  -0.150             0.116          -0.004      0.0359  0.0329
-    1/30 s -> 1/15 s       +0.180  -0.190             0.085          -0.006      0.0398  0.0358
-    1/15 s -> 1/8 s        -0.260  +0.060             0.017          +0.009      0.0553  0.0547
-    1/8 s -> 1/4 s         -0.130  -0.160             0.106          -0.008      0.0419  0.0377
-    1/4 s -> 1/2 s         -0.230  -0.070             0.118          -0.000      0.0260  0.0208
-    1/2 s -> 1 s           -0.430  -0.040             0.076          +0.004      0.0807  0.0740
+    1/10000 s -> 1/8000 s  -0.280  +0.070             0.086          -0.006      0.0043  0.0020
+    1/8000 s -> 1/4000 s   -0.440  -0.150             0.061          -0.006      0.0056  0.0018
+    1/4000 s -> 1/2000 s   -2.320  -0.240             0.114          -0.046      0.0328  0.0083
+    1/2000 s -> 1/1000 s   -1.610  -0.020             0.050          -0.059      0.0246  0.0052
+    1/1000 s -> 1/500 s    -0.400  -0.100             0.049          -0.012      0.0086  0.0043
+    1/500 s -> 1/250 s     -0.370  -0.060             0.090          -0.004      0.0111  0.0070
+    1/250 s -> 1/125 s     -0.190  -0.060             0.072          -0.003      0.0127  0.0108
+    1/125 s -> 1/60 s      -0.260  -0.040             0.056          -0.001      0.0259  0.0236
+    1/60 s -> 1/30 s       -0.380  -0.090             0.017          -0.001      0.0426  0.0381
+    1/30 s -> 1/15 s       -0.040  -0.070             0.022          -0.001      0.0333  0.0329
+    1/15 s -> 1/8 s        -0.160  -0.040             0.049          -0.002      0.0323  0.0306
+    1/8 s -> 1/4 s         -0.050  -0.040             0.012          -0.002      0.0242  0.0237
+    1/4 s -> 1/2 s         -0.240  -0.060             0.110          -0.004      0.0252  0.0213
+    1/2 s -> 1 s           -1.150  -0.190             0.084          -0.013      0.0620  0.0229
   dx right +, dy down +, in Bayer-plane pixels (1 = 2 sensor px). Main estimate: plain cross-
       correlation on both frames clamped to their common valid light range. Phase corr. diff:
       largest |difference| from Project 2's phase correlation on the same images (simulated:
@@ -35,54 +35,54 @@ all images from the same camera: ('iPhone 16 Pro Max back camera 6.765mm f/1.78'
       Rotation: clockwise +, from the four quadrants. RMS: smoothed difference of the pair
       before and after undoing the shift.
 
-  CHECK 5b -- shift of each frame vs. the reference, 1/4 s (APC_1109.dng)
+  CHECK 5b -- shift of each frame vs. the reference, 1/8 s (APC_1247.dng)
   =======================================================================
     file            shutter      dx      dy  |shift|  +/- (expected)
     ------------  ---------  ------  ------  -------  --------------
-    APC_1129.dng  1/10000 s  -0.810  +1.650    1.838           0.173
-    APC_1128.dng   1/8000 s  -0.730  +1.530    1.695           0.166
-    APC_1125.dng   1/4000 s  -0.690  +1.540    1.688           0.158
-    APC_1124.dng   1/2000 s  -0.560  +1.550    1.648           0.150
-    APC_1123.dng   1/1000 s  -0.900  +1.510    1.758           0.141
-    APC_1122.dng    1/500 s  -0.340  +1.630    1.665           0.132
-    APC_1121.dng    1/250 s  +0.320  +1.460    1.495           0.122
-    APC_1120.dng    1/125 s  +0.360  +1.410    1.455           0.112
-    APC_1115.dng     1/60 s  +0.330  +0.440    0.550           0.100
-    APC_1114.dng     1/30 s  +0.210  +0.290    0.358           0.087
-    APC_1111.dng     1/15 s  +0.390  +0.100    0.403           0.071
-    APC_1110.dng      1/8 s  +0.130  +0.160    0.206           0.050
-    APC_1109.dng      1/4 s  +0.000  +0.000    0.000           0.000
-    APC_1108.dng      1/2 s  -0.230  -0.070    0.240           0.050
-    APC_1107.dng        1 s  -0.660  -0.110    0.669           0.071
-  Largest shift 1.84 plane px (3.68 sensor px) at 1/10000 s; largest pair rotation +0.030 deg
-      (1/1000 s -> 1/500 s). +/- (expected) = 0.05 px x sqrt(steps from the reference), the
+    APC_1224.dng  1/10000 s  +6.450  +0.800    6.499           0.166
+    APC_1226.dng   1/8000 s  +6.170  +0.870    6.231           0.158
+    APC_1228.dng   1/4000 s  +5.730  +0.720    5.775           0.150
+    APC_1231.dng   1/2000 s  +3.410  +0.480    3.444           0.141
+    APC_1233.dng   1/1000 s  +1.800  +0.460    1.858           0.132
+    APC_1235.dng    1/500 s  +1.400  +0.360    1.446           0.122
+    APC_1237.dng    1/250 s  +1.030  +0.300    1.073           0.112
+    APC_1239.dng    1/125 s  +0.840  +0.240    0.874           0.100
+    APC_1241.dng     1/60 s  +0.580  +0.200    0.614           0.087
+    APC_1243.dng     1/30 s  +0.200  +0.110    0.228           0.071
+    APC_1245.dng     1/15 s  +0.160  +0.040    0.165           0.050
+    APC_1247.dng      1/8 s  +0.000  +0.000    0.000           0.000
+    APC_1249.dng      1/4 s  -0.050  -0.040    0.064           0.050
+    APC_1251.dng      1/2 s  -0.290  -0.100    0.307           0.071
+    APC_1253.dng        1 s  -1.440  -0.290    1.469           0.087
+  Largest shift 6.50 plane px (13.00 sensor px) at 1/10000 s; largest pair rotation -0.059 deg
+      (1/2000 s -> 1/1000 s). +/- (expected) = 0.05 px x sqrt(steps from the reference), the
       chain's simulated error.
   Wrote output/project3/align/: alignment.png, alignment.txt, alignment_pairs.csv,
       alignment_shifts.csv
 
   CHECK 6a -- radiance map: range, and where it comes from
   ========================================================
-  Ê (mean green) spans 11.0 stops between its 0.1 and 99.9 percentiles: 58 to 113,905 electrons
-      per second per pixel (K = 0.7897 DN/e-). Clipped in every frame: 0.002% of blocks
+  Ê (mean green) spans 9.9 stops between its 0.1 and 99.9 percentiles: 74 to 70,150 electrons
+      per second per pixel (K = 0.7897 DN/e-). Clipped in every frame: 0.004% of blocks
       (shortest frame used, a lower bound). Weights: inverse variance; clip masks rebuilt on
       the aligned frames and grown 1 px.
     frame           shutter  share of light  longest used at  mean chi  RMS chi  99% |chi|
     ------------  ---------  --------------  ---------------  --------  -------  ---------
-    APC_1129.dng  1/10000 s            0.0%             0.0%      0.37     2.02        7.3
-    APC_1128.dng   1/8000 s            0.0%             0.0%      0.65     2.67        9.5
-    APC_1125.dng   1/4000 s            0.0%             0.0%      1.06     3.97       14.5
-    APC_1124.dng   1/2000 s            0.0%             0.0%      0.64     3.61       14.6
-    APC_1123.dng   1/1000 s            0.0%             0.0%      0.31     2.93       13.2
-    APC_1122.dng    1/500 s            0.0%             0.0%      0.21     2.04        7.8
-    APC_1121.dng    1/250 s            0.1%             0.0%      0.19     1.58        5.6
-    APC_1120.dng    1/125 s            0.2%             0.1%      0.21     1.91        7.3
-    APC_1115.dng     1/60 s            0.6%             0.1%      0.15     1.27        3.5
-    APC_1114.dng     1/30 s            1.2%             0.1%      0.09     1.40        4.4
-    APC_1111.dng     1/15 s            2.9%             0.2%      0.03     1.53        5.3
-    APC_1110.dng      1/8 s            4.9%             0.6%     -0.04     1.32        4.0
-    APC_1109.dng      1/4 s            6.2%             2.4%     -0.00     1.52        5.3
-    APC_1108.dng      1/2 s           23.3%             4.0%      0.02     2.11        8.4
-    APC_1107.dng        1 s           60.6%            92.4%     -0.00     2.16        8.9
+    APC_1224.dng  1/10000 s            0.0%             0.0%      0.95     4.38       17.8
+    APC_1226.dng   1/8000 s            0.0%             0.0%      0.85     4.32       17.0
+    APC_1228.dng   1/4000 s            0.0%             0.0%      1.50     5.76       21.0
+    APC_1231.dng   1/2000 s            0.0%             0.0%      0.53     2.46       10.2
+    APC_1233.dng   1/1000 s            0.0%             0.0%      0.14     1.55        5.6
+    APC_1235.dng    1/500 s            0.0%             0.0%      0.17     1.46        5.2
+    APC_1237.dng    1/250 s            0.0%             0.0%      0.25     1.19        3.2
+    APC_1239.dng    1/125 s            0.1%             0.0%      0.19     1.05        2.8
+    APC_1241.dng     1/60 s            0.5%             0.0%      0.12     1.05        2.7
+    APC_1243.dng     1/30 s            0.8%             0.1%     -0.02     1.01        2.7
+    APC_1245.dng     1/15 s            1.5%             0.1%     -0.01     1.03        2.7
+    APC_1247.dng      1/8 s            2.2%             1.5%     -0.07     1.08        2.8
+    APC_1249.dng      1/4 s            5.8%             1.9%     -0.06     1.11        2.9
+    APC_1251.dng      1/2 s           20.8%             4.8%     -0.01     1.08        3.0
+    APC_1253.dng        1 s           68.2%            91.5%      0.04     0.81        2.6
   share of light: the frame's share of sum w dt on green. longest used at: blocks where it is
       the longest unclipped exposure. chi: (frame - merge) / the frame's predicted noise on the
       blocks it fully counts in; a frame that agrees has mean about 0 and RMS about 1. A mean
@@ -93,11 +93,11 @@ all images from the same camera: ('iPhone 16 Pro Max back camera 6.765mm f/1.78'
   ========================================================================
     band          e- per s  frames  merged  notebook  best frame
     ------------  --------  ------  ------  --------  ----------
-    darkest 25%        206      15    3.71      4.04        7.13
-    25-50%             358      15    2.77      2.94        5.37
-    50-75%             543      15    2.23      2.34        4.35
-    75-99%           1,147      15    1.60      1.67        3.13
-    brightest 1%    20,582      12    0.97      1.01        2.00
+    darkest 25%        319      15    2.57      2.99        5.68
+    25-50%             613      15    1.83      2.06        4.07
+    50-75%             879      15    1.53      1.71        3.40
+    75-99%           1,675      15    1.20      1.31        2.61
+    brightest 1%    21,521      12    1.18      1.23        1.98
   merged: inverse-variance weights; notebook: sum z / sum dt (notebook A); best frame: the
       longest unclipped exposure alone. Predicted from the photon transfer model (K, read
       noise) per plane pixel; measured against a reference in critical path 7.
@@ -119,43 +119,70 @@ all images from the same camera: ('iPhone 16 Pro Max back camera 6.765mm f/1.78'
 
   CHECK 7b -- share of the scene usable: not clipped and SNR >= 10 (green, per pixel)
   ===================================================================================
-  Best single frame: APC_1107.dng (1 s), 90.1% of blocks. Merged: 100.0%. Ê spans 10.9 stops
+  Best single frame: APC_1253.dng (1 s), 90.7% of blocks. Merged: 100.0%. Ê spans 9.9 stops
       (0.1-99.9 percentile) against one frame's 10.35 at SNR >= 1.
 all images from the same camera: ('iPhone 16 Pro Max back camera 6.765mm f/1.78', 6.765, 24, (256, 144))
 
-  CHECK 7c -- reference burst: images/iPhone16/Lightroom/Project3/Bursts/Tripod/ISO200_125thsec
-  =============================================================================================
-    file          shutter  ISO  score vs. median           note
-    ------------  -------  ---  ----------------  -------------
-    APC_1147.dng    1/8 s  200              1.16
-    APC_1148.dng    1/8 s  200              1.13
-    APC_1149.dng    1/8 s  200              1.06  dropped (car)
-    APC_1150.dng    1/8 s  200              1.02  dropped (car)
-    APC_1151.dng    1/8 s  200              1.13  dropped (car)
-    APC_1152.dng    1/8 s  200              0.99  dropped (car)
-    APC_1153.dng    1/8 s  200              0.84  dropped (car)
-    APC_1154.dng    1/8 s  200              0.94  dropped (car)
-    APC_1155.dng    1/8 s  200              1.01
-    APC_1156.dng    1/8 s  200              0.87
-    APC_1157.dng    1/8 s  200              0.99
-    APC_1158.dng    1/8 s  200              0.91
-    APC_1159.dng    1/8 s  200              1.02
-    APC_1160.dng    1/8 s  200              0.99
-    APC_1161.dng    1/8 s  200              0.99
-    APC_1162.dng    1/8 s  200              1.04
-  10 frames averaged (6 dropped for the car, 0 more because they differ from the burst); burst
-      shifts up to 0.08 px. Residual noise of the reference (even/odd halves, green): 2.07 DN
-      (std), 1.40 DN (MAD). Registered to the merge's frame by (-122.87, +11.78) px against the
+  CHECK 7c -- reference burst: images/iPhone16/Lightroom/Project3/Reshoot_ISO200/Burst_125ths
+  ===========================================================================================
+    file          shutter  ISO  score vs. median  note
+    ------------  -------  ---  ----------------  ----
+    APC_1285.dng    1/8 s  200              1.10
+    APC_1286.dng    1/8 s  200              1.08
+    APC_1287.dng    1/8 s  200              1.01
+    APC_1288.dng    1/8 s  200              1.05
+    APC_1289.dng    1/8 s  200              1.12
+    APC_1290.dng    1/8 s  200              1.16
+    APC_1291.dng    1/8 s  200              1.00
+    APC_1292.dng    1/8 s  200              0.95
+    APC_1293.dng    1/8 s  200              0.89
+    APC_1294.dng    1/8 s  200              1.06
+    APC_1295.dng    1/8 s  200              0.87
+    APC_1296.dng    1/8 s  200              0.97
+    APC_1297.dng    1/8 s  200              0.79
+    APC_1298.dng    1/8 s  200              0.89
+    APC_1299.dng    1/8 s  200              0.74
+    APC_1300.dng    1/8 s  200              0.77
+    APC_1301.dng    1/8 s  200              0.75
+    APC_1302.dng    1/8 s  200              0.77
+    APC_1303.dng    1/8 s  200              0.77
+    APC_1304.dng    1/8 s  200              0.80
+    APC_1305.dng    1/8 s  200              0.92
+    APC_1306.dng    1/8 s  200              0.82
+    APC_1307.dng    1/8 s  200              1.03
+    APC_1308.dng    1/8 s  200              1.00
+    APC_1309.dng    1/8 s  200              1.05
+    APC_1310.dng    1/8 s  200              1.02
+    APC_1311.dng    1/8 s  200              1.10
+    APC_1312.dng    1/8 s  200              1.11
+    APC_1313.dng    1/8 s  200              1.11
+    APC_1314.dng    1/8 s  200              1.18
+  30 frames averaged (0 dropped for the car, 0 more because they differ from the burst); burst
+      shifts up to 0.22 px. Residual noise of the reference (even/odd halves, green): 1.35 DN
+      (std), 0.99 DN (MAD). Registered to the merge's frame by (-1.97, -0.39) px against the
       1/8 s frame. Score: the frame's mean |difference| from the burst median over the median
       of those; above 3 the frame is dropped as changed (a light, something moving).
-    registration check                         value            limit  pass
-    ------------------------------  ----------------  ---------------  ----
-    phase corr. - cross-corr. (px)  -187.59, -199.01              0.5    NO
-    quadrant spread (px)                       81.83              1.0    NO
-    smoothed RMS before / after      1.0253 / 0.8334  after <= before   yes
-  The reference does not line up with the merge, so 7d would compare different parts of the
-      scene (biases of hundreds of percent, noise far above the model). 7d skipped. See
-      output/project3/noise/reference_registration.png: a reframed tripod, a rotation or a
-      changed scene each fail a different check above.
+    registration check                        value            limit  pass
+    ------------------------------  ---------------  ---------------  ----
+    phase corr. - cross-corr. (px)     +0.02, -0.10              0.5   yes
+    quadrant spread (px)                       0.76              1.0   yes
+    smoothed RMS before / after     0.1156 / 0.0372  after <= before   yes
+
+  CHECK 7d -- merge x 1/8 s vs. the reference, green, per band (95% CI)
+  =====================================================================
+    band          ref DN  bias %     noise % [95% CI]  model %       ratio [95% CI]  ref %
+    ------------  ------  ------  -------------------  -------  -------------------  -----
+    darkest 25%       32   +1.16    9.57 [8.32,10.86]     2.03     4.71 [4.14,5.31]   2.24
+    25-50%            61   +0.78     5.43 [5.04,5.83]     1.44     3.78 [3.52,4.04]   1.55
+    50-75%            89   +0.84     7.50 [6.10,9.32]     1.28     5.85 [4.89,6.92]   1.29
+    75-99%           210   +0.93  26.35 [16.41,37.55]     2.28   11.54 [9.12,12.79]   0.87
+    brightest 1%   1,652   +2.99  57.52 [34.19,82.55]     2.42  23.78 [14.27,36.86]   0.35
+  bias: the merge's brightness against the reference (an exposure-time or linearity error; its
+      CI is in reference_check.csv). noise: the sd of (merge - reference) after removing the
+      bias and the reference's own noise, per pixel, relative to the signal. model: the noise
+      model's sd (merge_radiance). ref: the reference's own residual noise. ratio = noise /
+      model: near 1 = the noise model holds; above 1 = errors it does not hold (alignment,
+      motion, processing). Bands: quartiles of the reference brightness; blocks near clipping,
+      under 10 e- or within 15 px of the edge left out. CIs: bootstrap over 32 x 32 tiles.
   Wrote output/project3/noise/: dynamic_range.csv/.txt, usable.csv, reference_frames.csv,
-      reference_registration.csv/.png, noise.png (panel b empty)
+      reference_check.csv/.txt, reference_registration.csv/.png, noise.png

@@ -76,12 +76,12 @@ BLACK_LEVEL_DN = 527.45
 # The ornament crop from the To Do (738, 525, 1020 x 1020) extended up and left to take in the
 # green bulb near where the ornament hangs (now probed at row 610, col 800; tracker Q17).
 ORNAMENT_CROP = (560, 450, 1460, 1100)
-ORNAMENT_ZOOM = (1150, 675, 500, 500)    # centre of the To Do's ornament crop, shown at full size
-BULB_PROBES = [("bulb_340_506", 610, 800)]   # green bulb that should clip (tracker Q17)
+ORNAMENT_ZOOM = (1150, 650, 500, 500)    # centre of the To Do's ornament crop, shown at full size
+BULB_PROBES = [("bulb_340_506", 840, 825)]   # green bulb that should clip (tracker Q17)
 # Linearity patches that never clip: two sill patches either side of the plant branch, and the
 # flat white (moved from the To Do's 668, 3684, which read curved; tracker Q21).
-LINEARITY_PATCHES = [("sill left", (2475, 2298, 118, 200)), ("sill right", (2550, 2530, 100, 180)),
-                     ("flat white", (1060, 3690, 254, 230))]
+LINEARITY_PATCHES = [("sill left", (2450, 2000, 118, 200)), ("sill right", (2500, 2250, 100, 150)),
+                     ("flat white", (1170, 3160, 150, 115))]
 def named_crops():
     """Every crop used by the steps, by name, in sensor pixels (row, col, height, width)."""
     crops = {"ornament": ORNAMENT_CROP, "ornament zoom": ORNAMENT_ZOOM}
