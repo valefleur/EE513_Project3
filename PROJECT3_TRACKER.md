@@ -185,8 +185,13 @@ finished and honestly evaluated beats an ambitious one at 60%.
    notebook A part 4. Check 8a: % lost to black / white, % with a channel at 255, contrast kept
    (log-log slope 1 / (1 + sY)) at the median and 99.9th percentile. `reinhard.png` full size,
    `tonemap.png`. Waiting on the real run.
-9. ⬜ **[[Mertens exposure fusion]] baseline**: notebook A `contrast`, `well_exposed`, `fuse`; check
-   against OpenCV's `createMergeMertens`. Plots (parts 5 and 6).
+9. 🟡 **[[Mertens exposure fusion]] baseline** (patch 021, `--fusion`): each aligned frame
+   developed at its own exposure (`hdr.frame_display`), weights contrast × saturation ×
+   well-exposedness (notebook A part 5, in color), blended band by band (part 6), streamed two
+   passes so one 12 MP frame is in memory at a time. 9a: each frame's share of the weight; 9b:
+   against `cv2.createMergeMertens` at 1/4 size. `fusion.png` (largest weight, pixel by pixel,
+   smoothed, band by band; ornament zoom row), `fused.png`, `fusion_<crop>.png`,
+   `compare_<crop>.png` (Reinhard vs. fused, for the README). Waiting on the real run.
 10. ⬜ **[[Local tone mapping]]**: see "Order and gaps" below. Cheapest: the same `fuse` applied to
     virtual exposures made from the radiance map.
 11. ⬜ Compare outputs (part 7 plot, merged vs. fused), [[Speed measurement|speed]], the CLI,
@@ -298,7 +303,7 @@ behind. Overhead mains lights off (Q8).
 | :----- | :-------- | :---------------------------------------------------------------------------------------------------------------------------------- | :---------------------------------------------------------------------- |
 | ⬜     | required  | Best single frame, tuned single-exposure development (the floor)                                                                    | Project 2 `isp.run_pipeline`, `exposure_for`, `tone_curve`              |
 | 🟡     | required  | [[Global tone mapping\|Global]]: [[Reinhard tone mapping\|Reinhard]], s · exp(mean ln Ê) = 0.18; plot (part 4) (patch 019)          | Notebook A, part 4                                                      |
-| ⬜     | required  | [[Mertens exposure fusion]] baseline: weights (part 5), pixel by pixel / smoothed / [[Laplacian pyramid\|band by band]] (part 6)    | Notebook A `contrast`, `well_exposed`, `fuse`                           |
+| 🟡     | required  | [[Mertens exposure fusion]] baseline: weights (part 5), pixel by pixel / smoothed / [[Laplacian pyramid\|band by band]] (part 6)    | Notebook A `contrast`, `well_exposed`, `fuse`                           |
 | ⬜     | required  | [[Local tone mapping\|Local]]: `fuse` on virtual exposures of Ê (G3)                                                                | the same `fuse`                                                         |
 | ⬜     | required  | Say which tone map I would ship, and why                                                                                            |                                                                         |
 | ⏸      | ambitious | [[Durand bilateral tone mapping\|Durand]]: bilateral base / detail split of log Ê                                                   | `cv2.bilateralFilter`                                                   |
@@ -510,6 +515,17 @@ skipped and the measured evidence is the merge's consistency check (6a) only.
 
 > A: I reshot the bracket (this time in the correct order) and bursts at 1/4 s and 1/8 s. It will
 > take me a little bit to organize them so we should push forward with the code while I organize.
+
+> Ok, here is the layout of the reshoot:
+> tree -L 1 images/iPhone16/Lightroom/Project3/Reshoot_ISO200/
+> images/iPhone16/Lightroom/Project3/Reshoot_ISO200/
+> ├── Bracket
+> ├── Burst_125ths
+> └── Burst_25ths
+
+> Each burst has 30 shots. The bracket uses the same exposure times, but done in the correct order
+> so now we can tell if the light in the sky is shifting. I sequentially took two shots at each
+> exposure time except for 1/4000 s which got three shots accidentally.
 
 ---
 
@@ -812,6 +828,10 @@ share of green within 20 DN of that maximum, in the 3a table. Add it?
 - 2026-12-10: Patch 020: `tonemap_<crop>.png` and `reinhard_<crop>.png` for the ornament and
   ornament zoom, with the whole image's curves. Fixed `RuntimeWarning: invalid value in divide`
   in `merge_radiance`: den² underflowed to 0 where den was tiny; now (var / den) / den.
+- 2026-12-10: Patch 021: Mertens exposure fusion (critical path 9), `--fusion`. With OpenCV's
+  settings it matches `cv2.createMergeMertens` (simulated: mean |diff| < 0.002, max < 0.02);
+  the used weights keep the notebook's 1 px blur and 0.01 floor. 295 tests pass. Bracket and
+  burst reshot for 7d (Q26), not yet organized.
 
 ## Patch log
 
@@ -840,4 +860,5 @@ from the command line. Earlier patches all came out as `0001-...`.
 | 017  | Noise and dynamic range (critical path 7): merged SNR, DR with CIs, reference burst comparison                                        | `fa8ba23`                  |
 | 018  | Registration checks gate 7d; Fourier shift for the reference; registration figure                                                     | `70113ba`                  |
 | 019  | Global tone map (critical path 8): Reinhard on luminance, linear comparisons, check 8a                                                | `a9d4a1c` (018: `70113ba`) |
-| 020  | Ornament crop tone maps; fix the 0 / 0 warning in the merge variance                                                                  | this patch                 |
+| 020  | Ornament crop tone maps; fix the 0 / 0 warning in the merge variance                                                                  | `4e324ca`                  |
+| 021  | Mertens exposure fusion baseline (critical path 9), checked against OpenCV                                                            | this patch                 |

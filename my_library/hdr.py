@@ -27,6 +27,7 @@ import my_library.isp as isp
 import my_library.noise_measurement as nm
 import my_library.image_metadata as meta
 import my_library.sample_data as sd
+import psu_imaging as psu   # Prof. James McNames: sRGB transfer curve
 
 CLIP_MIN_FRACTION = 1e-3   # notebook A: a plateau holding under 0.1% of the pixels is not clipping
 CLIP_FRACTION = 0.99       # at or above 0.99 of the span (black to clip level) counts as clipped
@@ -1067,6 +1068,162 @@ def tone_slope(L, white_L=None):
 def linear_display(rgb, Y_white):
     """Linear scaling so luminance Y_white reaches display 1 (notebook A's "linear, set for ..." panels)."""
     return np.clip(np.asarray(rgb, np.float32) / Y_white, 0, 1)
+
+
+# ---------------------------------------------------------------------------
+# Exposure fusion (Mertens, Kautz and Van Reeth 2007), notebook A parts 1, 5 and 6
+# ---------------------------------------------------------------------------
+
+LUMA601 = np.array([0.299, 0.587, 0.114], np.float32)    # gray of gamma-encoded RGB (cv2 BGR2GRAY)
+
+
+def gaussian_pyramid(img, levels):
+    """[G_0 = img, G_1, ..., G_{levels-1}], each the last smoothed by the 5-tap binomial kernel and halved (cv2.pyrDown).
+
+    Attribution: Prof. James McNames, notebook 14_computational_photography_a, part 1.
+    """
+    g = [img]
+    for _ in range(levels - 1):
+        g.append(cv2.pyrDown(g[-1]))
+    return g
+
+
+def laplacian_pyramid(img, levels):
+    """L_l = G_l - expand(G_{l+1}) for l < levels - 1, and L_top = G_top; expand = cv2.pyrUp.
+
+    The pyramid holds 4/3 as many numbers as the image and rebuilds it exactly (collapse), so a
+    band-by-band blend loses nothing. Attribution: Prof. James McNames, notebook A, part 1.
+    """
+    g = gaussian_pyramid(img, levels)
+    expand = lambda small, big: cv2.pyrUp(small, dstsize=(big.shape[1], big.shape[0]))
+    return [g[k] - expand(g[k + 1], g[k]) for k in range(levels - 1)] + [g[-1]]
+
+
+def collapse(lap):
+    """Rebuild an image from its Laplacian pyramid: start at L_top = G_top, then G_l = L_l + expand(G_{l+1}).
+
+    Attribution: Prof. James McNames, notebook A, part 1.
+    """
+    img = lap[-1]
+    for L in reversed(lap[:-1]):
+        img = cv2.pyrUp(img, dstsize=(L.shape[1], L.shape[0])) + L
+    return img
+
+
+def mertens_weight(I, wc=1.0, ws=1.0, we=1.0, blur=1.0, floor=0.01, sigma=0.2):
+    """Unnormalized exposure-fusion weight of one display image: C^wc S^ws X^we.
+
+    Math (Mertens et al. 2007; notebook A part 5, Prof. James McNames):
+        C = |Laplacian(gray)| (+ floor), the 3 x 3 kernel [0 1 0; 1 -4 1; 0 1 0] on the luma
+            (Rec. 601 weights, as cv2's BGR2GRAY), after a Gaussian blur of `blur` px so noise
+            does not count as detail; `floor` lets X decide where every exposure is flat.
+        S = standard deviation of R, G, B (saturation; the paper's term, absent in the gray notebook).
+        X = prod over channels exp(-(I_c - 0.5)^2 / (2 sigma^2)), well-exposedness: 1 at mid-gray,
+            small near 0 and 1 (sigma = 0.2: the notebook's 0.08 = 2 sigma^2).
+    blur = 0 and floor = 0 give OpenCV's MergeMertens (tested against it).
+
+    Parameters
+    ----------
+    I : (h, w, 3) float32 display image, 0..1, gamma-encoded.
+    wc, ws, we : exponents (0 removes a term).
+
+    Returns
+    -------
+    (h, w) float32 weight, >= 1e-12.
+    """
+    I = np.asarray(I, np.float32)
+    gray = I @ LUMA601
+    if blur > 0:
+        gray = cv2.GaussianBlur(gray, (0, 0), blur)
+    C = np.abs(cv2.Laplacian(gray, cv2.CV_32F, ksize=1)) + floor
+    S = I.std(axis=-1)
+    X = np.prod(np.exp(-(I - 0.5) ** 2 / (2 * sigma ** 2)), axis=-1)
+    return (C ** wc * S ** ws * X ** we + 1e-12).astype(np.float32)
+
+
+def pyramid_levels(shape):
+    """OpenCV's MergeMertens level count: floor(log2(min(h, w))) + 1 (its maxlevel plus the base)."""
+    return int(np.log(min(shape[:2])) / np.log(2)) + 1
+
+
+def exposure_fusion(get_image, n, levels=None, smooth_sigma=None, **weight_kw):
+    """Exposure fusion of n display images, band by band, plus the notebook's two simpler blends.
+
+    Math (Mertens et al. 2007; notebook A part 6, Prof. James McNames): with W_j = w_j / sum_k w_k
+    (mertens_weight), level l of the result's Laplacian pyramid is
+        L^F_l = sum_j G_l{W_j} L_l{I_j},
+    then collapse. Weights change sharply from pixel to pixel; blended at full resolution they
+    leave seams and halos ("pixel by pixel", sum_j W_j I_j), and smoothed by one Gaussian
+    ("weights smoothed", sum_j blur(W_j) I_j / sum_j blur(W_j)) they blur the seams into halos;
+    blending each band with weights as smooth as that band avoids both.
+
+    Images are made twice, by get_image(j), so only one is in memory at a time (a 12 MP
+    bracket of 15 is 2.2 GB as float32): pass 1 sums the weights, pass 2 blends.
+
+    Parameters
+    ----------
+    get_image : callable j -> (h, w, 3) float32 display image, 0..1.
+    n : number of images.
+    levels : pyramid levels; None = pyramid_levels (OpenCV's choice).
+    smooth_sigma : Gaussian sigma for "weights smoothed", px; None = 8 px per 512 px of width
+        (the notebook's 8 px at 512).
+    weight_kw : passed to mertens_weight.
+
+    Returns
+    -------
+    dict: fused (band by band, clipped 0..1), naive, smoothed, winner ((h, w) index of the
+    largest weight), share ((n,) each image's share of all the weight).
+    """
+    first = get_image(0)
+    h, w = first.shape[:2]
+    levels = levels or pyramid_levels(first.shape)
+    smooth_sigma = smooth_sigma or 8.0 * w / 512
+    total = np.zeros((h, w), np.float32)
+    best = np.full((h, w), -1.0, np.float32)
+    winner = np.zeros((h, w), np.int16)
+    for j in range(n):
+        wj = mertens_weight(first if j == 0 else get_image(j), **weight_kw)
+        total += wj
+        better = wj > best
+        winner[better], best[better] = j, wj[better]
+    del best
+    fused = naive = smoothed = smooth_den = None
+    share = np.zeros(n)
+    for j in range(n):
+        I = first if j == 0 else get_image(j)
+        Wj = mertens_weight(I, **weight_kw) / total
+        share[j] = float(Wj.mean())
+        part = [g[..., None] * l for g, l in zip(gaussian_pyramid(Wj, levels), laplacian_pyramid(I, levels))]
+        Ws = cv2.GaussianBlur(Wj, (0, 0), smooth_sigma)
+        if fused is None:
+            fused, naive, smoothed, smooth_den = part, Wj[..., None] * I, Ws[..., None] * I, Ws
+        else:
+            fused = [f + p for f, p in zip(fused, part)]
+            naive += Wj[..., None] * I
+            smoothed += Ws[..., None] * I
+            smooth_den += Ws
+        first = None
+    return dict(fused=np.clip(collapse(fused), 0, 1).astype(np.float32), naive=np.clip(naive, 0, 1),
+                smoothed=np.clip(smoothed / smooth_den[..., None], 0, 1).astype(np.float32), winner=winner,
+                share=share / share.sum())
+
+
+def frame_display(planes, black, span, gains, A):
+    """One raw frame as a display image for fusion: the camera's own exposure, developed, gamma-encoded.
+
+    (planes - black) / span puts the clip threshold at 1; white balance with the cap at 1
+    (isp.white_balance_planes: clipped highlights stay neutral, not pink), bilinear demosaic, the
+    camera -> linear sRGB matrix A, clip to 0..1, then the sRGB curve (psu.linear_to_srgb), as
+    notebook A's I_j = display(z / FULL) but in color.
+
+    Returns
+    -------
+    (2h, 2w, 3) float32, 0..1.
+    """
+    z = (np.asarray(planes, np.float32) - np.asarray(black, np.float32).reshape(4, 1, 1)) / span
+    wb = isp.white_balance_planes(np.clip(z, 0, None), gains, cap=1.0)
+    rgb = isp.color_correct(isp.demosaic_planes(wb, "bilinear"), A)
+    return psu.linear_to_srgb(np.clip(rgb, 0, 1)).astype(np.float32)
 
 
 def export_bracket_crops(planes, frames, crops, margin=8):

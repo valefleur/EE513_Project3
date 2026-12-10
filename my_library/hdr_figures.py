@@ -620,3 +620,72 @@ def plot_tonemap(panels, curves, Y, path, width=900, caption=None, show=False):
         plt.show()
     plt.close(fig)
     return path
+
+
+def plot_fusion(res, labels, zoom, path, width=900, show=False):
+    """Notebook A part 6 in color: which exposure weighs most, then three blends; whole image and a zoom.
+
+    Row 1, whole image (shrunk to `width` px): (a) index of the largest weight per pixel, colored
+    from the shortest exposure (dark) to the longest (bright); (b) pixel by pixel; (c) weights
+    smoothed; (d) band by band (the fusion). Row 2: the same at full resolution inside `zoom`
+    ((row, col, h, w) in image pixels).
+    """
+    r0, c0, hh, ww = zoom
+    win = np.s_[r0:r0 + hh, c0:c0 + ww]
+    n = len(labels)
+    cmap = plt.get_cmap("viridis", n)
+    fig, ax = plt.subplots(2, 4, figsize=(17, 9.4))
+    for row, view in enumerate((None, win)):
+        for col, key in enumerate(("winner", "naive", "smoothed", "fused")):
+            img = res[key] if view is None else res[key][view]
+            if view is None and img.shape[1] > width:
+                hgt = max(1, round(img.shape[0] * width / img.shape[1]))
+                img = cv2.resize(img.astype(np.float32), (width, hgt),
+                                 interpolation=cv2.INTER_NEAREST if key == "winner" else cv2.INTER_AREA)
+            a = ax[row, col]
+            if key == "winner":
+                im = a.imshow(img, cmap=cmap, vmin=-0.5, vmax=n - 0.5, interpolation="nearest")
+            else:
+                a.imshow(np.clip(img, 0, 1))
+            a.set_axis_off()
+            if view is None:
+                a.set_title(["(a) largest weight", "(b) pixel by pixel", "(c) weights smoothed",
+                             "(d) band by band (fused)"][col], fontsize=10)
+        if row == 0:
+            ax[0, 0].add_patch(Rectangle((c0 * width / res["fused"].shape[1], r0 * width / res["fused"].shape[1]),
+                                         ww * width / res["fused"].shape[1], hh * width / res["fused"].shape[1],
+                                         fill=False, edgecolor="yellow", lw=1.2))
+    cax = fig.add_axes([0.035, 0.3, 0.008, 0.5])
+    cb = fig.colorbar(im, cax=cax, ticks=range(0, n, max(1, n // 8)))
+    cb.ax.yaxis.set_ticks_position("left")
+    cb.ax.set_yticklabels([labels[k] for k in range(0, n, max(1, n // 8))], fontsize=7)
+    _caption(fig, "Exposure fusion (Mertens et al.): each pixel comes mostly from the exposures that show it "
+                  "with contrast, saturated color and a mid-gray level. (a) The exposure with the largest weight; "
+                  "the yellow box is the zoom (bottom row, full resolution). (b) Weights applied pixel by pixel "
+                  "leave seams where the winner changes; (c) smoothing the weights blurs the seams into halos; (d) "
+                  "blending band by band in a Laplacian pyramid, each band with weights as smooth as itself, "
+                  "avoids both. No radiance map and no tone curve: the result is a display image directly.")
+    fig.subplots_adjust(left=0.06, right=0.99, top=0.96, bottom=0.1, wspace=0.03, hspace=0.06)
+    fig.savefig(path, dpi=130)
+    if show:
+        plt.show()
+    plt.close(fig)
+    return path
+
+
+def plot_side_by_side(images, path, caption, show=False):
+    """Display images (0..1, already gamma-encoded) next to each other at full resolution, titled, captioned."""
+    n = len(images)
+    h, w = next(iter(images.values())).shape[:2]
+    fig, ax = plt.subplots(1, n, figsize=(min(5.0, 12.0 / n) * n, min(5.0, 12.0 / n) * h / w + 1.4))
+    for a, (title, img) in zip(np.atleast_1d(ax), images.items()):
+        a.imshow(np.clip(img, 0, 1), interpolation="none")
+        a.set_title(title, fontsize=10)
+        a.set_axis_off()
+    _caption(fig, caption)
+    fig.tight_layout(rect=(0, 0.12, 1, 1))
+    fig.savefig(path, dpi=150)
+    if show:
+        plt.show()
+    plt.close(fig)
+    return path

@@ -42,6 +42,7 @@ Written with help from Claude Opus 5.5 (Anthropic).
 """
 import argparse
 import sys
+import time
 from pathlib import Path
 
 import cv2
@@ -986,8 +987,117 @@ def run_tonemap(args, state):
     return dict(tonemap=tm["rgb"], tonemap_check=res)
 
 
+# --------------------------------------------------------------------------------------------
+# Critical path 9: Mertens exposure fusion baseline
+# --------------------------------------------------------------------------------------------
+
+FUSION_CHECK_SCALE = 4       # 9b compares with OpenCV on the bracket shrunk this many times per side
+FUSION_ZOOM = ORNAMENT_ZOOM  # zoom row of fusion.png (sensor = image pixels)
+
+
+def run_fusion(args, state):
+    """Critical path 9: exposure fusion of the aligned bracket, the baseline that skips the radiance map.
+
+    Each aligned frame is developed at its own exposure into a display image (hdr.frame_display:
+    the clip threshold at 1, white balance capped at 1, bilinear demosaic, color matrix, sRGB
+    curve) and fused band by band with Mertens et al.'s weights (contrast, saturation,
+    well-exposedness; hdr.mertens_weight, hdr.exposure_fusion), after Prof. James McNames'
+    notebook A parts 5 and 6, here in color. Check 9a: each frame's share of the weight. Check 9b:
+    the same fusion with OpenCV's settings (no blur, no floor) against cv2.createMergeMertens on
+    the bracket shrunk FUSION_CHECK_SCALE times per side (the known-good comparison).
+
+    Writes to <output>/fusion/: fused.png (8-bit, full size), fusion.png (figure), fusion_<crop>.png
+    and compare_<crop>.png (Reinhard vs. fused) for each crop in TONEMAP_CROPS, fusion_weights.csv,
+    fusion.txt (LaTeX), fusion_opencv.csv.
+    """
+    if "aligned" not in state:
+        state.update(run_merge(args, state))
+    st = state
+    frames, black, levels, aligned = st["frames"], st["black"], st["levels"], st["aligned"]
+    t = frames["exposure_s"].to_numpy()
+    out = args.output / "fusion"
+    out.mkdir(parents=True, exist_ok=True)
+    gains = cal.white_balance_gains(HDR_LIGHTING)[0]
+    A = cal.camera_to_srgb(cal.color_matrix(HDR_LIGHTING)[0])
+    span = (hdr.clip_threshold(levels, black) - black).reshape(4, 1, 1)
+    develop = lambda j: hdr.frame_display(aligned[j], black, span, gains, A)
+    t0 = time.perf_counter()
+    res = hdr.exposure_fusion(develop, len(aligned))
+    seconds = time.perf_counter() - t0
+    largest = np.bincount(res["winner"].ravel(), minlength=len(aligned)) / res["winner"].size
+    wt = pd.DataFrame(dict(file=frames["file"], exposure_s=t, weight_share=res["share"], largest_share=largest))
+    report.banner("CHECK", "9a", "exposure fusion: each frame's share of the weight")
+    report.table(["file", "shutter", "share of weight %", "largest weight at %"],
+                 [[r.file, hfig.shutter_label(r.exposure_s), f"{100 * r.weight_share:.1f}",
+                   f"{100 * r.largest_share:.1f}"] for r in wt.itertuples()])
+    report.say(f"{len(aligned)} aligned frames, {res['fused'].shape[1]} x {res['fused'].shape[0]}, fused in "
+               f"{seconds:.0f} s ({hdr.pyramid_levels(res['fused'].shape)} pyramid levels). share: mean of the "
+               "normalized weight W_j; largest: pixels where frame j has the largest weight. Weights: contrast x "
+               f"saturation x well-exposedness, white balance '{HDR_LIGHTING}'.", indent=2, hang=4)
+    wt.to_csv(out / "fusion_weights.csv", index=False)
+    lf.generate_table([[hfig.shutter_label(x) for x in t], [f"{100 * x:.1f}" for x in wt.weight_share],
+                       [f"{100 * x:.1f}" for x in wt.largest_share]],
+                      ["Shutter", "Share of weight (\\%)", "Largest weight at (\\%)"],
+                      caption="Exposure fusion: each frame's share of the normalized weight, and of the pixels "
+                              "where it has the largest weight.",
+                      output_path=out / "fusion.txt", VERBOSE=False, align="lcc", label="tab:fusion")
+
+    # 9b: OpenCV's MergeMertens on a shrunk copy
+    small = [cv2.resize(develop(j), None, fx=1 / FUSION_CHECK_SCALE, fy=1 / FUSION_CHECK_SCALE,
+                        interpolation=cv2.INTER_AREA) for j in range(len(aligned))]
+    cv_out = cv2.createMergeMertens(1.0, 1.0, 1.0).process(
+        [np.ascontiguousarray(im[..., ::-1] * 255) for im in small])[..., ::-1]
+    cv_out = np.clip(cv_out, 0, 1)
+    rows = []
+    for name, kw in (("OpenCV's settings", dict(blur=0, floor=0)), ("notebook's (used)", {})):
+        mine = hdr.exposure_fusion(lambda j: small[j], len(small), **kw)["fused"]
+        d = np.abs(mine - cv_out)
+        rows.append(dict(weights=name, mean_abs=float(d.mean()), p99_abs=float(np.percentile(d, 99)),
+                         max_abs=float(d.max()), psnr_db=float(10 * np.log10(1 / np.mean(d ** 2)))))
+    cv = pd.DataFrame(rows)
+    report.banner("CHECK", "9b", f"fusion vs. OpenCV's createMergeMertens, bracket at 1/{FUSION_CHECK_SCALE} size")
+    report.table(["our weights", "mean |diff|", "99% |diff|", "max |diff|", "PSNR dB"],
+                 [[r.weights, f"{r.mean_abs:.4f}", f"{r.p99_abs:.4f}", f"{r.max_abs:.4f}", f"{r.psnr_db:.1f}"]
+                  for r in cv.itertuples()])
+    report.say("Display values 0..1. OpenCV's settings: no blur before the Laplacian, no 0.01 floor; the same "
+               "pyramid depth as OpenCV. The notebook's 1 px blur and floor keep noise from counting as detail, "
+               "so the used fusion differs from OpenCV by design, mostly in flat dark areas.", indent=2, hang=4)
+    cv.to_csv(out / "fusion_opencv.csv", index=False)
+
+    code8 = np.round(255 * res["fused"]).astype(np.uint8)
+    cv2.imwrite(str(out / "fused.png"), cv2.cvtColor(code8, cv2.COLOR_RGB2BGR))
+    labels = [hfig.shutter_label(x) for x in t]
+    h, w = res["fused"].shape[:2]
+    zr, zc, zh, zw = FUSION_ZOOM
+    zoom = FUSION_ZOOM if zr + zh <= h and zc + zw <= w else (0, 0, min(h, 256), min(w, 256))
+    hfig.plot_fusion(res, labels, zoom, out / "fusion.png", show=args.show)
+    reinhard = st.get("tonemap")
+    if reinhard is None:
+        reinhard = hdr.reinhard_global(st["rgb"], TONEMAP_KEY, TONEMAP_WHITE)["rgb"]
+    reinhard = psu.linear_to_srgb(reinhard)
+    written = []
+    for name, (r0, c0, hh, ww) in TONEMAP_CROPS.items():
+        if r0 + hh > h or c0 + ww > w:
+            continue
+        win = np.s_[r0:r0 + hh, c0:c0 + ww]
+        cv2.imwrite(str(out / f"fusion_{name}.png"), cv2.cvtColor(code8[win], cv2.COLOR_RGB2BGR))
+        hfig.plot_side_by_side({"(a) merged, then Reinhard sY / (1 + sY)": reinhard[win],
+                                "(b) fused, band by band (Mertens)": res["fused"][win]},
+                               out / f"compare_{name}.png",
+                               f"The {name.replace('_', ' ')} crop, both routes from the same aligned bracket. (a) "
+                               "Radiance map, then one global curve: brightness follows the scene, but the brightest "
+                               "areas keep little contrast. (b) Exposure fusion: each area from the exposures that "
+                               "show it best, blended band by band; more local contrast in the lights, but the "
+                               "brightness order of distant areas is not kept.", show=args.show)
+        written += [f"fusion_{name}.png", f"compare_{name}.png"]
+    report.say(f"Wrote {report.rel(out)}/: " + ", ".join(["fused.png", "fusion.png", *written, "fusion_weights.csv",
+                                                          "fusion.txt", "fusion_opencv.csv"]), indent=2, hang=4)
+    return dict(fused=res["fused"], fusion_weights=wt, fusion_opencv=cv)
+
+
 PARTS = {"bracket": run_bracket, "linearity": run_linearity, "crops": run_crops, "align": run_align,
-         "merge": run_merge, "noise": run_noise, "tonemap": run_tonemap, "sample": run_sample}
+         "merge": run_merge, "noise": run_noise, "tonemap": run_tonemap,
+         "fusion": run_fusion, "sample": run_sample}
 ON_REQUEST = {"sample"}      # steps left out of a run with no step flags
 
 
@@ -1007,6 +1117,8 @@ def build_parser():
                        help="dynamic range, and the merge vs. the reference burst (critical path 7)")
     steps.add_argument("--tonemap", action="store_true",
                        help="global (Reinhard) tone map of the radiance map (critical path 8)")
+    steps.add_argument("--fusion", action="store_true",
+                       help="Mertens exposure fusion baseline, checked against OpenCV (critical path 9)")
     steps.add_argument("--sample", action="store_true",
                        help="write the committed sample crops (only when asked)")
     p.add_argument("--sample-dir", type=Path, default=SAMPLE_DIR, help=f"default {SAMPLE_DIR}")

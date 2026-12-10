@@ -916,3 +916,65 @@ def test_tonemap_step_end_to_end(monkeypatch, tmp_path, capsys):
     assert res.loc["linear, set for the lights", "slope_p999"] == 1
     printed = capsys.readouterr().out.splitlines()
     assert max(len(line) for line in printed) <= 95, max(printed, key=len)
+
+
+def _color_bracket(n=4, h=120, w=160, seed=0):
+    """Smooth random colored scene over about 8 stops, as display images 2 stops apart (gamma 1/2.2)."""
+    rng = np.random.default_rng(seed)
+    base = np.exp(cv2.GaussianBlur(rng.normal(0, 1, (h, w)).astype(np.float32), (0, 0), 4) * 6)
+    col = np.stack([base, 0.8 * base, 0.6 * base], -1) * np.array([0.3, 0.75, 1.2], np.float32)
+    return [np.clip(col * 0.05 * 4 ** k, 0, 1).astype(np.float32) ** (1 / 2.2) for k in range(n)]
+
+
+def test_laplacian_pyramid_rebuilds_the_image_exactly():
+    img = _color_bracket()[1]
+    lap = hdr.laplacian_pyramid(img, 5)
+    assert len(lap) == 5 and lap[-1].shape[:2] == (8, 10)
+    assert np.abs(hdr.collapse(lap) - img).max() < 1e-5          # float32 rounding (notebook A part 1)
+
+
+def test_exposure_fusion_matches_opencv_merge_mertens():
+    """With OpenCV's settings (no blur, no floor, its pyramid depth) the fusion is cv2.createMergeMertens."""
+    imgs = _color_bracket()
+    cv_out = cv2.createMergeMertens(1.0, 1.0, 1.0).process(
+        [np.ascontiguousarray(i[..., ::-1] * 255) for i in imgs])[..., ::-1]
+    ours = hdr.exposure_fusion(lambda j: imgs[j], len(imgs), blur=0, floor=0)["fused"]
+    d = np.abs(np.clip(cv_out, 0, 1) - ours)
+    assert d.mean() < 0.002 and d.max() < 0.02
+
+
+def test_mertens_weight_terms_and_one_image_fusion():
+    gray = np.full((20, 20, 3), 0.5, np.float32)
+    assert np.allclose(hdr.mertens_weight(gray, wc=0, ws=0), 1.0)                 # X = 1 at mid-gray
+    dark = np.full((20, 20, 3), 0.1, np.float32)
+    assert np.allclose(hdr.mertens_weight(dark, wc=0, ws=0), np.exp(-0.16 / 0.08) ** 3, rtol=1e-5)
+    assert np.allclose(hdr.mertens_weight(gray, wc=0, we=0), 1e-12)               # no saturation in gray
+    img = _color_bracket()[2]
+    res = hdr.exposure_fusion(lambda j: img, 1)
+    assert np.abs(res["fused"] - img).max() < 1e-5 and np.allclose(res["share"], 1)
+
+
+def test_exposure_fusion_weights_favor_the_well_exposed_frame_and_shares_sum_to_one():
+    imgs = _color_bracket()
+    res = hdr.exposure_fusion(lambda j: imgs[j], len(imgs))
+    assert np.isclose(res["share"].sum(), 1)
+    mid = [np.mean(np.abs(i - 0.5)) for i in imgs]
+    assert np.argmax(res["share"]) == int(np.argmin(mid))
+    assert res["fused"].shape == imgs[0].shape and 0 <= res["fused"].min() and res["fused"].max() <= 1
+
+
+def test_fusion_step_end_to_end(monkeypatch, tmp_path, capsys):
+    planes, frames = focus_bracket()
+    fake_bracket(monkeypatch, planes, list(frames["exposure_s"]))
+    monkeypatch.setattr(project3, "TONEMAP_CROPS", {"corner": (20, 40, 100, 120)})
+    assert project3.main(["--fusion", "--output", str(tmp_path), "--bracket-dir", "x"]) == 0
+    out = tmp_path / "fusion"
+    for name in ("fused.png", "fusion.png", "fusion_corner.png", "compare_corner.png", "fusion_weights.csv",
+                 "fusion.txt", "fusion_opencv.csv"):
+        assert (out / name).stat().st_size > 0, name
+    wt = pd.read_csv(out / "fusion_weights.csv")
+    assert np.isclose(wt["weight_share"].sum(), 1) and np.isclose(wt["largest_share"].sum(), 1)
+    cvc = pd.read_csv(out / "fusion_opencv.csv").set_index("weights")
+    assert cvc.loc["OpenCV's settings", "mean_abs"] < 0.005
+    printed = capsys.readouterr().out.splitlines()
+    assert max(len(line) for line in printed) <= 95, max(printed, key=len)

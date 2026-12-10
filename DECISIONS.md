@@ -774,11 +774,29 @@ aligned_clipped_masks, merge_taper, merge_radiance, frame_consistency, radiance_
 
 ## Part 5: Baselines (Mertens exposure fusion, best single frame)
 
-*(fill in)*
+### Mertens exposure fusion (critical path 9, patch 021, `--fusion`)
 
-- **Decided / Rejected:** how Mertens is compared (crops, local contrast, flat-region noise), since it yields no stops-of-range number.
-- **Verification:**
-- **Code:**
+- **Decided: inputs.** Each aligned frame (the merge's alignment) developed at its own exposure:
+  (z − black) / span with the clip threshold at 1, white balance capped at 1 (clipped highlights
+  stay neutral), bilinear demosaic, the same color matrix as the radiance map, sRGB curve. This is
+  notebook A's I_j = display(z / FULL), in color.
+- **Decided: weights** C^1 S^1 X^1 (Mertens et al. 2007): contrast from the 3 × 3 Laplacian on
+  Rec. 601 luma after a 1 px blur, + 0.01 (notebook A); saturation = sd of R, G, B (the paper,
+  absent in the gray notebook); well-exposedness = Π_c exp(−(I_c − 0.5)² / (2 · 0.2²)).
+- **Decided: pyramid depth** floor(log2(min(h, w))) + 1, OpenCV's, so the coarsest level is about
+  one pixel and the whole image's brightness is blended too.
+- **Decided: memory.** Two passes (sum the weights, then blend), so one frame is in memory at a
+  time; 15 full frames as float32 RGB would be 2.2 GB.
+- **Rejected:** `cv2.createMergeMertens` as the used method. It is the check: it has no blur or
+  floor in the contrast term, so sensor noise in dark areas counts as detail and pulls weight
+  toward noisy frames.
+- **Verification (tested):** pyramid rebuild exact to float32 rounding; with OpenCV's settings the
+  fusion matches `createMergeMertens` (mean |diff| < 0.002, max < 0.02, display 0–1); weight terms
+  at known values; one image fuses to itself; the best-exposed frame gets the most weight; end to
+  end on a simulated bracket. **Real data:** 9b repeats the OpenCV comparison at 1/4 size.
+- **Open:** how to compare with the merged route, since fusion gives no radiance and no
+  stops-of-range number: crops side by side (`compare_<crop>.png`), local contrast in the lights,
+  noise in flat dark areas (item 11).
 
 ## Part 6: Evaluation (dynamic range, noise, uncertainty)
 
@@ -939,6 +957,7 @@ done yet.
 | ⬜ | planned | Merged noise vs. the tripod burst on real data | Noise model per band | Waiting on the run | Part 6 |
 | ✅ | tested | Reference registration checks (2 tests) | Known shift, 4° rotation, unrelated scene | Recovered / rejected | Part 6 |
 | ✅ | tested | Reinhard global tone map, slope (4 tests) | Notebook A formula, numerical derivative | All pass | Part 4 |
+| ✅ | tested | Mertens fusion, pyramids (5 tests) | `cv2.createMergeMertens`, exact pyramid rebuild | Match within 0.002 mean | Part 5 |
 
 ## Still unsure about (running list for the statement)
 
