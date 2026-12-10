@@ -1512,6 +1512,75 @@ def reference_from_burst(paths):
     return bu.average_burst_planes(bu.load_rggb_planes_dn(p)[0] for p in ordered)
 
 
+def residual_shift_field(img_a, img_b, dx, dy, tiles=(4, 4), floor_px=0.2, max_disagree=0.5):
+    """How far each part of img_b still sits from img_a after one global shift (dx, dy): a map, px.
+
+    Why. register_reference fits one translation, and its rigid check allows the four quadrants
+    to differ by up to 1 px. A rotation, a small zoom or parallax between two tripod set-ups
+    leaves parts of the image off by a few tenths of a pixel even when the global shift is
+    right (the reshoot: quadrant spread 0.76 px). flat_mask needs that local residual, not a
+    single number.
+
+    Method. img_b is first moved by the global shift (Fourier, all-pass: burst.undo_shift with
+    FOURIER, as the reference itself is moved), so what is left in each tile is the residual
+    alone; measuring the full shift per tile instead would lose part of each small tile's overlap
+    to the global shift and bias it (simulated: 0.3-0.9 px read on a pure translation). The
+    images are then cut into tiles[0] x tiles[1] tiles; each tile's residual is
+    cross_correlation_shift, checked by phase correlation (burst.estimate_shift). A tile where the two estimators differ by more than max_disagree px
+    (too little texture for a shift) is unreliable and gets the largest reliable residual
+    (cautious). Two maps of the residual's size are made and the larger taken at every pixel:
+      * the tile magnitudes interpolated bilinearly (cv2.resize, tile centres to pixel centres,
+        constant beyond the outer centres): follows any smooth field, parallax included;
+      * an affine fit to the reliable tiles' residual vectors, r(x, y) = A [x, y, 1] (least
+        squares, 6 parameters): rotation, zoom and shear are exactly affine, and it extrapolates
+        to the corners, where the residual of a rotation is largest and the constant edge of
+        the interpolation would understate it (simulated 0.5-0.6 degrees: flat-block ratio 1.15-
+        1.34 without it).
+    `floor_px` is the least residual assumed anywhere (the estimators' own error).
+
+    Parameters
+    ----------
+    img_a, img_b : (h, w) float images of the same scene (common_range_pair output, b unshifted).
+    dx, dy : the global shift of b relative to a (register_reference).
+    tiles : (rows, cols).  floor_px, max_disagree : px.
+
+    Returns
+    -------
+    dict: tiles (DataFrame: row0, col0, height, width, dx, dy, res_dx, res_dy, residual_px,
+    disagree_px, reliable), magnitude ((h, w) float32 px, >= floor_px).
+    """
+    h, w = img_a.shape
+    ny, nx = tiles
+    b_moved = bu.undo_shift(np.asarray(img_b, np.float32), dx, dy, bu.FOURIER)
+    rows, mags = [], np.zeros((ny, nx), np.float32)
+    for i in range(ny):
+        for j in range(nx):
+            r0, r1 = i * h // ny, (i + 1) * h // ny
+            c0, c1 = j * w // nx, (j + 1) * w // nx
+            ta, tb = img_a[r0:r1, c0:c1], b_moved[r0:r1, c0:c1]
+            rx, ry = cross_correlation_shift(ta, tb)
+            px, py, _ = bu.estimate_shift(ta, tb)
+            disagree = float(max(abs(px - rx), abs(py - ry)))
+            rows.append(dict(row0=r0, col0=c0, height=r1 - r0, width=c1 - c0, dx=dx + rx, dy=dy + ry, res_dx=rx, res_dy=ry,
+                             residual_px=float(np.hypot(rx, ry)), disagree_px=disagree,
+                             reliable=bool(disagree <= max_disagree)))
+            mags[i, j] = np.hypot(rx, ry)
+    df = pd.DataFrame(rows)
+    ok = df["reliable"].to_numpy().reshape(ny, nx)
+    fill = float(mags[ok].max()) if ok.any() else floor_px * 5
+    mags = np.where(ok, mags, fill).astype(np.float32)
+    field = cv2.resize(mags, (w, h), interpolation=cv2.INTER_LINEAR)
+    rel = df[df["reliable"]]
+    if len(rel) >= 3:
+        X = np.c_[rel["col0"] + rel["width"] / 2, rel["row0"] + rel["height"] / 2, np.ones(len(rel))]
+        coef, *_ = np.linalg.lstsq(X, rel[["res_dx", "res_dy"]].to_numpy(), rcond=None)
+        yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+        ax = coef[0, 0] * xx + coef[1, 0] * yy + coef[2, 0]
+        ay = coef[0, 1] * xx + coef[1, 1] * yy + coef[2, 1]
+        field = np.maximum(field, np.hypot(ax, ay))
+    return dict(tiles=df, magnitude=np.maximum(field, floor_px).astype(np.float32))
+
+
 def flat_mask(R, var, shift_px=0.2, share=0.5, sigma=1.0):
     """Blocks where a small misregistration cannot add much error: flat compared with the noise.
 
@@ -1527,7 +1596,8 @@ def flat_mask(R, var, shift_px=0.2, share=0.5, sigma=1.0):
     Parameters
     ----------
     R : (h, w) reference, DN.  var : (h, w) predicted variance of the comparison, DN^2.
-    shift_px : residual misregistration to protect against, px.  share : allowed error / noise sd.
+    shift_px : residual misregistration to protect against, px: a number, or an (h, w) map
+        (residual_shift_field's magnitude).  share : allowed error / noise sd.
 
     Returns
     -------

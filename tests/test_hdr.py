@@ -812,6 +812,11 @@ def test_noise_step_with_a_reference_burst_end_to_end(monkeypatch, tmp_path, cap
     assert len(chk) >= 3 and (chk["bias_pct"].abs() < 2).all()
     flat = pd.read_csv(out / "reference_check_flat.csv")
     assert len(flat) >= 1 and (flat["kept_pct"] > 0).all() and (flat["ratio"] < 2).all()
+    tiles = pd.read_csv(out / "reference_residual_tiles.csv")
+    assert tiles["reliable"].all() and (tiles["residual_px"] < 0.25).all()     # a pure translation
+    ctl = pd.read_csv(out / "reference_control.csv")                # one frame, same scene: model holds
+    assert len(ctl) >= 3 and ((ctl["ratio"] > 0.8) & (ctl["ratio"] < 1.2)).all()
+    assert (out / "reference_control.txt").stat().st_size > 0
     printed = capsys.readouterr().out.splitlines()
     assert max(len(line) for line in printed) <= 95, max(printed, key=len)
 
@@ -1022,6 +1027,45 @@ def test_flat_blocks_remove_the_excess_noise_from_a_residual_shift():
     assert allpix["ratio"].iloc[0] > 1.5
     assert 0.85 < flatonly["ratio"].iloc[0] < 1.15
     assert 0.2 < flat.mean() < 0.95
+
+
+def test_residual_shift_field_recovers_a_rotation_and_reads_near_zero_on_a_translation():
+    """A 0.4 degree rotation about the centre leaves a residual of theta r at distance r: each
+    tile reads it within 0.1 px, and the corners (beyond every tile centre) within 0.1 px through
+    the affine fit. A pure translation, once the global shift is given, leaves under 0.15 px."""
+    n, th = 512, 0.4
+    a = _random_scene(1, n)
+    f = hdr.residual_shift_field(a, _rotate(a, th), 0.0, 0.0)
+    tl = f["tiles"]
+    r = np.hypot(tl["col0"] + tl["width"] / 2 - n / 2, tl["row0"] + tl["height"] / 2 - n / 2)
+    assert tl["reliable"].all() and np.allclose(tl["residual_px"], np.radians(th) * r, atol=0.1)
+    corner = np.radians(th) * np.hypot(n / 2 - 0.5, n / 2 - 0.5)
+    for rc in ((0, 0), (0, n - 1), (n - 1, 0), (n - 1, n - 1)):
+        assert abs(f["magnitude"][rc] - corner) < 0.1
+    moved = hdr.bu.fourier_shift_image(a, 3.3, -1.7)
+    g = hdr.residual_shift_field(a, moved, *hdr.cross_correlation_shift(a, moved))
+    assert g["tiles"]["reliable"].all() and (g["tiles"]["residual_px"] < 0.15).all()
+    assert np.allclose(g["magnitude"], 0.2)                      # the floor everywhere
+
+
+def test_flat_blocks_need_the_measured_residual_not_a_fixed_guess():
+    """Reference and merge 0.5 degrees apart (up to about 1.1 px at the tiles), smooth texture: a
+    fixed 0.2 px guard keeps blocks the residual still changes, and the ratio reads 1.4; the
+    measured field keeps fewer blocks and the ratio is back under the 1.12 bound (tracker Q27)."""
+    rng = np.random.default_rng(8)
+    R0 = (600 + 15 * _random_scene(2, 256)).astype(np.float32)
+    var_pred, var_R = np.full(R0.shape, 16.0), np.full(R0.shape, 1.0)
+    pred = _rotate(R0, 0.5) + rng.normal(0, 4.0, R0.shape)
+    R = R0 + rng.normal(0, 1.0, R0.shape)
+    bands = np.full(R.shape, -1)
+    bands[16:-16, 16:-16] = 0
+    field = hdr.residual_shift_field(pred, R, 0.0, 0.0)["magnitude"]
+    ratio = {}
+    for name, shift in (("fixed", 0.2), ("field", field)):
+        flat = hdr.flat_mask(R, var_pred + var_R, shift, 0.5)
+        ratio[name] = hdr.compare_to_reference(pred, R, var_pred, var_R, np.where(flat, bands, -1),
+                                               n_boot=50)["ratio"].iloc[0]
+    assert ratio["fixed"] > 1.3 and 0.9 < ratio["field"] < 1.12
 
 
 def _two_room_scene(h=192, w=256, seed=3):

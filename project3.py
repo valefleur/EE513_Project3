@@ -725,7 +725,8 @@ REFERENCE_EXCLUDE = {f"APC_{n}" for n in range(1149, 1155)}
 REFERENCE_OUTLIER = 3.0      # a frame scoring 3x the burst's median deviation is dropped as changed
 DR_DRAWS = 2000              # Monte Carlo draws of K and read noise for the dynamic-range intervals
 BAND_NAMES = ["darkest 25%", "25-50%", "50-75%", "75-99%", "brightest 1%"]
-FLAT_SHIFT_PX = 0.2          # 7e: residual misregistration to guard against (5b: 0.05-0.17 px; 7c: ~0.1 px)
+FLAT_SHIFT_PX = 0.2          # 7e: least residual misregistration assumed anywhere (estimator error, 5b: 0.05-0.17 px)
+RESIDUAL_TILES = (4, 4)      # 7c: tiles for the local residual shift after the global registration
 FLAT_ERROR_SHARE = 0.5       # 7e: keep blocks where that shift's error is at most half the noise sd
 
 
@@ -745,6 +746,12 @@ def run_noise(args, state):
         even/odd half means, then registered to the merge (hdr.cross_correlation_shift).
     7d  Ê Δt_ref against the reference per brightness band: bias, measured noise, predicted noise,
         measured / predicted, with tile-bootstrap 95% CIs (hdr.compare_to_reference).
+    7e  7d on flat blocks only, where the local residual shift (hdr.residual_shift_field, at least
+        FLAT_SHIFT_PX) changes a block by at most FLAT_ERROR_SHARE of the noise sd.
+    7f  Control: the bracket frame nearest the reference exposure, alone, against the same
+        reference on the same blocks. No merge, no resampling if it is the alignment reference.
+        Its ratio near the merge's: the excess comes from the comparison (registration, scene
+        change, fixed pattern), not the merge. Near 1 while the merge's is not: it is the merge.
 
     Writes to <output>/07_noise/, each name prefixed 07_: dynamic_range.csv, dynamic_range.txt, usable.csv, reference_frames.csv,
     reference_check.csv, reference_check.txt, noise.png.
@@ -868,6 +875,21 @@ def run_noise(args, state):
         wrote(out, n, ["dynamic_range.csv/.txt", "usable.csv", "reference_frames.csv",
                        "reference_registration.csv/.png", "noise.png (panel b empty)"])
         return dict(dynamic_range=dr, usable=usable, best_frame=best[0], registration=reg)
+    # The local residual after the one global shift: rotation, zoom or parallax between the two
+    # tripod set-ups leave parts of the image off even when the global shift is right.
+    field = hdr.residual_shift_field(a, b, dx, dy, RESIDUAL_TILES, FLAT_SHIFT_PX)
+    tiles_df = field["tiles"]
+    rel_t = tiles_df[tiles_df["reliable"]]
+    report.say(f"Local residual after the global shift ({RESIDUAL_TILES[0]} x {RESIDUAL_TILES[1]} tiles, px; "
+               "* = estimators disagree, the largest reliable value used):", indent=2, hang=4)
+    for i in range(RESIDUAL_TILES[0]):
+        cells = tiles_df.iloc[i * RESIDUAL_TILES[1]:(i + 1) * RESIDUAL_TILES[1]]
+        report.say("  ".join(f"{r.residual_px:5.2f}{' ' if r.reliable else '*'}" for r in cells.itertuples()),
+                   indent=6, hang=6)
+    report.say(f"Median {rel_t['residual_px'].median():.2f} px, largest {rel_t['residual_px'].max():.2f} px over "
+               f"{len(rel_t)} reliable tiles. 7e guards against this map (at least {FLAT_SHIFT_PX:g} px), not "
+               "one number.", indent=2, hang=4)
+    tiles_df.to_csv(out / f"{n}_reference_residual_tiles.csv", index=False)
     # Fourier (all-pass) shift: a bilinear one blurs the reference, which lifts the dark side of
     # every edge (simulated: -2.9% bias in the darkest band) and lowers its noise below the truth.
     R4 = np.stack([bu.undo_shift(pl.astype(np.float32), dx, dy, bu.FOURIER) for pl in ref["mean"]]) \
@@ -931,7 +953,7 @@ def run_noise(args, state):
     # The threshold uses the reference's variance smoothed over ~8 px: the per-pixel half-split
     # estimate is itself noisy, and choosing blocks where it happens to be large would over-subtract.
     var_odd_smooth = cv2.GaussianBlur(var_odd.astype(np.float32), (0, 0), 8)
-    flat = hdr.flat_mask(R_even, var_pred + var_odd_smooth, FLAT_SHIFT_PX, FLAT_ERROR_SHARE)
+    flat = hdr.flat_mask(R_even, var_pred + var_odd_smooth, field["magnitude"], FLAT_ERROR_SHARE)
     cmp_flat = hdr.compare_to_reference(pred, R_odd, var_pred, var_odd, np.where(flat, bands, -1))
     kept = {b: float(flat[bands == b].mean()) for b in range(len(BAND_NAMES)) if (bands == b).any()}
     cmp_flat["kept_pct"] = [100 * kept[b] for b in cmp_flat["band"]]
@@ -942,8 +964,9 @@ def run_noise(args, state):
                    f"{r.measured_pct:.2f} [{r.measured_lo:.2f},{r.measured_hi:.2f}]", f"{r.predicted_pct:.2f}",
                    f"{r.ratio:.2f} [{r.ratio_lo:.2f},{r.ratio_hi:.2f}]",
                    f"{cmp_.set_index('band').ratio.get(r.band, np.nan):.2f}"] for r in cmp_flat.itertuples()])
-    report.say(f"Flat: a {FLAT_SHIFT_PX:g} px shift changes the block by at most {FLAT_ERROR_SHARE:g} of the "
-               "comparison's noise sd (hdr.flat_mask: shift x |gradient of the smoothed reference|), so "
+    report.say(f"Flat: the local residual shift (7c map, at least {FLAT_SHIFT_PX:g} px) changes the block by at "
+               f"most {FLAT_ERROR_SHARE:g} of the comparison's noise sd (hdr.flat_mask: shift x |gradient of the "
+               "smoothed reference|), so "
                f"misregistration alone can raise the ratio to at most {np.sqrt(1 + FLAT_ERROR_SHARE ** 2):.2f}. "
                "Flat blocks are chosen on the even frames' mean and measured against the odd frames' "
                "mean, so the choice does not favor blocks with smooth noise. kept: share of the band's "
@@ -960,14 +983,66 @@ def run_noise(args, state):
                        [f"{a:.2f} [{b:.2f}, {c:.2f}]" for a, b, c in
                         zip(cmp_flat.ratio, cmp_flat.ratio_lo, cmp_flat.ratio_hi)]],
                       ["Band", "Kept (\\%)", "Bias (\\%)", "Merge noise (\\%)", "Predicted (\\%)", "Meas./pred."],
-                      caption=f"As Table~\\ref{{tab:reference}}, on flat blocks only: those where a {FLAT_SHIFT_PX:g} px "
-                              f"misregistration changes the value by at most {FLAT_ERROR_SHARE:g} of the noise sd.",
+                      caption=f"As Table~\\ref{{tab:reference}}, on flat blocks only: those where the local residual "
+                              f"misregistration (measured on a {RESIDUAL_TILES[0]} $\\times$ {RESIDUAL_TILES[1]} grid, at least "
+                              f"{FLAT_SHIFT_PX:g} px) changes the value by at most {FLAT_ERROR_SHARE:g} of the noise sd.",
                       output_path=out / f"{n}_reference_check_flat.txt", VERBOSE=False, align="lrrcrc",
                       label="tab:reference_flat")
+    # 7f: control. The bracket frame nearest the reference exposure, alone, on the same blocks: what the
+    # comparison itself adds (registration, scene change between shoots, fixed pattern), with no merge.
+    fj = st["aligned"][j_ref]
+    scale_j = float(hdr.resample_variance_factor(st["shifts"])[j_ref])
+    k_t = t_ref / t[j_ref]
+    pred_1 = ((fj[1].astype(np.float32) - black[1]) + (fj[2].astype(np.float32) - black[2])) / 2 * k_t
+    var_1 = scale_j * sum(K * np.clip(merged["E"][c_] * t[j_ref], 0, None) + c for c_ in (1, 2)) / 4 \
+        * (1 + G1G2_RHO) * k_t ** 2
+    use_1 = ~st["clipped_aligned"][j_ref]
+    ctl = hdr.compare_to_reference(pred_1, R, var_1, var_R, np.where(use_1, bands, -1))
+    ctl_flat = hdr.compare_to_reference(pred_1, R_odd, var_1, var_odd, np.where(use_1 & flat, bands, -1))
+    ctl["band"] = [BAND_NAMES[b] for b in ctl["band"]]
+    ctl_flat["band"] = [BAND_NAMES[b] for b in ctl_flat["band"]]
+    by = lambda df: df.set_index("band")
+    rows7f = []
+    for bname in ctl["band"]:
+        a_, f_ = by(ctl).loc[bname], by(cmp_flat).ratio.get(bname, np.nan)
+        cf = by(ctl_flat).loc[bname] if bname in set(ctl_flat["band"]) else None
+        rows7f.append(dict(band=bname, ratio=a_.ratio, ratio_lo=a_.ratio_lo, ratio_hi=a_.ratio_hi,
+                           flat_ratio=np.nan if cf is None else cf.ratio, flat_lo=np.nan if cf is None else cf.ratio_lo,
+                           flat_hi=np.nan if cf is None else cf.ratio_hi, bias_pct=a_.bias_pct,
+                           merge_ratio=by(cmp_).ratio.get(bname, np.nan), merge_flat_ratio=f_))
+    c7f = pd.DataFrame(rows7f)
+    report.banner("CHECK", "7f", f"control: {frames['file'].iloc[j_ref]} ({hfig.shutter_label(t[j_ref])}) alone "
+                  "vs. the reference (ratio, 95% CI)")
+    report.table(["band", "bias %", "all blocks", "flat blocks", "merge, all", "merge, flat"],
+                 [[r.band, f"{r.bias_pct:+.2f}", f"{r.ratio:.2f} [{r.ratio_lo:.2f},{r.ratio_hi:.2f}]",
+                   "-" if not np.isfinite(r.flat_ratio) else f"{r.flat_ratio:.2f} [{r.flat_lo:.2f},{r.flat_hi:.2f}]",
+                   f"{r.merge_ratio:.2f}", fmt(r.merge_flat_ratio, 2)] for r in c7f.itertuples()])
+    shift_j = st["shifts"][j_ref]
+    report.say(f"The same bands, blocks and reference as 7d/7e, with one frame in place of the merge (shifted "
+               f"({shift_j[0]:+.2f}, {shift_j[1]:+.2f}) px, variance factor {scale_j:.2f}; x {k_t:.3g} to the reference "
+               "exposure). Its own noise model: shot + read, per pixel. Ratios near the merge's: the excess is in "
+               "the comparison (registration, scene change between the shoots, fixed pattern: the frame and the "
+               "reference see each point with different pixels), not the merge. Near 1 while the merge's are not: "
+               "the merge adds it.", indent=2, hang=4)
+    c7f.to_csv(out / f"{n}_reference_control.csv", index=False)
+    lf.generate_table([c7f["band"].tolist(), [f"{x:+.2f}" for x in c7f["bias_pct"]],
+                       [f"{a:.2f} [{b:.2f}, {c_:.2f}]" for a, b, c_ in zip(c7f.ratio, c7f.ratio_lo, c7f.ratio_hi)],
+                       ["--" if not np.isfinite(a) else f"{a:.2f} [{b:.2f}, {c_:.2f}]"
+                        for a, b, c_ in zip(c7f.flat_ratio, c7f.flat_lo, c7f.flat_hi)],
+                       [f"{x:.2f}" for x in c7f["merge_ratio"]],
+                       ["--" if not np.isfinite(x) else f"{x:.2f}" for x in c7f["merge_flat_ratio"]]],
+                      ["Band", "Bias (\\%)", "Meas./pred., all", "Meas./pred., flat", "Merge, all", "Merge, flat"],
+                      caption=f"Control for Tables~\\ref{{tab:reference}} and \\ref{{tab:reference_flat}}: the "
+                              f"{hfig.shutter_label(t[j_ref])} bracket frame alone against the same reference, blocks "
+                              "and bands. Ratios near the merge's place the excess in the comparison, not the merge.",
+                      output_path=out / f"{n}_reference_control.txt", VERBOSE=False, align="lrcccc",
+                      label="tab:reference_control")
     hfig.plot_noise_dr(t, K, c, span, dr, cmp_, out / f"{n}_noise.png", cmp_flat=cmp_flat, show=args.show)
     wrote(out, n, ["dynamic_range.csv/.txt", "usable.csv", "reference_frames.csv", "reference_check.csv/.txt",
-                   "reference_check_flat.csv/.txt", "reference_registration.csv/.png", "noise.png"])
-    return dict(dynamic_range=dr, usable=usable, best_frame=best[0], reference_check=cmp_, reference_check_flat=cmp_flat, registration=reg)
+                   "reference_check_flat.csv/.txt", "reference_control.csv/.txt", "reference_residual_tiles.csv",
+                   "reference_registration.csv/.png", "noise.png"])
+    return dict(dynamic_range=dr, usable=usable, best_frame=best[0], reference_check=cmp_, reference_check_flat=cmp_flat,
+                reference_control=c7f, registration=reg)
 
 
 # --------------------------------------------------------------------------------------------

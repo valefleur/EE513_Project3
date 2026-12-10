@@ -886,6 +886,34 @@ figure `hdr_figures.plot_noise_dr`.
   1/n_odd).
 - **Verification (tested):** an edge is dropped and flat areas kept; a merge shifted 0.25 px
   reads ratio > 1.5 on all blocks and 0.85-1.15 on flat blocks; end to end, 7e's ratios < 2.
+- **Found (review, Dec 10): 7e's 0.2 px guard was too small for the reshoot.** The 0.2 px came
+  from the global shift's estimator error, but 7c's quadrant spread is 0.76 px: one translation
+  leaves parts of the image off by about 0.4-0.8 px (a small rotation, zoom or parallax between the
+  bracket's and the burst's set-ups). A block flat enough for 0.2 px (|grad| <= 2.5 sd per px) can
+  still carry about 1-1.9 sd of registration error at 0.4-0.76 px, which alone gives ratios of
+  about 1.4-2.1. So 7e's 2.2-3.2 did not yet show the noise model failing.
+- **Decided (patch 031): 7e guards against the measured local residual.**
+  `hdr.residual_shift_field`: after the global shift (applied first, Fourier), each of 4 x 4 tiles'
+  remaining shift by cross-correlation, checked by phase correlation (disagreeing tiles get the
+  largest reliable value); the per-pixel guard is the larger of the tile magnitudes interpolated
+  and an affine fit to the tile vectors (rotation, zoom and shear are affine; it extrapolates to
+  the corners), at least 0.2 px. 7c prints the tile grid. The reference is still moved by one
+  global Fourier shift: warping it by the field would resample (blur) it, the -2.9% bias the
+  Fourier shift was chosen to avoid.
+- **Decided (patch 031): check 7f, a control.** The bracket frame nearest the reference exposure
+  (1/8 s, the alignment reference, so not resampled) alone against the same reference, blocks
+  and bands, with its own per-pixel model. Its ratio near the merge's: the excess is in the
+  comparison (registration, scene change between the shoots, fixed pattern, since the frame and
+  the reference see each point through pixels about 2 px apart). Near 1 while the merge's is not:
+  the merge adds it.
+- **Not covered by 7e:** a blur mismatch. The merge's frames are bilinearly resampled (the 1 s frame
+  at fractional shifts 0.44, 0.29 px), the reference is not; a first-order gradient guard does not
+  screen that. Simulated, a bilinear 0.5-0.6 degree rotation still read 1.08-1.34 on the field's
+  flat blocks. 7f's frame is not resampled, so 7f minus 7e also bounds this.
+- **Verification (tested, patch 031):** a 0.4 degree rotation: every tile reads theta r within
+  0.1 px and the corners within 0.1 px; a pure translation leaves under 0.15 px. Smooth texture
+  0.5 degrees off: the fixed 0.2 px guard reads ratio 1.43, the measured field 1.08. End to end
+  (simulated, one scene): tiles under 0.25 px, the control 0.87-0.94 in every band.
 - **Open questions:** the merge's frame-consistency chi (RMS 1.3–4.0, short frames worst; Part 3)
   says the frames disagree beyond the model. 7d on real data shows whether that is noise the
   model misses (ratio above 1) or a bias (bias column).

@@ -168,6 +168,14 @@ all images from the same camera: ('iPhone 16 Pro Max back camera 6.765mm f/1.78'
     phase corr. - cross-corr. (px)     +0.02, -0.10              0.5   yes
     quadrant spread (px)                       0.76              1.0   yes
     smoothed RMS before / after     0.1156 / 0.0372  after <= before   yes
+  Local residual after the global shift (4 x 4 tiles, px; * = estimators disagree, the largest
+      reliable value used):
+       0.54    0.21    0.10*   0.91
+       0.35    0.08    0.05    0.64
+       0.31    0.18    0.25    0.67
+       0.47    0.35    0.46    1.00
+  Median 0.35 px, largest 1.00 px over 15 reliable tiles. 7e guards against this map (at least
+      0.2 px), not one number.
 
   CHECK 7d -- merge x 1/8 s vs. the reference, green, per band (95% CI)
   =====================================================================
@@ -188,21 +196,38 @@ all images from the same camera: ('iPhone 16 Pro Max back camera 6.765mm f/1.78'
 
   CHECK 7e -- 7d on flat blocks only: is the excess noise misregistration at edges?
   =================================================================================
-    band          kept %  bias %      noise % [95% CI]  model %       ratio [95% CI]  7d ratio
-    ------------  ------  ------  --------------------  -------  -------------------  --------
-    darkest 25%     88.2   +0.85      4.39 [4.01,4.77]     1.99     2.20 [2.01,2.39]      4.71
-    25-50%          83.3   +0.42      3.45 [3.18,3.76]     1.42     2.43 [2.24,2.64]      3.78
-    50-75%          68.8   +0.40      3.80 [3.35,4.36]     1.19     3.19 [2.81,3.65]      5.85
-    75-99%          45.0   +0.83    34.74 [7.05,57.92]     3.20   10.85 [3.80,12.44]     11.54
-    brightest 1%    19.7   +4.88  84.33 [38.23,130.91]     3.63  23.25 [10.38,42.81]     23.78
-  Flat: a 0.2 px shift changes the block by at most 0.5 of the comparison's noise sd
-      (hdr.flat_mask: shift x |gradient of the smoothed reference|), so misregistration alone
-      can raise the ratio to at most 1.12. Flat blocks are chosen on the even frames' mean and
-      measured against the odd frames' mean, so the choice does not favor blocks with smooth
-      noise. kept: share of the band's blocks that are flat. A ratio near 1 here and far above
-      1 in 7d: the noise model holds and 7d's excess is edges (registration, resampling). Still
-      far above 1: noise the model does not hold. Bands with under 100 flat blocks are left
-      out.
+    band          kept %  bias %      noise % [95% CI]  model %      ratio [95% CI]  7d ratio
+    ------------  ------  ------  --------------------  -------  ------------------  --------
+    darkest 25%     63.2   +0.75      3.90 [3.54,4.31]     1.96    1.99 [1.80,2.18]      4.71
+    25-50%          61.6   +0.28      3.19 [2.95,3.48]     1.42    2.24 [2.07,2.44]      3.78
+    50-75%          47.3   +0.41      3.88 [3.32,4.61]     1.19    3.25 [2.79,3.85]      5.85
+    75-99%          33.2   +0.89    38.61 [4.61,66.96]     3.51  11.01 [2.83,12.55]     11.54
+    brightest 1%    12.1   +6.21  98.33 [40.88,162.86]     4.24  23.20 [9.89,42.83]     23.78
+  Flat: the local residual shift (7c map, at least 0.2 px) changes the block by at most 0.5 of
+      the comparison's noise sd (hdr.flat_mask: shift x |gradient of the smoothed reference|),
+      so misregistration alone can raise the ratio to at most 1.12. Flat blocks are chosen on
+      the even frames' mean and measured against the odd frames' mean, so the choice does not
+      favor blocks with smooth noise. kept: share of the band's blocks that are flat. A ratio
+      near 1 here and far above 1 in 7d: the noise model holds and 7d's excess is edges
+      (registration, resampling). Still far above 1: noise the model does not hold. Bands with
+      under 100 flat blocks are left out.
+
+  CHECK 7f -- control: APC_1247.dng (1/8 s) alone vs. the reference (ratio, 95% CI)
+  =================================================================================
+    band          bias %        all blocks       flat blocks  merge, all  merge, flat
+    ------------  ------  ----------------  ----------------  ----------  -----------
+    darkest 25%    +0.25  1.18 [1.15,1.22]  1.02 [1.01,1.03]        4.71         1.99
+    25-50%         -0.03  1.16 [1.15,1.18]  1.04 [1.03,1.05]        3.78         2.24
+    50-75%         +0.02  1.33 [1.30,1.36]  1.12 [1.08,1.17]        5.85         3.25
+    75-99%         +0.09  2.54 [2.38,2.72]  1.20 [1.18,1.23]       11.54        11.01
+    brightest 1%   -0.22  4.48 [3.85,5.28]  1.25 [1.17,1.43]       23.78        23.20
+  The same bands, blocks and reference as 7d/7e, with one frame in place of the merge (shifted
+      (+0.00, +0.00) px, variance factor 1.00; x 1 to the reference exposure). Its own noise
+      model: shot + read, per pixel. Ratios near the merge's: the excess is in the comparison
+      (registration, scene change between the shoots, fixed pattern: the frame and the
+      reference see each point with different pixels), not the merge. Near 1 while the merge's
+      are not: the merge adds it.
   Wrote output/project3/07_noise/: 07_dynamic_range.csv/.txt, 07_usable.csv,
       07_reference_frames.csv, 07_reference_check.csv/.txt, 07_reference_check_flat.csv/.txt,
+      07_reference_control.csv/.txt, 07_reference_residual_tiles.csv,
       07_reference_registration.csv/.png, 07_noise.png
