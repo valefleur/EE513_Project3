@@ -62,27 +62,27 @@ all images from the same camera: ('iPhone 16 Pro Max back camera 6.765mm f/1.78'
 
   CHECK 6a -- radiance map: range, and where it comes from
   ========================================================
-  Ê (mean green) spans 9.9 stops between its 0.1 and 99.9 percentiles: 73 to 68,202 electrons
+  Ê (mean green) spans 9.9 stops between its 0.1 and 99.9 percentiles: 73 to 68,209 electrons
       per second per pixel (K = 0.7897 DN/e-). Clipped in every frame: 0.004% of blocks
       (shortest frame used, a lower bound). Weights: inverse variance; clip masks rebuilt on
       the aligned frames and grown 1 px.
     frame          shutter  share of light  longest used at  mean chi  RMS chi  99% |chi|
     ------------  --------  --------------  ---------------  --------  -------  ---------
-    APC_1224.dng  1/9850 s            0.0%             0.0%      0.62     3.49       13.5
-    APC_1226.dng  1/7880 s            0.0%             0.0%      1.26     4.82       20.5
-    APC_1228.dng  1/3940 s            0.0%             0.0%      1.08     4.61       17.6
-    APC_1231.dng  1/1970 s            0.0%             0.0%      0.39     2.01        7.8
-    APC_1233.dng   1/993 s            0.0%             0.0%      0.06     1.50        5.3
-    APC_1235.dng   1/496 s            0.0%             0.0%      0.10     1.29        4.1
-    APC_1237.dng   1/253 s            0.1%             0.0%      0.25     1.14        3.2
-    APC_1239.dng   1/127 s            0.2%             0.0%      0.23     1.04        2.8
-    APC_1241.dng    1/60 s            0.5%             0.1%      0.15     1.04        2.7
-    APC_1243.dng    1/30 s            2.2%             0.1%      0.08     0.98        2.6
-    APC_1245.dng    1/15 s            5.3%             0.2%      0.07     0.99        2.6
-    APC_1247.dng     1/8 s           10.9%             0.9%     -0.01     1.01        2.6
-    APC_1249.dng     1/4 s           21.6%             1.5%     -0.01     1.00        2.6
-    APC_1251.dng     1/2 s           28.8%             3.0%     -0.02     0.99        2.5
-    APC_1253.dng       1 s           30.3%            94.0%     -0.02     1.24        4.1
+    APC_1224.dng  1/9850 s            0.0%             0.0%      0.85     4.34       16.6
+    APC_1226.dng  1/7880 s            0.0%             0.0%      1.42     5.40       24.2
+    APC_1228.dng  1/3940 s            0.0%             0.0%      1.10     4.84       18.4
+    APC_1231.dng  1/1970 s            0.0%             0.0%      0.43     2.36        9.6
+    APC_1233.dng   1/993 s            0.0%             0.0%      0.07     1.73        6.2
+    APC_1235.dng   1/496 s            0.0%             0.0%      0.10     1.45        4.6
+    APC_1237.dng   1/253 s            0.1%             0.0%      0.27     1.28        3.6
+    APC_1239.dng   1/127 s            0.3%             0.0%      0.24     1.13        3.0
+    APC_1241.dng    1/60 s            0.5%             0.1%      0.15     1.10        2.8
+    APC_1243.dng    1/30 s            2.4%             0.1%      0.08     1.08        2.9
+    APC_1245.dng    1/15 s            5.6%             0.2%      0.08     1.09        2.9
+    APC_1247.dng     1/8 s           11.6%             0.9%     -0.01     1.16        3.0
+    APC_1249.dng     1/4 s           22.7%             1.5%     -0.02     1.21        3.2
+    APC_1251.dng     1/2 s           28.5%             3.0%     -0.03     1.23        3.1
+    APC_1253.dng       1 s           28.2%            94.0%     -0.03     1.52        5.1
   share of light: the frame's share of sum w dt on green. longest used at: blocks where it is
       the longest unclipped exposure. chi: (frame - merge) / the frame's predicted noise on the
       blocks it fully counts in; a frame that agrees has mean about 0 and RMS about 1. A mean
@@ -93,11 +93,11 @@ all images from the same camera: ('iPhone 16 Pro Max back camera 6.765mm f/1.78'
   ========================================================================
     band          e- per s  frames  merged  notebook  best frame  after resampling
     ------------  --------  ------  ------  --------  ----------  ----------------
-    darkest 25%        317      15    4.13      4.34        5.70              3.15
-    25-50%             612      15    2.93      3.00        4.08              2.21
-    50-75%             878      15    2.43      2.47        3.40              1.83
-    75-99%           1,679      15    1.82      1.84        2.55              1.36
-    brightest 1%    21,608      12    1.41      1.41        2.00              0.78
+    darkest 25%        317      15    4.13      4.34        5.70              3.04
+    25-50%             612      15    2.93      3.00        4.08              2.13
+    50-75%             879      15    2.43      2.47        3.40              1.77
+    75-99%           1,679      15    1.82      1.84        2.55              1.30
+    brightest 1%    21,607      12    1.41      1.41        2.00              0.73
   merged: inverse-variance weights; notebook: sum z / sum dt (notebook A); best frame: the
       longest unclipped exposure alone. All three with each frame's noise as recorded, so the
       gain is merging alone. after resampling: the merged map's per-pixel noise as written;
@@ -126,21 +126,21 @@ all images from the same camera: ('iPhone 16 Pro Max back camera 6.765mm f/1.78'
     1/2 s -> 1 s                2.000  1.9995 [1.9990,1.9999]  -0.03  2198992
     frame           shutter  effective vs. EXIF % [95% CI]  mean chi, EXIF  mean chi, measured
     ------------  ---------  -----------------------------  --------------  ------------------
-    APC_1224.dng  1/10000 s            +1.52 [-2.19,+5.36]            0.64                0.62
-    APC_1226.dng   1/8000 s            +1.52 [-2.19,+5.36]            1.31                1.26
-    APC_1228.dng   1/4000 s            +1.52 [-2.19,+5.36]            1.15                1.08
-    APC_1231.dng   1/2000 s            +1.52 [-2.19,+5.36]            0.49                0.39
-    APC_1233.dng   1/1000 s            +0.75 [-2.29,+3.89]            0.15                0.06
-    APC_1235.dng    1/500 s            +0.74 [-1.57,+3.12]            0.19                0.10
-    APC_1237.dng    1/250 s            -1.07 [-2.24,+0.12]            0.20                0.25
-    APC_1239.dng    1/125 s            -1.25 [-1.69,-0.80]            0.16                0.23
-    APC_1241.dng     1/60 s            -0.71 [-0.91,-0.52]            0.12                0.15
+    APC_1224.dng  1/10000 s            +1.52 [-2.19,+5.36]            0.88                0.85
+    APC_1226.dng   1/8000 s            +1.52 [-2.19,+5.36]            1.47                1.42
+    APC_1228.dng   1/4000 s            +1.52 [-2.19,+5.36]            1.16                1.10
+    APC_1231.dng   1/2000 s            +1.52 [-2.19,+5.36]            0.54                0.43
+    APC_1233.dng   1/1000 s            +0.75 [-2.29,+3.89]            0.16                0.07
+    APC_1235.dng    1/500 s            +0.74 [-1.57,+3.12]            0.20                0.10
+    APC_1237.dng    1/250 s            -1.07 [-2.24,+0.12]            0.22                0.27
+    APC_1239.dng    1/125 s            -1.25 [-1.69,-0.80]            0.18                0.24
+    APC_1241.dng     1/60 s            -0.71 [-0.91,-0.52]            0.13                0.15
     APC_1243.dng     1/30 s            -1.21 [-1.33,-1.10]           -0.02                0.08
-    APC_1245.dng     1/15 s            -0.72 [-0.80,-0.64]            0.00                0.07
-    APC_1247.dng      1/8 s            -0.52 [-0.58,-0.46]           -0.06               -0.01
-    APC_1249.dng      1/4 s            -0.28 [-0.32,-0.24]           -0.03               -0.01
-    APC_1251.dng      1/2 s            +0.03 [+0.00,+0.05]            0.04               -0.02
-    APC_1253.dng        1 s            +0.00 [+0.00,+0.00]            0.03               -0.02
+    APC_1245.dng     1/15 s            -0.72 [-0.80,-0.64]            0.01                0.08
+    APC_1247.dng      1/8 s            -0.52 [-0.58,-0.46]           -0.07               -0.01
+    APC_1249.dng      1/4 s            -0.28 [-0.32,-0.24]           -0.04               -0.02
+    APC_1251.dng      1/2 s            +0.03 [+0.00,+0.05]            0.06               -0.03
+    APC_1253.dng        1 s            +0.00 [+0.00,+0.00]            0.04               -0.03
   Pair ratio: sum of green over sum of green on blocks both frames record linearly (shorter at
       >= 5% of the span, neither clipped nor in its taper; outliers past 4 robust sd dropped),
       with a tile-bootstrap CI; under 200 blocks the pair keeps EXIF's ratio. Effective times:

@@ -8,12 +8,14 @@ Plan, photo shoots and open questions (Q1–Q13) are in [`PROJECT3_TRACKER.md`](
 holds what was decided, what was verified and what I am still unsure about.
 
 **How to use this file**
-- One section per part of the project. Each has the same headings: *Decided*, *Rejected*, *Verification*, *Open questions*, *Code*.
+
+- One section per part of the project. Each has the same headings: _Decided_, _Rejected_, _Verification_, _Open questions_, _Code_.
 - Code is referenced as `module.py :: function_name`, with no line numbers, because those move.
 - Mark each claim as **measured** (I ran it on real data), **tested** (a unit test or synthetic case covers it), or **assumed** (not checked yet). Keep the distinction when writing the report.
-- Failure modes I actually hit go under *Verification*, in the order I found them.
+- Failure modes I actually hit go under _Verification_, in the order I found them.
 
 **AI tools used (running list, for the statement)**
+
 - Claude (Anthropic chat interface): drafted the proposal; explained exposure bracketing, Mertens fusion, and bootstrap confidence intervals; wrote `linearity_test.py` and `tests/test_linearity_test.py`, building on my Project 2 `my_library`. I ran the script on my own captures and decided what to change next.
 - Claude Opus 5.5 (Anthropic, Claude Code): built `PROJECT3_TRACKER.md` from the `project3.py` To Do, the assignment and the proposal, including the gap and dependency review (G1–G12).
 - Claude Opus 5.5 (Anthropic, Claude Code): wrote critical-path item 3 (`hdr.py`, `hdr_figures.py`, `run_bracket`, `tests/test_hdr.py`) as a patch; its own tests caught the false clip level (Part 1, failure mode 1).
@@ -22,7 +24,7 @@ holds what was decided, what was verified and what I am still unsure about.
 - Claude Opus 5.5 (Anthropic, Claude Code): read the patch 006 run (green clipping spread, focus-ratio lean, flat-white curvature), added crop-location figures and split the linearity figure (patch 007).
 - Claude Opus 5.5 (Anthropic, Claude Code): wrote the bracket alignment (patch 014), and switched the main estimator to plain cross-correlation after comparing it with phase correlation on simulated brackets.
 - Claude Opus 5.5 (Anthropic, Claude Code): wrote the color radiance map (patch 015), including the inverse-variance merge and the resampling-aware noise model, both checked by Monte Carlo on the course sensor model.
-- *(add tools and what they did for later parts)*
+- _(add tools and what they did for later parts)_
 
 **Credit.** Course material and code adapted from Professor James McNames' EE 513 notebooks and `psu_imaging.py` are credited in the source files where used.
 
@@ -33,6 +35,7 @@ holds what was decided, what was verified and what I am still unsure about.
 **Goal.** The merge in Part 3 assumes raw signal is proportional to exposure time. Before building on that, check it on flat white frames at many shutter times, and find out what the DNG has been through.
 
 **Code**
+
 - Entry point: `linearity_test.py :: main`
 - Reading files: `collect_levels`, `patch_slices`, `capture_time`
 - Statistics: `fit_linearity`, `bootstrap_fit_ci`, `bootstrap_patch_ci`, `build_curves`, `analyze_curves`
@@ -44,36 +47,38 @@ holds what was decided, what was verified and what I am still unsure about.
 - Tests: `tests/test_linearity_test.py`, `tests/test_neighbor_correlation_test.py`
 
 **Run**
+
 ```
 uv run linearity_test.py <folder of flat white DNGs>
 uv run linearity_test.py <folder> --grid 3        # also bootstrap over patches
 uv run neighbor_correlation_test.py <folder>      # sharpening / smoothing check on a pair
 uv run neighbor_correlation_test.py <new folder> --compare-folder <old folder>
 ```
+
 Outputs (written under the `--out` folder; the default is `output/Project3/linearity`): `linearity.png`, `linearity_fits.csv`, `linearity_levels.csv`, `linearity_responsivity.csv`. The neighbor-correlation script writes `neighbor_correlation.png` and `neighbor_correlation_patches.csv` under `output/Project3/neighbor_correlation`.
 
 ### Captures
 
-| | Set A (old) | Set B (new) |
-|---|---|---|
-| Folder | `images/iPhone16/Lightroom/ISO64_Sunset/` | `images/iPhone16/Lightroom/Project3/linearity/` |
-| Purpose | HW3 noise and linear light flat fields. These are also the flat fields Project 1's 10.93-stop dynamic range was measured on | Project 3 linearity test |
-| ISO | 64 | 200 |
-| Files / shutter times | 54 / 27 | 53 / 22 |
-| Light | Sunset daylight (changing) | One non-LED, non-dimming bulb |
-| Camera handling | not recorded here | Tripod, remote trigger; I touched the phone to change shutter speed, but not during exposure |
-| Lightroom state | Older version, visible sharpening seen on other images from this period | Updated to reduce processing on DNG (version and setting: **TODO record**). **Neighbor correlation did not change** (see Noise-processing check) |
-| Capture order | unknown (files sorted by name) | File-name order = capture order, per `misc/shutter_speed_log_linearity_set.txt`; the script also orders by EXIF capture time |
+|                       | Set A (old)                                                                                                                 | Set B (new)                                                                                                                                      |
+| --------------------- | --------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Folder                | `images/iPhone16/Lightroom/ISO64_Sunset/`                                                                                   | `images/iPhone16/Lightroom/Project3/linearity/`                                                                                                  |
+| Purpose               | HW3 noise and linear light flat fields. These are also the flat fields Project 1's 10.93-stop dynamic range was measured on | Project 3 linearity test                                                                                                                         |
+| ISO                   | 64                                                                                                                          | 200                                                                                                                                              |
+| Files / shutter times | 54 / 27                                                                                                                     | 53 / 22                                                                                                                                          |
+| Light                 | Sunset daylight (changing)                                                                                                  | One non-LED, non-dimming bulb                                                                                                                    |
+| Camera handling       | not recorded here                                                                                                           | Tripod, remote trigger; I touched the phone to change shutter speed, but not during exposure                                                     |
+| Lightroom state       | Older version, visible sharpening seen on other images from this period                                                     | Updated to reduce processing on DNG (version and setting: **TODO record**). **Neighbor correlation did not change** (see Noise-processing check) |
+| Capture order         | unknown (files sorted by name)                                                                                              | File-name order = capture order, per `misc/shutter_speed_log_linearity_set.txt`; the script also orders by EXIF capture time                     |
 
 ### Decided
 
-- **Test the mean of a flat patch against exposure time, on the two green planes only.** Greens are the best-sampled channel and `green_plane_from_raw` already handles them. Red and blue are not tested. *(assumed OK for a linearity check; revisit if white balance in the merge turns out to matter)*
+- **Test the mean of a flat patch against exposure time, on the two green planes only.** Greens are the best-sampled channel and `green_plane_from_raw` already handles them. Red and blue are not tested. _(assumed OK for a linearity check; revisit if white balance in the merge turns out to matter)_
 - **Three tests of linearity, each with a 95% bootstrap CI.** Intercept (a black-level error shows up here, converted to DN by `analyze_curves`), residual from the best line through the origin, and the log-log exponent (a tone curve or gamma shows as an exponent far from 1; a 1/2.2 gamma gives 0.45).
 - **Bootstrap over exposure levels, not pixels** (`bootstrap_fit_ci`). Pixels in one patch share a shutter time and are not independent measurements. With `--grid` greater than 1, `bootstrap_patch_ci` resamples patches too.
 - **Separate "straight line missing the origin" from "curved"** (`fit_linearity` returns `line_resid`; `analyze_curves` uses it for the verdict). An offset is a black-level problem. A curve is a tone-curve problem. They need different fixes.
 - **Verdict thresholds are my defaults, not standards:** exponent within 0.02 of 1 (`--tol-exp`) and residual of at most 1% of top-of-range signal (`--tol-resid`). Say so in the report.
 - **Clip detection uses 0.99 of the span, not 1.0** (`collect_levels(clip_level=0.99)`). See failure mode 1 below.
-- **Drop exposures above 0.9 mean signal** (`build_curves(max_level=0.9)`) so shoulder compression near saturation does not bend the fit. *(assumed; not tested whether 0.9 is the right cutoff)*
+- **Drop exposures above 0.9 mean signal** (`build_curves(max_level=0.9)`) so shoulder compression near saturation does not bend the fit. _(assumed; not tested whether 0.9 is the right cutoff)_
 - **Order frames by EXIF capture time, falling back to file name** (`collect_levels`, `capture_time`). The printed output states which was used.
 - **Report repeat spread in DN, and in percent only where the signal is at least 20 DN above black** (`check_series(min_dn=20)`). See failure mode 3.
 - **Go: proceed to the scene bracket with the current Lightroom setup (decided after the Set B rerun).** The DNG is linear to within about 0.5% of full scale and the fitted black level matches the dark frames. Nothing about linearity requires changing Lightroom. Conditions: run the noise-tag check on one Set B file (still open, see Open questions), and treat short exposures as lower-trust (next item).
@@ -82,7 +87,7 @@ Outputs (written under the `--out` folder; the default is `output/Project3/linea
 - **Neighbor correlation is computed on the plane-removed difference** (`noise_measurement.remove_plane`, then `neighbor_correlation`). A smooth light change between the two frames is positively correlated on its own and would be mistaken for smoothing. Tested with a synthetic gradient.
 - **Pair choice (`choose_group`, `pick_pair`):** two frames at a shutter time that is a whole multiple of 1/120 s (within 0.05) and at least 2 cycles long, so mains ripple averages out, with the mean signal near 0.5 of the span above black, where shot noise dominates. The two frames adjacent in EXIF capture time are used, to keep light drift small. For a second folder (the old Set A), the group closest in signal level to the main pair is used instead, and the ripple filter is off unless requested, since that set was not shot under a mains lamp.
 - **Report the mean with a bootstrap 95% CI over patches and green planes (3 x 3 patches x 2 planes by default), next to the pure-noise band** of 1.96 / sqrt(number of pixel pairs). The reading is by CI only (excludes 0 on the negative or positive side, or indistinguishable from 0). I did not set a magnitude threshold.
-- **One ISO for the bracket, the PTC pairs, and the dark frames.** Set B is ISO 200 and the Project 1 PTC and darks were ISO 64. *Which ISO to use is still open.* ISO 64 gives more single-frame range and matches Project 1, but needs more light and, if the old files were processed, the darks must be reshot anyway.
+- **One ISO for the bracket, the PTC pairs, and the dark frames.** Set B is ISO 200 and the Project 1 PTC and darks were ISO 64. _Which ISO to use is still open._ ISO 64 gives more single-frame range and matches Project 1, but needs more light and, if the old files were processed, the darks must be reshot anyway.
 
 ### Rejected
 
@@ -99,34 +104,36 @@ Outputs (written under the `--out` folder; the default is `output/Project3/linea
 
 **Tested (unit and synthetic, `tests/test_linearity_test.py`, 13 tests passing):**
 
-| Test | What it checks |
-|---|---|
-| `test_perfect_line_has_unit_exponent_and_zero_intercept` | Exact line gives exponent 1, intercept 0 |
-| `test_wrong_black_level_shows_up_as_intercept_in_dn` | A 20 DN black error is recovered, and called an offset not a curve |
-| `test_gamma_tone_curve_is_flagged_not_linear` | 1/2.2 gamma gives exponent 0.4545 and `NOT LINEAR (curved)` |
-| `test_linear_with_noise_passes_and_ci_contains_truth` | Noisy line passes, CI contains 1 |
-| `test_small_offset_with_noise_is_not_called_a_tone_curve` | An 8 DN offset with noise stays an offset |
-| `test_too_few_points_is_reported_not_fitted` | Fewer than 5 usable exposures is reported, not fitted |
-| `test_clipped_exposures_are_excluded` | Clipped exposures are dropped |
-| `test_patch_slices_stay_inside_and_center_patch_is_centered` | Patch geometry |
-| `test_collect_levels_recovers_signal_from_fake_files` | File-reading path with fake raw frames (no real DNG used) |
-| `test_capture_time_is_none_for_a_missing_file` | Falls back instead of crashing |
-| `test_relative_error_at_dim_points_is_reported_even_when_full_scale_residual_is_small` | The dim-point check catches what the full-scale residual hides |
-| `test_drift_is_visible_in_responsivity_vs_capture_order` | Drift injected along a shuffled capture order is found |
-| `test_sorted_sweep_is_flagged_as_unable_to_separate_drift_from_exposure` | A steady-order sweep triggers the confound warning |
+| Test                                                                                   | What it checks                                                     |
+| -------------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
+| `test_perfect_line_has_unit_exponent_and_zero_intercept`                               | Exact line gives exponent 1, intercept 0                           |
+| `test_wrong_black_level_shows_up_as_intercept_in_dn`                                   | A 20 DN black error is recovered, and called an offset not a curve |
+| `test_gamma_tone_curve_is_flagged_not_linear`                                          | 1/2.2 gamma gives exponent 0.4545 and `NOT LINEAR (curved)`        |
+| `test_linear_with_noise_passes_and_ci_contains_truth`                                  | Noisy line passes, CI contains 1                                   |
+| `test_small_offset_with_noise_is_not_called_a_tone_curve`                              | An 8 DN offset with noise stays an offset                          |
+| `test_too_few_points_is_reported_not_fitted`                                           | Fewer than 5 usable exposures is reported, not fitted              |
+| `test_clipped_exposures_are_excluded`                                                  | Clipped exposures are dropped                                      |
+| `test_patch_slices_stay_inside_and_center_patch_is_centered`                           | Patch geometry                                                     |
+| `test_collect_levels_recovers_signal_from_fake_files`                                  | File-reading path with fake raw frames (no real DNG used)          |
+| `test_capture_time_is_none_for_a_missing_file`                                         | Falls back instead of crashing                                     |
+| `test_relative_error_at_dim_points_is_reported_even_when_full_scale_residual_is_small` | The dim-point check catches what the full-scale residual hides     |
+| `test_drift_is_visible_in_responsivity_vs_capture_order`                               | Drift injected along a shuffled capture order is found             |
+| `test_sorted_sweep_is_flagged_as_unable_to_separate_drift_from_exposure`               | A steady-order sweep triggers the confound warning                 |
 
 **Measured on real data (as run, my numbers):**
 
-*Set A, ISO 64, sunset light:*
+_Set A, ISO 64, sunset light:_
+
 - Verdict `NOT LINEAR (curved)`: free-intercept line misses by 1.07% (threshold 1%), exponent 1.0293 [1.0271, 1.0310].
 - Intercept -13.45 DN [-19.49, -6.79], black-level estimate 514.6 DN. Dark frames from HW3 gave about 527.4 DN, declared 528. The fit disagreeing with the dark frames means the intercept is curvature extrapolated to zero, not a real black-level error.
 - Repeat spread within pairs maximum 0.40%, which only compares frames shot back to back and cannot see drift across the sweep.
 - Conclusion: borderline. **Not** evidence of a tone curve. The changing light is a confound I can't remove from this set.
 
-*Set B, ISO 200, steady bulb (latest run, with the updated script):*
+_Set B, ISO 200, steady bulb (latest run, with the updated script):_
+
 - Verdict `LINEAR` for both green planes: exponent 0.9903 [0.9655, 1.0083], intercept -0.81 DN [-2.63, +0.42], black-level estimate 527.2 DN (declared 528, my HW3 dark frames about 527.4), residual rms 0.16% and max 0.51% of top-of-range signal (free-intercept line max 0.50%). 20 points used, 2 excluded. The two longest exposures (0.333 s and 0.5 s) plateau at about 3549 DN above black, which is the sensor ceiling, and are the 2 excluded points.
 - The fitted black level agrees with the independent dark-frame value. That is the strongest single check so far.
-- **Bright and mid range (about 88 DN to 2,800 DN above black, roughly 5 stops): responsivity within about +/-2.5% of a straight line** (read from the responsivity-vs-exposure panel, not a computed bound).
+- **Bright and mid range (about 88 DN to 2,800 DN above black, roughly 5 stops): responsivity within about ±2.5% of a straight line** (read from the responsivity-vs-exposure panel, not a computed bound).
 - **Dim end, measured:** the script's dim-point check reports a worst relative error of **+13.3% at 0.002 s (25 DN above black)**, over 13 points at or above the 20 DN floor. In the responsivity panels the frames at 2 to 4 ms swing between about 0.88 and 1.14 (read from the plot). Both frames of each pair agree closely (0.14 DN apart at 0.002 s), so the error repeats at a given shutter value and is not random noise. The earlier hand arithmetic from the table agrees: signal rises 1.5% from 0.002 s to 0.0025 s for a 25% longer exposure.
 - **Cause not yet identified.** Candidates: ripple from the lamp, EXIF `ExposureTime` not matching the real integration time, or a low-signal effect. Why it matters: the merge divides by exposure time, so a 10% error here becomes a 10% radiance error in the brightest regions of a scene.
 - **Repeat spread:** worst case 2.53% (0.65 DN) at 0.0025 s. The 14.5% from the first run is gone (failure mode 3).
@@ -134,13 +141,15 @@ Outputs (written under the `--out` folder; the default is `output/Project3/linea
 - **Numbers I am not using:** the script's overall responsivity scatter (5.55%) and fitted change over the session (-1.78%, Spearman rho -0.43, p = 0.0153) are dominated by the dim-point cluster, which has its own problem. The bookend reading is the cleaner drift estimate. Order and exposure were only weakly related here (rho -0.25), so the order/exposure comparison is informative.
 
 **Failure modes I actually hit, in order:**
-1. **Clip detection blind to the real ceiling.** Set A's top exposures plateau at a mean signal of 0.9949, which I derive as about 4077 DN. *(Update, Part 1: on the ISO 200 bracket, red and blue clip per pixel at exactly 4095 DN, the declared white level. So 4077 is a clipped-patch mean, not a per-pixel ceiling. Green is still unmeasured; see Part 1.)* It is not the 4095 in `camera_specs.py`. My first clip check looked for 1.0, so it missed these frames. The four excluded points were caught by the 0.9 cutoff. Fixed with `clip_level=0.99`. **TODO: recheck the saturation value in `camera_specs.py`.**
+
+1. **Clip detection blind to the real ceiling.** Set A's top exposures plateau at a mean signal of 0.9949, which I derive as about 4077 DN. _(Update, Part 1: on the ISO 200 bracket, red and blue clip per pixel at exactly 4095 DN, the declared white level. So 4077 is a clipped-patch mean, not a per-pixel ceiling. Green is still unmeasured; see Part 1.)_ It is not the 4095 in `camera_specs.py`. My first clip check looked for 1.0, so it missed these frames. The four excluded points were caught by the 0.9 cutoff. Fixed with `clip_level=0.99`. **TODO: recheck the saturation value in `camera_specs.py`.**
 2. **Black-level error labeled as a tone curve.** A synthetic 12 DN offset biased the exponent to 1.037 and was called `NOT LINEAR`. Fixed by adding `line_resid` and the `LINEAR WITH OFFSET` verdict in `analyze_curves`, with a test.
 3. **False flicker warning on Set B.** The 14.5% spread at 0.0001 s was 0.07 DN on a signal of about 0.5 DN above black, so a percentage meant nothing there. Fixed by reporting DN, and a percent only above `min_dn`, in `check_series`. **Verified on the rerun:** the spurious 14.5% no longer appears.
 4. **Possible mains ripple in Set B (suggestive only, and weaker than it looks).** The ripple heuristic in `check_series` fired: median spread 0.04% at whole multiples of 1/120 s versus 0.54% elsewhere. But every whole-multiple exposure in this set is also a long exposure, so "low spread at whole multiples" is confounded with "ripple averages out in a longer exposure". The whole-multiple points also are not exactly zero (0.025 s: 0.76%, 0.25 s: 1.01%), and those two are the multi-frame groups, which point to drift. Not a flicker measurement. To separate it, test short exposures that are whole multiples of 1/120 s (for example 1/120 s itself) against nearby non-multiples.
 5. **Bookend drift of about 2% over the session.** Found from the 0.25 s and 0.025 s repeat groups, not from the sweep itself (see above). The drift check's own summary statistics were misleading here because the dim-point cluster dominates them.
 
 **Assumed, not checked:**
+
 - That `ExposureTime` in the EXIF matches the actual integration time at short shutter values. This is one candidate for the dim-point anomaly above (I have no evidence yet that it is the main one), and it matters for HDR since a bright window lands at short exposures.
 - That Lightroom's updated setting actually removed sharpening and noise reduction. The linearity test is nearly blind to both because a flat-field mean is barely changed by sharpening.
 - Real-DNG behavior of the drift and responsivity code now has one real run (Set B) behind it. Its summary statistics were dominated by the dim-point cluster, so I rely on the bookend groups and the plots instead.
@@ -148,50 +157,55 @@ Outputs (written under the `--out` folder; the default is `output/Project3/linea
 ### Noise-processing check (vendor `NoiseProfile` and neighbor correlation)
 
 **Vendor tag, measured on one Set B file (`APC_0907.dng`, ISO 200, white 4095, black 528, span 3567 DN):**
+
 - No `NoiseReductionApplied` line was printed, so that tag is absent (see Rejected).
 - `NoiseProfile` (tag 51041) found, 1 pair: S = 2.5800e-04, O = 6.5373e-07, giving K = 0.9203 DN/e-, read noise sigma_r = 3.13 e-, knee = 9.8 e-. This is the vendor's model, not my measurement.
 
 **Derived from those numbers (my arithmetic, assumed correct, not a PTC fit):**
+
 - Full well about 3,876 e- (span / K). The SNR >= 1 signal with read noise 3.13 e- and shot noise is about 3.7 e-, so single-frame dynamic range at ISO 200 is about **10.0 stops**. Project 1 measured 10.93 stops at ISO 64 with a different method (PTC fit). This is only a sanity check on direction and size.
 - If gain scales in proportion to ISO (an assumption), K at ISO 64 should be about 0.29 DN/e-. **TODO: compare with my Project 1 PTC K and record both.**
 - The Project 1 / HW3 flat fields (Set A) had visible processing, and the 10.93 stops was measured on them. Set A and Set B show the same neighbor correlation (see below), so the processing is of the same kind in both. The single-frame number in the headline must still be **remeasured on files from the current setup** (ISO, light), as the proposal already says.
 
 **Neighbor correlation (`neighbor_correlation_test.py`), tested on synthetic data (`tests/test_neighbor_correlation_test.py`, 12 tests):**
 
-| Test | What it checks |
-|---|---|
-| `test_white_noise_gives_zero_correlation_inside_the_pure_noise_band` | Independent noise reads as indistinguishable from 0 |
-| `test_sharpened_noise_is_negative_and_smoothed_noise_is_positive` | Sign is right for a high-pass and a blur |
-| `test_smooth_light_change_between_frames_does_not_look_like_smoothing` | Gradient plus offset between frames is removed by plane subtraction |
-| `test_center_autocorrelation_is_one_at_zero_lag_and_small_elsewhere_for_white_noise` | Autocorrelation panel behaves for white noise |
-| `test_ci_is_nan_with_too_few_estimates` | Too few patches gives no CI instead of a wrong one |
-| `test_choose_group_wants_a_whole_multiple_of_1_120_s_near_mid_signal` and 3 related `choose_group` tests | Pair selection: ripple filter, minimum cycles, target signal, forced exposure, errors |
-| `test_pick_pair_takes_the_two_frames_closest_in_time`, `test_pick_pair_falls_back_to_file_names_without_exif_times` | Frame pairing |
-| `test_main_reports_clean_new_set_and_sharpened_old_set` | Whole script on fake folders: a clean main set and a sharpened compare set are told apart, signal-matched, and the CSV and PNG are written |
+| Test                                                                                                                | What it checks                                                                                                                             |
+| ------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| `test_white_noise_gives_zero_correlation_inside_the_pure_noise_band`                                                | Independent noise reads as indistinguishable from 0                                                                                        |
+| `test_sharpened_noise_is_negative_and_smoothed_noise_is_positive`                                                   | Sign is right for a high-pass and a blur                                                                                                   |
+| `test_smooth_light_change_between_frames_does_not_look_like_smoothing`                                              | Gradient plus offset between frames is removed by plane subtraction                                                                        |
+| `test_center_autocorrelation_is_one_at_zero_lag_and_small_elsewhere_for_white_noise`                                | Autocorrelation panel behaves for white noise                                                                                              |
+| `test_ci_is_nan_with_too_few_estimates`                                                                             | Too few patches gives no CI instead of a wrong one                                                                                         |
+| `test_choose_group_wants_a_whole_multiple_of_1_120_s_near_mid_signal` and 3 related `choose_group` tests            | Pair selection: ripple filter, minimum cycles, target signal, forced exposure, errors                                                      |
+| `test_pick_pair_takes_the_two_frames_closest_in_time`, `test_pick_pair_falls_back_to_file_names_without_exif_times` | Frame pairing                                                                                                                              |
+| `test_main_reports_clean_new_set_and_sharpened_old_set`                                                             | Whole script on fake folders: a clean main set and a sharpened compare set are told apart, signal-matched, and the CSV and PNG are written |
 
 Limit of these tests: my synthetic sharpening kernel gave a correlation near -0.44, far stronger than I would expect from a phone. They show the test can detect the sign and the difference, not what size to expect on real files.
 
-**Measured on real files** (`neighbor_correlation_test.py`, plane-removed difference of one same-shutter pair per set, 128 x 128 patches, 3 x 3 grid x 2 green planes = 18 estimates, 95% bootstrap CI over those estimates, pure-noise band +/-0.0154 for one patch):
+**Measured on real files** (`neighbor_correlation_test.py`, plane-removed difference of one same-shutter pair per set, 128 x 128 patches, 3 x 3 grid x 2 green planes = 18 estimates, 95% bootstrap CI over those estimates, pure-noise band ±0.0154 for one patch):
 
-| Set | Pair (shutter time, signal) | rho_x [95% CI] | rho_y [95% CI] | Reading |
-|---|---|---|---|---|
+| Set              | Pair (shutter time, signal)                                            | rho_x [95% CI]             | rho_y [95% CI]             | Reading                   |
+| ---------------- | ---------------------------------------------------------------------- | -------------------------- | -------------------------- | ------------------------- |
 | B (new, ISO 200) | `APC_0912` / `APC_0913`, 0.1667 s (20 cycles of 1/120 s), 0.53 of span | -0.0816 [-0.0841, -0.0788] | -0.0843 [-0.0882, -0.0804] | NEGATIVE: sharpening-like |
-| A (old, ISO 64) | `APC_0081` / `APC_0082`, 0.125 s (15 cycles), 0.56 of span | -0.0846 [-0.0877, -0.0815] | -0.0843 [-0.0880, -0.0806] | NEGATIVE: sharpening-like |
+| A (old, ISO 64)  | `APC_0081` / `APC_0082`, 0.125 s (15 cycles), 0.56 of span             | -0.0846 [-0.0877, -0.0815] | -0.0843 [-0.0880, -0.0806] | NEGATIVE: sharpening-like |
 
 The frames of each pair were captured 1.2 s apart (B) and 0.7 s apart (A), and their center-patch means differ by +0.07% and +0.02%, so light drift between the two frames is small.
 
 **What this shows:**
+
 - **Both sets have negatively correlated noise between neighboring samples, in rows and in columns.** The correlation is about -0.08, roughly 5 times the pure-noise band, and the CIs are only about 0.003 to 0.004 wide, so this is not sampling noise. This is the signature of a high-pass step such as sharpening.
 - **The sets are nearly identical.** The CIs overlap in both directions, so the Lightroom setting I changed did not reduce it. That agrees with my own observation that the sharpening looked the same.
 - **Where it sits:** from the autocorrelation maps (read from the plot), the correlation is strongest at the four nearest neighbors, weaker at the diagonals, and close to zero beyond. Adjacent samples in one green plane are two full-resolution pixels apart.
 - **Size:** about -0.08 is modest, much weaker than the -0.44 my synthetic sharpening gave.
 
 **What this does not show:**
+
 - **Cause.** The test cannot say whether the correlation comes from sharpening in the capture pipeline, from the DNG writer, or from a sensor or readout effect. I have no evidence on that, and the absent `NoiseReductionApplied` tag does not settle it.
 - **Equal processing in the two sets.** They differ in ISO (64 vs 200), light (daylight vs a mains lamp), and signal level (0.56 vs 0.53). Their similarity suggests a stable property of this camera and capture mode, not of the light or gain, but it is not proof.
 - **Other scales or other signal levels.** The test looks only at lag 1 and 2 near mid-signal (see below).
 
 **Decided from this result:**
+
 - **Do not call these files unprocessed raw in the report.** State the neighbor correlation of about -0.08 as a limitation, with the figure.
 - **The noise model for the merge is the noise of the files as delivered**, since that is what the merge sees. Measure the PTC from pairs made the same way (same ISO, app, and DNG mode). Its K and read noise may be biased relative to the sensor, because filtering changes pixel variance, so label them "as delivered" and compare with the vendor tag.
 - **This does not block the bracket.** Proceed.
@@ -210,10 +224,10 @@ The frames of each pair were captured 1.2 s apart (B) and 0.7 s apart (A), and t
 **Measured: how much noise variance survives averaging** (`misc/neighbor_correlation_output.txt`,
 ISO 200; 9 patches × 2 green planes of 128 × 128, 95% bootstrap CI over the 18 estimates)
 
-| Pair | S, lags ≤ 2 | S, binned 4/8/16 (1/n extrapolated) | ρ(G1, G2) |
-| :-- | :-- | :-- | :-- |
-| Flat, `APC_0912`/`APC_0913`, 1/6 s, 0.53 of span | 0.590 [0.575, 0.603] | 0.546 [0.489, 0.601] | 0.212 [0.207, 0.215] |
-| Dark, `APC_1008`/`APC_1009`, 0.1 s (Project 2 dark frames) | 0.608 [0.591, 0.627] | 0.614 [0.558, 0.679] | 0.205 [0.201, 0.209] |
+| Pair                                                       | S, lags ≤ 2          | S, binned 4/8/16 (1/n extrapolated) | ρ(G1, G2)            |
+| :--------------------------------------------------------- | :------------------- | :---------------------------------- | :------------------- |
+| Flat, `APC_0912`/`APC_0913`, 1/6 s, 0.53 of span           | 0.590 [0.575, 0.603] | 0.546 [0.489, 0.601]                | 0.212 [0.207, 0.215] |
+| Dark, `APC_1008`/`APC_1009`, 0.1 s (Project 2 dark frames) | 0.608 [0.591, 0.627] | 0.614 [0.558, 0.679]                | 0.205 [0.201, 0.209] |
 
 - **The two estimates of S agree** (the binned CI contains the lag-2 sum), so the correlation does
   not reach much past lag 2.
@@ -224,12 +238,12 @@ ISO 200; 9 patches × 2 green planes of 128 × 128, 95% bootstrap CI over the 18
 - **G1 and G2 of one Bayer block are correlated at 0.21**, so the mean of the two greens has 21%
   more variance than var / 2. Set in `project3.py` as `NOISE_CORR_SUM = 0.590`, `G1G2_RHO = 0.212`.
 
-| Quantity | Per pixel (K_PTC, as delivered) | Unfiltered (K_true = K_PTC × S) |
-| :-- | :-- | :-- |
-| Conversion gain | 0.7897 ± 0.0032 DN/e⁻ | 0.4659 [0.4541, 0.4765] DN/e⁻ |
-| Read noise | 2.87 e⁻ | 3.79 e⁻ (dark-pair S) |
-| Full well (span 3567.5 DN / K) | 4,518 e⁻ | 7,657 e⁻ (my arithmetic) |
-| Full well / read noise | 10.62 stops | 10.98 stops (my arithmetic) |
+| Quantity                       | Per pixel (K_PTC, as delivered) | Unfiltered (K_true = K_PTC × S) |
+| :----------------------------- | :------------------------------ | :------------------------------ |
+| Conversion gain                | 0.7897 ± 0.0032 DN/e⁻           | 0.4659 [0.4541, 0.4765] DN/e⁻   |
+| Read noise                     | 2.87 e⁻                         | 3.79 e⁻ (dark-pair S)           |
+| Full well (span 3567.5 DN / K) | 4,518 e⁻                        | 7,657 e⁻ (my arithmetic)        |
+| Full well / read noise         | 10.62 stops                     | 10.98 stops (my arithmetic)     |
 
 - **Use:** K_PTC for everything per pixel (SNR, merge weights, the dim threshold, single-frame DR
   of the delivered files); K_true only for physical counts.
@@ -261,7 +275,7 @@ Limit of the test, stated as in the write-up: a value near 0 would have said no 
 - Linearity plot (`linearity.png`) and the Set B numbers above, with the black-level cross-check against the dark frames.
 - The Set A vs Set B contrast as a worked example: a 1% "curve" that went away when the light was steady.
 - Failure modes 1 to 3 as examples of finding my own tool wrong, and failure mode 4 as an example of a heuristic that sounded stronger than it was.
-- The linearity result stated with its limits: linear above about 88 DN (roughly 5 stops, about +/-2.5%), with a dim-end error of up to 13% at 2 to 4 ms whose cause is not yet known, and about 2% session drift at the 0.25 s bookend.
+- The linearity result stated with its limits: linear above about 88 DN (roughly 5 stops, about ±2.5%), with a dim-end error of up to 13% at 2 to 4 ms whose cause is not yet known, and about 2% session drift at the 0.25 s bookend.
 - Honest statement of what remains unexplained (dim-end anomaly) and what would settle it.
 - The noise-processing check: the vendor tag result with its limits, and the Set A vs Set B neighbor-correlation figure (`neighbor_correlation.png`). Both sets show a neighbor correlation of about -0.08 (5 times the pure-noise band), unchanged by the Lightroom setting. State it as a limitation, and do not describe the files as unprocessed raw.
 
@@ -269,7 +283,7 @@ Limit of the test, stated as in the write-up: a value near 0 would have said no 
 
 ## Part 1: Capture and loading the bracket
 
-- **Capture log location:** *(TODO)*
+- **Capture log location:** _(TODO)_
 - **Scene (Q2):** a shiny ornament in a lit Christmas tree (steady colored lights, no blinking) in
   front of a window; outside, a lit porch and a street light (indirect), plants and the porch
   structure. Overhead mains lights off (Q8). Nothing moves, except possibly a garage door a couple
@@ -282,6 +296,7 @@ Limit of the test, stated as in the write-up: a value near 0 would have said no 
   name. A test checks this with names deliberately out of order.
 
 **Decided**
+
 - **First bracket: `Bracket_Dark_ISO200`** (Q3, Q11). Project 2 measured its PTC (K = 0.790 DN/e⁻)
   and dark frames at ISO 200, and the Lightroom raw settings match (Q11 answer).
 - **Black level:** Project 2's dark frames at ISO 200, per Bayer channel (Q13), through
@@ -314,14 +329,15 @@ Limit of the test, stated as in the write-up: a value near 0 would have said no 
 - **No short-exposure trust rule (Q8):** no mains lamp was on, and the tree lights showed no
   flicker or banding at 1/10000 and 1/8000 s.
 - **Alignment (Q10):** Project 2's phase correlation first; notebook B's pyramid only as a
-  cross-check. *Revised in Part 2: plain cross-correlation is the main estimator, and phase
-  correlation is the cross-check.*
+  cross-check. _Revised in Part 2: plain cross-correlation is the main estimator, and phase
+  correlation is the cross-check._
 - **Ambition (Q12):** robust merge on a same-exposure burst with movement; fallback, a second ISO.
 - **Deadline (Q1):** Thu Dec 10, 5:00 pm, with a few hours of margin.
 - **stdout width:** `report.WIDTH` set to 95 (it was 100 in Projects 1 and 2), per the project
   instructions.
 
 **Rejected**
+
 - **Checking focus at the two ends of the bracket only** (patch 004). It compared 4 of 15 frames
   (failure mode 3).
 - **Comparing each end frame with the middle frame for focus.** In the window where an end frame
@@ -333,6 +349,7 @@ Limit of the test, stated as in the write-up: a value near 0 would have said no 
 **Verification:** see the index below (`tests/test_hdr.py`).
 
 **Results on the real bracket** (`misc/proj3_bracket_output.txt`, ISO 200, Dec 9)
+
 - 15 frames, 1/10000 s to 1 s, 13.3 stops. Steps are 1.00 stop, except 0.32 (1/10000 to 1/8000 s)
   and about 1.06 where EXIF reports 1/60, 1/30 and 1/15 s, the nominal values. 1511 × 2015 per
   Bayer plane.
@@ -349,6 +366,7 @@ Limit of the test, stated as in the write-up: a value near 0 would have said no 
   the last (row 1830, col 3492) with 1/8 s. See failure mode 3.
 
 **Failure modes found**
+
 1. **A false clip level on frames that never clipped.** Notebook A's rule takes the most common
    value among the brightest 10% if it holds 0.1% of the pixels. On a dim, unclipped synthetic
    frame (1/64 s, 96 × 128 per plane), dim integer values repeat often enough to pass, and it
@@ -375,7 +393,7 @@ Limit of the test, stated as in the write-up: a value near 0 would have said no 
    - Contrast weighted by each frame's own noisy values: still up to 25% low.
    - One shared level for both frames: the ratio inverted next to the lights, because blur moves
      light from a bulb's core into its surroundings.
-   What works is each frame's own smoothed level with one shared weight.
+     What works is each frame's own smoothed level with one shared weight.
 5. **A 100 e⁻ threshold removed the edges it was meant to measure.** Only the bright side of each
    edge passed, so a blurred frame went unnoticed. Lowered to the dim threshold, 10 e⁻; the noise
    term makes dim pixels safe.
@@ -395,6 +413,7 @@ Failure modes 4–7 were all found on simulated data, before any real run.
    with this warning; the full suite now passes with warnings as errors.
 
 **Results of patch 006 on the real bracket** (`misc/proj3_bracket_linearity_output.txt`)
+
 - **Ceiling (3a+):** green reaches 4095. 1–4 green pixels are within 8 DN of 4095 even at
   1/10000 s, where the median is 0.3 e⁻, so they are almost certainly hot pixels. At 1 s, 4,510
   (G1) and 4,470 (G2) pixels are within 8 DN of 4095. That is more than the plateau rule's 0.1%,
@@ -406,6 +425,7 @@ Failure modes 4–7 were all found on simulated data, before any real run.
   data (0.96–1.00) and is not noise (edge-to-noise 4–134). Cause open (tracker Q20).
 
 **Decided (patch 008b, `614b7b2`)**
+
 - **Clip threshold is now 0.99 of the span** (`hdr.CLIP_FRACTION`, `hdr.clip_threshold`), about
   4059 DN at ISO 200, replacing notebook A's 8 DN margin everywhere (masks, ceiling table, linearity
   patches). Green spreads over the top few DN and Part 0's clipped green patch averaged 4077 DN, so an
@@ -419,13 +439,14 @@ Failure modes 4–7 were all found on simulated data, before any real run.
 
 **Results after patches 008b–011** (`misc/proj3_bracket_linearity_output.txt`, Dec 10; new crops,
 clip threshold 4059 DN, ρ(G1, G2) = 0.212)
+
 - **Clipped share** at 1 s is 2.4% of blocks (1.6% with the old 8 DN margin); 0.1% from 1/60 s to
   1/15 s, none at 1/125 s and shorter. Dim shares and medians unchanged (391 e⁻ at 1 s).
 - **Ceiling (3a+):** pixels at or above 4059 DN at 1 s: 13,026 (G1), 12,691 (G2), 71,474 (R + B).
   Even at 1/10000 s, 7 (G1) and 12 (G2) green pixels are there (hot pixels, as before).
 - **The bulb probe now lands on the bulb** (sensor 610, 800; Q18 settled): its largest green value
   is 4062 DN at 1/10000 s and reaches 4095 at 1/2000 s.
-- **But the bulb's green gets *lower* as the exposure grows:** 4095 (1/2000 s), 4068–4090
+- **But the bulb's green gets _lower_ as the exposure grows:** 4095 (1/2000 s), 4068–4090
   (1/1000 s to 1/30 s), then 4046, 4029, 4018, 4017, 4018 DN (1/15 s to 1 s). More light should
   never lower a saturated pixel. At 1/4 s and longer the largest green in the window is under the
   4059 DN clip threshold, so the bulb's green would pass as unclipped unless another plane clips
@@ -439,6 +460,7 @@ clip threshold 4059 DN, ρ(G1, G2) = 0.212)
   frame's edge energy more, pushing ratios above 1, so correcting it lowers them.
 
 **Decided (patch 013): clipping from the whole bracket, not one frame** (tracker Q17, Q22)
+
 - **Why.** The bulb's green reads 4017-4018 DN at 1/4 s to 1 s, under the 4059 DN threshold, yet
   APC_1107 (1 s) shows the bulb as clipped white (Q22). So green can read below any fixed
   threshold while saturated, and the merge would take it as a valid, too-dark value.
@@ -465,9 +487,10 @@ clip threshold 4059 DN, ρ(G1, G2) = 0.212)
   depend on how far it goes.
 
 **Open questions**
+
 - **Green near saturation (tracker Q17):** handled for the merge by patch 013; the cause (why a
   saturated green pixel reads lower with more light) is a winter-break item.
-- *(Previous entry)* **Green near saturation (tracker Q17), now required before the merge:** the bulb's largest green
+- _(Previous entry)_ **Green near saturation (tracker Q17), now required before the merge:** the bulb's largest green
   value falls from 4095 to about 4018 DN as exposure grows. A per-block rule using any plane
   (`clipped_mask`) may still catch it through red or blue; check the bulb's blocks per plane. If
   not, the merge needs a lower green threshold or a rule using the exposure ladder (a block that
@@ -487,6 +510,7 @@ The proposal's linearity metric: the residual of signal vs. exposure time on a p
 clips, measured on the bracket itself (Part 0 measured it on a separate white-sheet series).
 
 **Decided**
+
 - **Reuse `linearity_test.py`**: `build_curves`, `analyze_curves` (fits, 95% CIs, verdicts; weighted
   since patch 010), `frame_ratios` (responsivity) and `plot_results`. Only the input
   table is new: `hdr.bracket_patch_levels` builds it from the bracket already in memory, so the
@@ -512,23 +536,23 @@ is NOT LINEAR.
 Patches, sensor px (row, col, height × width): sill left (2475, 2298, 118 × 200), sill right
 (2550, 2530, 100 × 180), flat white (1060, 3690, 254 × 230).
 
-| Patch | Plane | Exponent [95% CI] | Intercept, DN [95% CI] | Max residual | Verdict |
-| :-- | :-- | :-- | :-- | :-- | :-- |
-| sill left | G1 | 1.001 [0.990, 1.014] | +0.024 [+0.003, +0.045] | 0.239% | linear |
-| sill left | G2 | 1.001 [0.997, 1.008] | +0.026 [+0.008, +0.046] | 0.103% | linear |
-| sill right | G1 | 1.002 [1.001, 1.010] | +0.023 [+0.002, +0.043] | 0.245% | linear |
-| sill right | G2 | 1.002 [1.001, 1.009] | +0.024 [+0.004, +0.045] | 0.244% | linear |
-| flat white | G1 | 1.002 [0.996, 1.014] | +0.077 [+0.064, +0.090] | 0.936% | linear |
-| flat white | G2 | 1.002 [0.999, 1.013] | +0.078 [+0.066, +0.091] | 0.548% | linear |
+| Patch      | Plane | Exponent [95% CI]    | Intercept, DN [95% CI]  | Max residual | Verdict |
+| :--------- | :---- | :------------------- | :---------------------- | :----------- | :------ |
+| sill left  | G1    | 1.001 [0.990, 1.014] | +0.024 [+0.003, +0.045] | 0.239%       | linear  |
+| sill left  | G2    | 1.001 [0.997, 1.008] | +0.026 [+0.008, +0.046] | 0.103%       | linear  |
+| sill right | G1    | 1.002 [1.001, 1.010] | +0.023 [+0.002, +0.043] | 0.245%       | linear  |
+| sill right | G2    | 1.002 [1.001, 1.009] | +0.024 [+0.004, +0.045] | 0.244%       | linear  |
+| flat white | G1    | 1.002 [0.996, 1.014] | +0.077 [+0.064, +0.090] | 0.936%       | linear  |
+| flat white | G2    | 1.002 [0.999, 1.013] | +0.078 [+0.066, +0.091] | 0.548%       | linear  |
 
-| Patch | Plane | chi2 / dof (noise only) | p | Scatter beyond noise |
-| :-- | :-- | :-- | :-- | :-- |
-| sill left | G1 | 109.4 / 13 | 2.5e-17 | 1.30% |
-| sill left | G2 | 103.4 / 13 | 3.6e-16 | 0.57% |
-| sill right | G1 | 103.2 / 13 | 4e-16 | 0.36% |
-| sill right | G2 | 101.1 / 13 | 1e-15 | 0.39% |
-| flat white | G1 | 279.3 / 13 | 5e-52 | 0.98% |
-| flat white | G2 | 471.5 / 13 | 1.7e-92 | 0.72% |
+| Patch      | Plane | chi2 / dof (noise only) | p       | Scatter beyond noise |
+| :--------- | :---- | :---------------------- | :------ | :------------------- |
+| sill left  | G1    | 109.4 / 13              | 2.5e-17 | 1.30%                |
+| sill left  | G2    | 103.4 / 13              | 3.6e-16 | 0.57%                |
+| sill right | G1    | 103.2 / 13              | 4e-16   | 0.36%                |
+| sill right | G2    | 101.1 / 13              | 1e-15   | 0.39%                |
+| flat white | G1    | 279.3 / 13              | 5e-52   | 0.98%                |
+| flat white | G2    | 471.5 / 13              | 1.7e-92 | 0.72%                |
 
 - **Every patch is linear**, the flat white included. Its earlier "curved" verdict (26% residual)
   was the old patch at (668, 3684), not the sensor: moving it settles tracker Q21.
@@ -555,6 +579,7 @@ likely at the bright end: a defective or warm pixel in the patch, or a soft knee
 cutoff. Check `linearity_error.png`, sill left G1, longest exposures.
 
 **Decided (patch 010): weighted fits and parametric CIs.**
+
 - **Weights.** Doubling exposures put almost all the leverage of an unweighted fit on the two or
   three longest frames, so the intercept was an extrapolation. Each exposure now has
   sd^2 = (K DN + (K read)^2 + 1/12) S / N_pix (`linearity_test.point_sd`; S = 0.590 from Part 0,
@@ -577,6 +602,7 @@ cutoff. Check `linearity_error.png`, sill left G1, longest exposures.
   and `analyze_curves` with a noise model.
 
 **Decided (patch 007)**
+
 - **Two figures with captions instead of `linearity_test.plot_results`.** Its six panels include
   responsivity vs. capture order (identical to responsivity vs. exposure here, since the order is
   reversed) and repeat-frame spread (empty, since a bracket has no repeats).
@@ -599,12 +625,13 @@ merge. A bracket is harder than Project 2's burst: neighbouring frames differ by
 frames are mostly noise and the long ones mostly clipped.
 
 **Decided**
+
 - **Chain neighbours.** Each frame k+1 is measured against frame k (one stop apart), and the steps
   are summed outward from a reference frame. Frames many stops apart share almost no validly
   exposed pixels, so direct alignment to one frame fails at the ends. Cost: per-pair errors add up,
   growing like √(steps).
 - **Reference frame:** the one with the most blocks neither clipped (ladder masks) nor dim
-  (`hdr.alignment_reference`). *Replaced in patch 032, below.*
+  (`hdr.alignment_reference`). _Replaced in patch 032, below._
 - **Decided (patch 032): the reference is the frame that carries the merge**, the longest
   unclipped exposure on the most blocks (`hdr.alignment_reference(clipped)`). Every other frame
   is bilinearly resampled, which averages neighbours: per-pixel variance falls by
@@ -632,6 +659,7 @@ frames are mostly noise and the long ones mostly clipped.
   pixel-matched frames.
 
 **Rejected**
+
 - **Phase correlation as the main estimator** (Q10's plan). It divides the cross-power spectrum by
   its magnitude, which gives noise frequencies as much weight as the scene. On simulated brackets
   (five scenes, 13 one-stop pairs each, known sub-pixel shifts) it erred 0.072–0.115 px RMS per
@@ -643,6 +671,7 @@ frames are mostly noise and the long ones mostly clipped.
   stops apart.
 
 **Verification** (`tests/test_hdr.py`)
+
 - Known sub-pixel shifts on `psu` brackets: 14 frames, 1/8000 s to 1 s, a random walk of 0.35 px
   steps, bulbs that clip and a dark textured room, three scenes. Every frame is recovered within
   0.2 px, RMS under 0.07 px (measured 0.044 px RMS, 0.084 px max on scene 0).
@@ -653,6 +682,7 @@ frames are mostly noise and the long ones mostly clipped.
 - Residual RMS after undoing the shift is no larger than before in at least 80% of pairs.
 
 **Results** (`misc/proj3_align_output.txt`, ISO 200 bracket, reference 1/4 s)
+
 - **The tripod moved**, up to 1.84 plane px (3.68 sensor px) at 1/10000 s, against an expected
   chain error of ±0.17 px there. It moved in three steps rather than a drift:
   - 1/1000 → 1/500 s: dx +0.56
@@ -661,6 +691,7 @@ frames are mostly noise and the long ones mostly clipped.
 
   The steps fall where the shutter time was changed on screen; the assignment warns that touching
   the screen moves the phone.
+
 - **Phase correlation agrees** within 0.02–0.19 px per pair. The worst is 1/1000 → 1/500 s, one of
   the steps.
 - **Rotation** is at most 0.030° per pair, under the 0.07° the estimator reads on unrotated
@@ -671,6 +702,7 @@ frames are mostly noise and the long ones mostly clipped.
   the green pull-down near saturation (Q22).
 
 **Open questions**
+
 - The chain's error at the short end: the shortest frames show only the bulbs, so their pairs
   have the least to align on (simulated error largest there, up to about 0.25 px before the
   estimator change, 0.08 px after).
@@ -684,6 +716,7 @@ cross_correlation_shift, rotation_from_quadrants, bracket_shifts, alignment_refe
 ## Part 3: Weighted merge to a radiance map (critical path 6, patch 015)
 
 **Decided**
+
 - **Align, then rebuild the clip masks.** Each frame's shift (Part 2) is undone on all four Bayer
   planes, bilinear, kept as uint16 (`hdr.align_planes`). The ladder clip masks are rebuilt on the
   aligned frames, since they assume frames match pixel for pixel. Every resampled frame's mask is
@@ -766,9 +799,11 @@ cross_correlation_shift, rotation_from_quadrants, bracket_shifts, alignment_refe
   Project 1's `led` calibration is used (tracker Q24). The result is saved as `radiance.hdr`
   (Radiance RGBE, linear sRGB) and the planes as `radiance_planes.npy` (DN per second above
   black).
+
 - **Black level:** Project 2's dark frames at ISO 200, per channel, as in every step.
 
 **Rejected**
+
 - **Notebook A's Σz / ΣΔt as the main merge.** It adds the read noise of every short frame for
   almost no light. On a simulated full-size bracket, the darkest quarter's median noise was:
   24.8% for Σz / ΣΔt, 27.7% for the best single frame, 20.1% for the inverse-variance merge.
@@ -779,6 +814,7 @@ cross_correlation_shift, rotation_from_quadrants, bracket_shifts, alignment_refe
   of about 1 on a simulated bracket with sub-pixel shifts, which hides real inconsistencies.
 
 **Verification** (`tests/test_hdr.py`)
+
 - Monte Carlo on the course sensor model: 120 brackets of 14 frames, six light levels over five
   decades.
   - Predicted sd within 10% of measured at every level, for both weightings; the exploration run
@@ -788,17 +824,40 @@ cross_correlation_shift, rotation_from_quadrants, bracket_shifts, alignment_refe
   - In the darkest column the inverse-variance sd is under 0.7× the notebook's (66% vs. 122%
     relative); in bright columns the two are equal.
 - Consistency check: frames that agree read RMS chi 0.85–1.09 and |mean| ≤ 0.30. A frame made to
-  read 5% high reads mean chi 0.95 and RMS 1.61.
+  read 5% high reads mean chi 0.95 and RMS 1.61. _(Before patch 036; since then 0.93–1.11, below.)_
 - The resampling factor matches the variance of bilinear-shifted white noise within 3%.
+- **Decided (patch 036, review minor points):**
+  - **chi takes the frame's own share of the merge out of its noise.** Ê contains frame j, so
+    var(z_j − Δt_j Ê) = var_j − 2 Δt_j w_j var_j / D + Δt_j² var(Ê), D = Σ w Δt; with inverse-variance
+    weights var_j (1 − s_j), s_j the frame's share. `merge_radiance` now returns what rebuilds the
+    weights (method, green Ê0, D, var_scale), and `frame_consistency` uses that sd. Dividing by
+    √var_j alone read 0.68 for the frame carrying most of the light: an agreeing frame looked too
+    good, and a frame that disagreed could hide. Blocks where the frame is the merge (residual
+    variance under 1% of var_j) are left out. Simulated, agreeing frames now read RMS 0.93–1.11
+    (0.6–1.2 before); a frame made 5% high still reads 1.77.
+  - **The taper is judged on the frame smoothed by 1.5 px** (`MERGE_TAPER_SMOOTH`). A weight that
+    falls as the block's own value rises gives less weight where noise pushed it up. Simulated,
+    flat field at 0.945 of the span: −0.02%, 6 standard errors but about 8× smaller than the
+    review's estimate (0.1–0.3%), which ignored the other frame's dilution. Smoothed: within 3
+    standard errors. Clipping is still judged per block.
+  - **Resampling factor with the lag-1 noise correlation:** per axis (1−f)² + f² + 2ρ f(1−f),
+    ρ = `NEIGHBOR_RHO` (−0.08). At half a pixel on both axes 0.21 instead of 0.25. Checked against
+    bilinear-shifted sharpened noise (ρ about −0.1) within 2%; the white-noise formula overstated
+    it by more than 5%.
+  - **Not fixed, documented:** `dynamic_range_with_ci` draws K and read noise independently,
+    though both come from one fit (slope and intercept) and are correlated; the calibration keeps
+    no covariance. Any correlation changes the spread by at most √2, so the ±0.02-stop intervals
+    are at most about 1.4× off.
 - Known shift undone (bilinear vs. cubic truth, mean error < 4 DN); masks grow on resampled frames
   only; taper values; neutral gray stays neutral and no negatives at a 10⁵ bulb; `.hdr` round
   trip within 1%.
 - Full-size dry run, simulated, 15 frames of 1512 × 2016 planes: about 30 s and 2.9 GB peak.
   Resampled frames read RMS chi 0.99–1.07.
 
-**Results:** *(waiting on the real run)*
+**Results:** _(waiting on the real run)_
 
 **Open questions**
+
 - Which lighting calibration renders the scene right (tracker Q24).
 - Whether the long frames read high or low against the merge on real data (check 6a): the
   alignment residual suggests the green pull-down.
@@ -832,20 +891,40 @@ aligned_clipped_masks, merge_taper, merge_radiance, frame_consistency, radiance_
   privacy rule (Sample data and privacy) before committing any of them.
 - **Result (real run):** slope 0.86 at the median, 0.019 at the 99.9th percentile; 12.2% of
   pixels with a channel at 255, likely a white-balance cast (tracker Q24).
-- **Decided / Rejected (open):** which tone map I would ship, after the local one (item 10).
+- **Decided: which tone map I would ship** (my words, Dec 10):
+
+  > I would want to ship the local fused HDR pipeline. There is better color and information in
+  > the dark areas and the very bright areas have some detail, but not enough to be distracting or
+  > look off. The balance of colors reflecting off the ornament is more subtle, richer and more
+  > aesthetically pleasing. That said, the local tone mapping is computationally expensive and
+  > took 50% of the time in the "shipped, end to end" pipeline, 15.99 ± 0.98 sec out of 31.83
+  > ± 1.04 sec. In contrast, global tone mapping took 0.31 ± 0.05 sec -- not even a
+  > competition. Depending on the application, global tone mapping may be the right choice.
+
+  Supporting numbers: detail kept in the brightest 1%, 0.36 local vs. 0.25 Reinhard; range kept
+  0.74 vs. 0.60 (11b); speed 11a. The cost in the other direction (Part 8): the local map lifts
+  shadow noise (detail 1.90 in the darkest quarter) and smooths some bead texture that Reinhard
+  or the best single frame shows.
+
+- **Rejected for shipping:** Reinhard global, except where speed matters more than the look (0.31
+  s against 15.99 s).
 - **Verification (planned):** full-resolution crops of the lights, not downsampled figures.
 
 ### Local (critical path 10, patch 025, `--localtone`)
 
 - **Decided:** exposure fusion of virtual exposures of the radiance map (tracker G3): I_k =
   sRGB(clip(s 2^k Ê, 0, 1)), s Reinhard's scale, k every 2 stops from the exposure that puts the
-  99.9th-percentile luminance at 0.5 to the one that puts the 1st percentile there; fused with
+  99.9th-percentile luminance at mid-gray to the one that puts the 1st percentile there; fused with
   critical path 9's `exposure_fusion`. It reuses tested code, keeps the merge's low noise and has
   no misalignment between its inputs.
 - **Decided:** no saturation term (contrast × well-exposedness, as the gray notebook). The
   virtual exposures share chromaticity wherever unclipped, so saturation only marks clipping,
   which well-exposedness already does; and on gray or white areas S = 0 makes every weight 1e-12,
   so the blend turns into a plain average dominated by the clipped exposures.
+- **Decided (patch 036): mid-gray is sRGB's, 0.214 linear (encoded 0.5).** It was linear 0.5, which
+  encodes to 0.735, about 1.2 stops brighter than where `mertens_weight`'s well-exposedness peaks
+  (it is computed on the encoded image). The end exposures move about 1.2 stops darker; rerun
+  `--localtone` for the new numbers.
 - **Rejected for now:** Durand's bilateral method (tracker G4). Ambition, after the deadline.
 - **Measure, detail kept:** rms of (ln Y − its 4 px Gaussian blur), display over scene, per band of
   scene luminance. Exact for power curves (Y^g keeps g), about 1 / (1 + sY) for Reinhard (its
@@ -853,7 +932,7 @@ aligned_clipped_masks, merge_taper, merge_radiance, frame_consistency, radiance_
   over scene. Sharp large edges (a lit bulb against a dark wall) count as fine-scale contrast too.
 - **Verification (tested):** detail kept equals the exponent of a power curve and 0 when clipped;
   Reinhard's equals its slope within 5% at three levels; the virtual exposures put the 1st and
-  99.9th percentiles at 0.5 and are at most 2 stops apart; on a simulated room with a window 10
+  99.9th percentiles at mid-gray (sRGB 0.5 since patch 036) and are at most 2 stops apart; on a simulated room with a window 10
   stops brighter, the local map keeps 0.77 of the window's texture against Reinhard's 0.15 and
   keeps the window brighter than the room; end to end.
 
@@ -984,9 +1063,25 @@ figure `hdr_figures.plot_noise_dr`.
   0.1 px and the corners within 0.1 px; a pure translation leaves under 0.15 px. Smooth texture
   0.5 degrees off: the fixed 0.2 px guard reads ratio 1.43, the measured field 1.08. End to end
   (simulated, one scene): tiles under 0.25 px, the control 0.87-0.94 in every band.
-- **Open questions:** the merge's frame-consistency chi (RMS 1.3–4.0, short frames worst; Part 3)
-  says the frames disagree beyond the model. 7d on real data shows whether that is noise the
-  model misses (ratio above 1) or a bias (bias column).
+- **Result (reshoot, after patches 031–036):**
+  - Bias against the 30-frame reference: +0.25 to +0.83% in the darkest three quarters and
+    75–99% (7d), −0.23 to +0.14% on flat blocks (7e). The merge's brightness is right.
+  - Noise, measured / model, darkest two quarters: 4.96 and 3.71 on all blocks (7d), 1.62 and
+    1.80 on flat blocks (7e). Brighter bands stay high (3.5–24) and keep few flat blocks.
+  - **Control (7f):** the 1/8 s frame alone against the same reference reads 1.03–1.20 on flat
+    blocks in every band, 1.18–3.78 on all blocks. So the comparison itself is sound on flat
+    blocks (registration, scene change and fixed pattern add at most about 20%), and on flat
+    blocks **the merge adds noise its model does not predict: 1.6–1.8x in the darker half.**
+    On all blocks, most of 7d's excess is edges, in the control too.
+  - Candidates for the merge's extra (not tested): the short frames disagree with the merge
+    beyond their noise (6a: RMS chi 4.3–5.4 at 1/10000–1/4000 s) and their measured exposures
+    are +1.5% [−2.2, +5.4] from EXIF (6c), within their interval; bilinear resampling of all
+    frames but the 1 s one; the camera's spatial noise processing (Part 0).
+- **Open questions:** what the merge adds on flat blocks (above). For the report: the bias is the
+  measurement that holds; report the merge's measured noise beside the predicted one (darkest
+  quarter, flat blocks: 3.88% [3.60, 4.21] measured, 2.40% predicted, at the reference's
+  exposure), and call the dynamic range numbers (7a) what they are: predictions of the noise
+  model, which underestimates the merge's noise by about 1.7x on flat blocks.
 
 ## Part 7: Speed (end-to-end time, per-stage)
 
@@ -1001,7 +1096,14 @@ figure `hdr_figures.plot_noise_dr`.
 - **Verification (tested):** with a fake clock, the first run is discarded, the stage times and
   totals are exact and the context is shared within a run; on the sample, the shipped total is
   the sum of its stages.
-- **Result:** _from the real run._
+- **Result (reshoot, 5 runs after one discarded):** shipped pipeline, load to local tone map,
+  31.83 ± 1.04 s for 15 frames of 4030 × 3022 px on an Apple M1 (8 logical cores), CPU only.
+  Slowest stage: the local tone map, 15.99 ± 0.98 s (50%); then align 5.30 (17%), load 5.18
+  (16%), merge + color 4.33 (14%), clip masks 1.03 (3%). Global tone map 0.31 s. Mertens baseline
+  end to end 81.48 ± 3.07 s (its fusion alone 69.97 s). Optional after the scope change.
+- **Result (one-command reproduction):** `uv run python project3.py --data sample` on a clean
+  checkout of `bf63d6a` runs every sample step on the committed ornament zoom in about 40 s, no
+  warnings, stdout within 95 characters (checked by Claude Opus 5.5 on Dec 10).
 
 ## Part 8: Failure analysis and fabrication
 
@@ -1010,8 +1112,15 @@ figure `hdr_figures.plot_noise_dr`.
   noise sd from the merge (max |chi|, `frame_consistency(..., return_map=True)`), the window with
   the highest mean log luminance (the brightest light), and the window where the merge's
   predicted relative noise is highest (the noisiest shadows). Each is shown at full resolution in
-  all four outputs with the chi map beside it (`11c_failures.png`). The report picks its three
-  crops from these and from a look at the full-resolution outputs.
+  all four outputs with the chi map beside it (`11c_failures.png`). The report picks its crop
+  (one after the scope change) from these and from a look at the full-resolution outputs.
+- **Looked at (real crops, Dec 10):** all three windows at full resolution. Findings are point 4
+  of the fabrication paragraph below: Mertens and the local tone map smooth bead texture that
+  the best single frame or Reinhard shows; the tree light's plastic texture survives Reinhard,
+  reads as noise in the local map and vanishes in Mertens; the wind chime moved but shows little
+  ghosting; the red cast in the noisiest shadows is real light (street lamp through red maples),
+  if strongly rendered. The "frames disagree" window (17.9% of blocks with |chi| > 5, the wind
+  chime area above and right of the flat white) is cleared for the README.
 - **Results table (11b):** detail kept with 95% tile-bootstrap intervals (`hdr.detail_kept_ci`);
   DR and usable share from 7a and 7b; fusion has neither (no radiance).
 - **Verification (tested):** a block changed in one frame only (something moved) reads median
@@ -1038,11 +1147,21 @@ Where this pipeline could show something that was not in the scene, and how I ch
    the weights change scale. Check: the "noisiest shadows" and "brightest light" windows at full
    resolution in every output, against the best single frame and the global curve, which invent
    nothing (one monotone curve for every pixel).
-4. **What I did not find / could not check:** _fill in from the real crops._
+4. **What I did not find / could not check:** _fill in from the real crops._ In the brightest light crop, I noticed that the Mertens fusion and the local tone mapping smooth away some fine detail that exists in at least one of the others. There are some beads on the ornament that are textured and reflect light at odd angles. One of the beads on the top is clipped in the single best frame and its detail can hardly be seen in the Reinhard tone mapped crop. However this same bead appears smooth and reflective in the Mertens fusion and the local tone mapping approaches where I would have expected a little more of the detail to come through, at least enough to make me think the bead was textured instead of polished. There's another bead at the bottom that is too noisy in the Reinhard tone mapped image, but is clearly textured in the single best frame. This bead is also smoothed in the Mertens and somewhat smoothed in the local tone mapped crop.
+
+I don't know if I'd call this a failure, but I'm sure someone would. The plastic texture of the tree light itself comes through well in the Reinhard tone mapped crop, looks like noise in the local tone mapped crop and is invisible in the Mertens fusion crop (it's too clipped in the single best frame to be useful). Depending on the application, this could be desired or annoying.
+
+The wind chime in the background had a fair amount of movement that resolved surprisingly well. While still blurry, it is still identifiable. I was actually hoping to see more ghosting.
+
+In a dark crop, I started to wonder if a hue in the very dark background was being made up, but I wonder if it is a valid hue that was just used liberally. The red background shadow in the noisiest shadows crop seems wrong at first glance, but in reality that background is lit by the street lamp which exists in a red Japanese maple tree (whose leaves are falling) and in the mid-ground there is another red Japanese maple tree (whose leaves are also falling). The red hue choice is valid, but maybe extreme. I can see how it could be favored in this fairly dark region, but I would want to look for this kind of thing in several other scenes before saying that is definitely what is happening.
+
+One paragraph:
+Some detail of the beads in the ornament is smoothed away as part of the Mertens fusion and the local tone mapping. These beads, where visible, indicate more texture in the single best frame and the Reinhard globally tone mapped crops. I find it interesting that the Reinhard tone mapped crop distinctly shows the plastic housing of the tree light, a bit of it is visible in the local tone mapped crop and none of it is visible in the Mertens fusion. The wind chime in the corner did move and that movement is visible in the plots, but did not result in as much ghosting as I expected.
 
 ## Sample data and privacy (patch 016)
 
 **Decided**
+
 - **Commit crops, not frames.** The repository is public and the scene is my house. The
   committed sample is the ornament zoom (500 × 500 sensor px, the centre of the ornament crop)
   and the sill-right crop only, from every frame, as raw
@@ -1059,6 +1178,7 @@ Where this pipeline could show something that was not in the scene, and how I ch
   git), to check before committing.
 
 **Rejected**
+
 - **Committing the crop figures** (`crop_ornament.png`, `crop_sill_right.png`): their left panel
   is the whole frame.
 - **A downsampled full frame as the sample:** it would show the house.
@@ -1066,13 +1186,15 @@ Where this pipeline could show something that was not in the scene, and how I ch
   every committed version.
 
 **Open questions**
-- *Settled (Q25):* the full ornament crop would be about 51 MB for all 15 frames, against the
+
+- _Settled (Q25):_ the full ornament crop would be about 51 MB for all 15 frames, against the
   assignment's "a few megabytes", so the sample uses the ornament zoom: about 8.5 MB, plus 0.8 MB
   for the sill, 9.3 MB in all.
 - Note for the write-up: the ornament zoom is still a picture of that part of the scene; privacy
   here means "no more than the crops".
 
 **Verification** (`tests/test_hdr.py`)
+
 - The crop equals the source planes exactly, and its margin is clamped at the frame edge.
 - The sidecar serializes to JSON, and save → load gives back identical planes and frames.
 - The sample constants give the ornament zoom and sill right, under 10 MB in all.
@@ -1091,50 +1213,51 @@ One line per check, newest last. Details are in each part above. **Tested** = un
 case; **measured** = run on my real captures; **planned** = in the tracker's verification plan, not
 done yet.
 
-| Status | Kind | Check | Compared against | Result | Where |
-| :-- | :-- | :-- | :-- | :-- | :-- |
-| ✅ | tested | Linearity fit, offset vs. curve verdict, clip exclusion, drift detection (13 tests) | Exact synthetic lines, 1/2.2 gamma, injected offsets and drift | All pass | `tests/test_linearity_test.py` |
-| ✅ | tested | Neighbor correlation sign, plane removal, pair choice (12 tests) | White, high-passed and blurred synthetic noise | All pass | `tests/test_neighbor_correlation_test.py` |
-| ✅ | measured | DNG linearity, Set B (ISO 200, steady bulb) | Best line through the origin; dark-frame black level | LINEAR; exponent 0.990 [0.966, 1.008]; black 527.2 vs. 527.4 DN | Part 0 |
-| ✅ | measured | Same test, Set A (ISO 64, sunset) | Set B | Borderline curve explained by changing light | Part 0 |
-| ✅ | measured | Spatial processing of the noise | Pure-noise band; Set A vs. Set B | ≈ −0.08 in both sets, 5× the band | Part 0 |
-| ✅ | measured | Vendor `NoiseProfile` tag read | Project 1 / 2 PTC (comparison still open) | K 0.920 DN/e⁻, read 3.13 e⁻ (vendor model) | Part 0 |
-| ✅ | tested | Project 2 library synced into this repo; `noise_measurement.py` differences reviewed line by line | Project 2's own test suite (8 files, minus 11 tests tied to `project2.py`, COCO or a figure script) | 219 pass, including the Part 0 tests | `tests/` |
-| ✅ | tested | Clip level found on the course sensor model: at the white level, at a lower 4077 DN ceiling, NaN when nothing clips | `psu_imaging.expose_and_digitize` (Prof. McNames) | Exact | `tests/test_hdr.py` |
-| ✅ | tested | Clipped share, median signal and stops per frame | Closed form on a `psu` bracket over 4 decades of light | Within 0.5 points (clipped) and 3% (median) at every exposure | `tests/test_hdr.py` |
-| ✅ | tested | Frames sorted by exposure, mixed ISO refused, K from PTC then NoiseProfile | Fake files with known metadata | Exact | `tests/test_hdr.py` |
-| ✅ | tested | Focus window avoids clipped areas; reference frame choice | Synthetic scenes with known light | Exact (1/4 s reference, worked by hand in the test) | `tests/test_hdr.py` |
-| ✅ | tested | Alignment reference = the frame carrying the merge; noise compared as recorded (patch 032) | Hand-built ladder masks; closed-form inverse-variance variance on a flat field | Exact; within 0.2%; end to end the heaviest frame is unshifted | `tests/test_hdr.py` |
-| ✅ | tested | `run_bracket` end to end: outputs written, every printed line ≤ 95 characters | Synthetic 7-frame bracket | Pass | `tests/test_hdr.py` |
-| ✅ | measured | The real ISO 200 bracket: clip levels, clipped and dim shares, focus at both ends | My captures; declared white level | R and B clip at 4095 DN (= declared); green unmeasured; 1.6% clipped at 1 s; focus check covered 4 of 15 frames (failure mode 3) | Part 1 |
-| ✅ | tested | Focus ratio: equal sharpness reads 1, one blurred frame is flagged from both sides | Course sensor model (`psu`), blur σ = 2 px | Strong pairs 0.96–1.00; blurred frame about 3 before, 0.25 after | `tests/test_hdr.py` |
-| ✅ | tested | Edge-contrast noise term; independence from brightness | Pure noise (G = N); the same texture at 10× and 1000× | Within 3% and 0.1% | `tests/test_hdr.py` |
-| ✅ | tested | Linearity input feeds `linearity_test.py` correctly | `psu` bracket (linear) and the same through a 1/2.2 gamma | LINEAR (exponent 1 ± 0.02) and NOT LINEAR | `tests/test_hdr.py` |
-| ✅ | tested | Ceiling table, sensor-to-plane crops, read noise source | Hand-built frames and metadata | Exact | `tests/test_hdr.py` |
-| ✅ | tested | Both steps end to end: one load shared, all outputs written, lines ≤ 95 characters | Synthetic 9-frame bracket | Pass | `tests/test_hdr.py` |
-| ✅ | measured | Focus ratios, ceiling table and linearity on the real ISO 200 bracket | My captures; simulator (focus); noise-model error bars (linearity) | Sill linear (exponent 1.001 [0.994, 1.012]); flat white curved (patch suspect); no focus-slip pattern, ratios lean 1.00–1.42; green reaches 4095 | Parts 1, 1b |
-| ✅ | tested | Clip threshold as a fraction of the span; ceiling table counts at it | Hand-built frames (a green pixel at 4077 DN counts as clipped) | Exact | `tests/test_hdr.py` |
-| ✅ | tested | Focus check flags a frame whose edges sink into its noise | `psu` bracket with one edgeless frame; fails on the old gate | Both pairs "check", ratios > 10 and < 0.1 | `tests/test_hdr.py` |
-| ✅ | tested | Noise correlation sum S, binned ratio, G1–G2 correlation, K_true | Sharpened synthetic noise with known Σh²; Poisson electrons through a known K | S within 0.02–0.04 of 1/Σh²; K and read noise within 2% | `tests/test_neighbor_correlation_test.py` |
-| ✅ | tested | Focus noise term with correlated greens | `psu` flat field with G2 = G1 | Edge/noise 0 with ρ = 1, 1 with ρ = 0 (as predicted) | `tests/test_hdr.py` |
-| ✅ | tested | Weighted linearity fit, noise model, scatter, CIs | `scipy.optimize.curve_fit` (absolute sigma); simulated patch means; known 0.5% scatter; 300 simulated brackets | Exact to 1e-6; within 5%; recovered; CI coverage 94% (slope), 92–93% (intercept) | `tests/test_linearity_test.py` |
-| ✅ | measured | Noise correlation sum and K_true, ISO 200 | Two estimators; flat vs. dark pair | S = 0.590 [0.575, 0.603] (agree; flat ≈ dark); ρ(G1, G2) = 0.212; K_true 0.466 DN/e⁻ | Part 0 |
-| ✅ | measured | Weighted linearity on the real bracket, moved patches | Noise model (K, read, S, patch size) | All 6 curves LINEAR, exponents 1.001–1.002, intercepts +0.02 to +0.08 DN; scatter beyond noise 0.36–1.30% | Part 1b |
-| ✅ | measured | Bulb probe and focus after the clip and ρ fixes | Previous run | Probe on the bulb; its green falls 4095 → 4018 DN as exposure grows (Q17); focus 0.92–1.48, one pair flagged, no focus-slip pattern | Part 1 |
-| ✅ | tested | Clipping from the whole bracket (ladder) | `psu` bracket with a 77 DN pull-down of saturated pixels in the long frames; truth L t >= 1 | All blocks >= 5% past saturation caught (direct mask: < 5%); 0.4% false at 90-97%; monotone; warm pixels not clipped; 2 px growth covers a 1 px shift; hot pixel not grown | `tests/test_hdr.py` |
-| ✅ | tested | Bracket alignment: known sub-pixel shifts and a rotation on simulated brackets | `psu` brackets with known shifts; Project 2 phase correlation | Within 0.2 px per frame, RMS < 0.07 px; cross-correlation beats phase correlation; 0.3° rotation detected | Part 2 |
-| ✅ | measured | Alignment of the real ISO 200 bracket | Phase correlation; residual before and after | Up to 1.84 plane px, in three steps; phase correlation within 0.19 px; rotation ≤ 0.030° (below the floor) | Part 2 |
-| ✅ | tested | Merge: bias, predicted noise, inverse-variance gain, consistency check, resampling factor | Monte Carlo on `psu`; bilinear-shifted white noise | Predicted sd within 10%; unbiased; dark sd < 0.7× notebook; a 5%-high frame stands out | Part 3 |
-| ⬜ | measured | Merge of the real ISO 200 bracket: frame consistency, noise by band | Each frame vs. the merge; the reference burst (item 7) | | Part 3 |
-| ⬜ | planned | Laplacian pyramid rebuild | Exact to float rounding | | `tests/test_hdr.py` |
-| ⬜ | planned | Radiance merge | Synthetic bracket with known E | | `tests/test_hdr.py` |
-| ⬜ | planned | Merged noise propagation | Monte Carlo over simulated brackets | | `tests/test_hdr.py` |
-| ⬜ | planned | Mertens fusion | OpenCV `createMergeMertens` | | `tests/test_hdr.py` |
-| ⬜ | planned | Reinhard global tone map | Closed form | | `tests/test_hdr.py` |
-| ⬜ | planned | Alignment on exposure-scaled frames | Known synthetic shifts | | `tests/test_hdr.py` |
-| ⬜ | planned | Merged noise on real data | Many-frame tripod reference, its residual noise reported | | Part 6 |
+| Status | Kind     | Check                                                                                                               | Compared against                                                                                               | Result                                                                                                                                                                     | Where                                     |
+| :----- | :------- | :------------------------------------------------------------------------------------------------------------------ | :------------------------------------------------------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :---------------------------------------- |
+| ✅     | tested   | Linearity fit, offset vs. curve verdict, clip exclusion, drift detection (13 tests)                                 | Exact synthetic lines, 1/2.2 gamma, injected offsets and drift                                                 | All pass                                                                                                                                                                   | `tests/test_linearity_test.py`            |
+| ✅     | tested   | Neighbor correlation sign, plane removal, pair choice (12 tests)                                                    | White, high-passed and blurred synthetic noise                                                                 | All pass                                                                                                                                                                   | `tests/test_neighbor_correlation_test.py` |
+| ✅     | measured | DNG linearity, Set B (ISO 200, steady bulb)                                                                         | Best line through the origin; dark-frame black level                                                           | LINEAR; exponent 0.990 [0.966, 1.008]; black 527.2 vs. 527.4 DN                                                                                                            | Part 0                                    |
+| ✅     | measured | Same test, Set A (ISO 64, sunset)                                                                                   | Set B                                                                                                          | Borderline curve explained by changing light                                                                                                                               | Part 0                                    |
+| ✅     | measured | Spatial processing of the noise                                                                                     | Pure-noise band; Set A vs. Set B                                                                               | ≈ −0.08 in both sets, 5× the band                                                                                                                                          | Part 0                                    |
+| ✅     | measured | Vendor `NoiseProfile` tag read                                                                                      | Project 1 / 2 PTC (comparison still open)                                                                      | K 0.920 DN/e⁻, read 3.13 e⁻ (vendor model)                                                                                                                                 | Part 0                                    |
+| ✅     | tested   | Project 2 library synced into this repo; `noise_measurement.py` differences reviewed line by line                   | Project 2's own test suite (8 files, minus 11 tests tied to `project2.py`, COCO or a figure script)            | 219 pass, including the Part 0 tests                                                                                                                                       | `tests/`                                  |
+| ✅     | tested   | Clip level found on the course sensor model: at the white level, at a lower 4077 DN ceiling, NaN when nothing clips | `psu_imaging.expose_and_digitize` (Prof. McNames)                                                              | Exact                                                                                                                                                                      | `tests/test_hdr.py`                       |
+| ✅     | tested   | Clipped share, median signal and stops per frame                                                                    | Closed form on a `psu` bracket over 4 decades of light                                                         | Within 0.5 points (clipped) and 3% (median) at every exposure                                                                                                              | `tests/test_hdr.py`                       |
+| ✅     | tested   | Frames sorted by exposure, mixed ISO refused, K from PTC then NoiseProfile                                          | Fake files with known metadata                                                                                 | Exact                                                                                                                                                                      | `tests/test_hdr.py`                       |
+| ✅     | tested   | Focus window avoids clipped areas; reference frame choice                                                           | Synthetic scenes with known light                                                                              | Exact (1/4 s reference, worked by hand in the test)                                                                                                                        | `tests/test_hdr.py`                       |
+| ✅     | tested   | Alignment reference = the frame carrying the merge; noise compared as recorded (patch 032)                          | Hand-built ladder masks; closed-form inverse-variance variance on a flat field                                 | Exact; within 0.2%; end to end the heaviest frame is unshifted                                                                                                             | `tests/test_hdr.py`                       |
+| ✅     | tested   | `run_bracket` end to end: outputs written, every printed line ≤ 95 characters                                       | Synthetic 7-frame bracket                                                                                      | Pass                                                                                                                                                                       | `tests/test_hdr.py`                       |
+| ✅     | measured | The real ISO 200 bracket: clip levels, clipped and dim shares, focus at both ends                                   | My captures; declared white level                                                                              | R and B clip at 4095 DN (= declared); green unmeasured; 1.6% clipped at 1 s; focus check covered 4 of 15 frames (failure mode 3)                                           | Part 1                                    |
+| ✅     | tested   | Focus ratio: equal sharpness reads 1, one blurred frame is flagged from both sides                                  | Course sensor model (`psu`), blur σ = 2 px                                                                     | Strong pairs 0.96–1.00; blurred frame about 3 before, 0.25 after                                                                                                           | `tests/test_hdr.py`                       |
+| ✅     | tested   | Edge-contrast noise term; independence from brightness                                                              | Pure noise (G = N); the same texture at 10× and 1000×                                                          | Within 3% and 0.1%                                                                                                                                                         | `tests/test_hdr.py`                       |
+| ✅     | tested   | Linearity input feeds `linearity_test.py` correctly                                                                 | `psu` bracket (linear) and the same through a 1/2.2 gamma                                                      | LINEAR (exponent 1 ± 0.02) and NOT LINEAR                                                                                                                                  | `tests/test_hdr.py`                       |
+| ✅     | tested   | Ceiling table, sensor-to-plane crops, read noise source                                                             | Hand-built frames and metadata                                                                                 | Exact                                                                                                                                                                      | `tests/test_hdr.py`                       |
+| ✅     | tested   | Both steps end to end: one load shared, all outputs written, lines ≤ 95 characters                                  | Synthetic 9-frame bracket                                                                                      | Pass                                                                                                                                                                       | `tests/test_hdr.py`                       |
+| ✅     | measured | Focus ratios, ceiling table and linearity on the real ISO 200 bracket                                               | My captures; simulator (focus); noise-model error bars (linearity)                                             | Sill linear (exponent 1.001 [0.994, 1.012]); flat white curved (patch suspect); no focus-slip pattern, ratios lean 1.00–1.42; green reaches 4095                           | Parts 1, 1b                               |
+| ✅     | tested   | Clip threshold as a fraction of the span; ceiling table counts at it                                                | Hand-built frames (a green pixel at 4077 DN counts as clipped)                                                 | Exact                                                                                                                                                                      | `tests/test_hdr.py`                       |
+| ✅     | tested   | Focus check flags a frame whose edges sink into its noise                                                           | `psu` bracket with one edgeless frame; fails on the old gate                                                   | Both pairs "check", ratios > 10 and < 0.1                                                                                                                                  | `tests/test_hdr.py`                       |
+| ✅     | tested   | Noise correlation sum S, binned ratio, G1–G2 correlation, K_true                                                    | Sharpened synthetic noise with known Σh²; Poisson electrons through a known K                                  | S within 0.02–0.04 of 1/Σh²; K and read noise within 2%                                                                                                                    | `tests/test_neighbor_correlation_test.py` |
+| ✅     | tested   | Focus noise term with correlated greens                                                                             | `psu` flat field with G2 = G1                                                                                  | Edge/noise 0 with ρ = 1, 1 with ρ = 0 (as predicted)                                                                                                                       | `tests/test_hdr.py`                       |
+| ✅     | tested   | Weighted linearity fit, noise model, scatter, CIs                                                                   | `scipy.optimize.curve_fit` (absolute sigma); simulated patch means; known 0.5% scatter; 300 simulated brackets | Exact to 1e-6; within 5%; recovered; CI coverage 94% (slope), 92–93% (intercept)                                                                                           | `tests/test_linearity_test.py`            |
+| ✅     | measured | Noise correlation sum and K_true, ISO 200                                                                           | Two estimators; flat vs. dark pair                                                                             | S = 0.590 [0.575, 0.603] (agree; flat ≈ dark); ρ(G1, G2) = 0.212; K_true 0.466 DN/e⁻                                                                                       | Part 0                                    |
+| ✅     | measured | Weighted linearity on the real bracket, moved patches                                                               | Noise model (K, read, S, patch size)                                                                           | All 6 curves LINEAR, exponents 1.001–1.002, intercepts +0.02 to +0.08 DN; scatter beyond noise 0.36–1.30%                                                                  | Part 1b                                   |
+| ✅     | measured | Bulb probe and focus after the clip and ρ fixes                                                                     | Previous run                                                                                                   | Probe on the bulb; its green falls 4095 → 4018 DN as exposure grows (Q17); focus 0.92–1.48, one pair flagged, no focus-slip pattern                                        | Part 1                                    |
+| ✅     | tested   | Clipping from the whole bracket (ladder)                                                                            | `psu` bracket with a 77 DN pull-down of saturated pixels in the long frames; truth L t >= 1                    | All blocks >= 5% past saturation caught (direct mask: < 5%); 0.4% false at 90-97%; monotone; warm pixels not clipped; 2 px growth covers a 1 px shift; hot pixel not grown | `tests/test_hdr.py`                       |
+| ✅     | tested   | Bracket alignment: known sub-pixel shifts and a rotation on simulated brackets                                      | `psu` brackets with known shifts; Project 2 phase correlation                                                  | Within 0.2 px per frame, RMS < 0.07 px; cross-correlation beats phase correlation; 0.3° rotation detected                                                                  | Part 2                                    |
+| ✅     | measured | Alignment of the real ISO 200 bracket                                                                               | Phase correlation; residual before and after                                                                   | Up to 1.84 plane px, in three steps; phase correlation within 0.19 px; rotation ≤ 0.030° (below the floor)                                                                 | Part 2                                    |
+| ✅     | tested   | Merge: bias, predicted noise, inverse-variance gain, consistency check, resampling factor                           | Monte Carlo on `psu`; bilinear-shifted white noise                                                             | Predicted sd within 10%; unbiased; dark sd < 0.7× notebook; a 5%-high frame stands out                                                                                     | Part 3                                    |
+| ⬜     | measured | Merge of the real ISO 200 bracket: frame consistency, noise by band                                                 | Each frame vs. the merge; the reference burst (item 7)                                                         |                                                                                                                                                                            | Part 3                                    |
+| ⬜     | planned  | Laplacian pyramid rebuild                                                                                           | Exact to float rounding                                                                                        |                                                                                                                                                                            | `tests/test_hdr.py`                       |
+| ⬜     | planned  | Radiance merge                                                                                                      | Synthetic bracket with known E                                                                                 |                                                                                                                                                                            | `tests/test_hdr.py`                       |
+| ⬜     | planned  | Merged noise propagation                                                                                            | Monte Carlo over simulated brackets                                                                            |                                                                                                                                                                            | `tests/test_hdr.py`                       |
+| ⬜     | planned  | Mertens fusion                                                                                                      | OpenCV `createMergeMertens`                                                                                    |                                                                                                                                                                            | `tests/test_hdr.py`                       |
+| ⬜     | planned  | Reinhard global tone map                                                                                            | Closed form                                                                                                    |                                                                                                                                                                            | `tests/test_hdr.py`                       |
+| ⬜     | planned  | Alignment on exposure-scaled frames                                                                                 | Known synthetic shifts                                                                                         |                                                                                                                                                                            | `tests/test_hdr.py`                       |
+| ⬜     | planned  | Merged noise on real data                                                                                           | Many-frame tripod reference, its residual noise reported                                                       |                                                                                                                                                                            | Part 6                                    |
 
 ---
+
 | ✅ | tested | Merged SNR and DR, reference comparison, burst outlier score (6 tests) | Monte Carlo merge, analytic read-noise limit, injected bias and light | All pass | Part 6 |
 | ⬜ | planned | Merged noise vs. the tripod burst on real data | Noise model per band | Waiting on the run | Part 6 |
 | ✅ | tested | Reference registration checks (2 tests) | Known shift, 4° rotation, unrelated scene | Recovered / rejected | Part 6 |
@@ -1147,7 +1270,7 @@ done yet.
 
 ## Still unsure about (running list for the statement)
 
-- Whether a noise model measured on files with a neighbor correlation of about -0.08 is the right one for the merge weights and the dynamic-range numbers (see Part 0). *(Per pixel: yes, on K_PTC. Physical counts: K_PTC x S; see Part 0, Which K for what.)*
+- Whether a noise model measured on files with a neighbor correlation of about -0.08 is the right one for the merge weights and the dynamic-range numbers (see Part 0). _(Per pixel: yes, on K_PTC. Physical counts: K_PTC x S; see Part 0, Which K for what.)_
 - Whether EXIF exposure times are accurate at the short end (one candidate for the dim-end swing, not yet tested).
 - Whether the roughly 2% session drift matters for a 12-frame bracket, and whether better lighting removes it.
 - What an absent `NoiseReductionApplied` tag means for this DNG.
@@ -1163,5 +1286,7 @@ done yet.
 - Why the vendor `NoiseProfile` K (0.920 DN/e⁻) is 2x the unfiltered K (0.466 DN/e⁻) (Part 0).
 - Why sill left G1 shows 2x the frame-to-frame scatter of G2 (Part 1b; winter break, Q23).
 - Why a saturated green pixel reads lower with more light (Part 1; winter break, Q17).
-- Whether the frames' disagreement in the merge (chi RMS 1.3–4.0) is extra noise or a bias; 7d on real data should say (Part 6).
-- *(add as they come up)*
+- ~~Whether the frames' disagreement in the merge is extra noise or a bias.~~ Mostly noise: bias under 1% on flat blocks, noise 1.6–1.8x the model there while one frame alone reads 1.03–1.07 (7e, 7f; Part 6). What the merge adds is still open.
+- How the merge's measured noise compares with the best (1 s) single frame measured the same way: 7f uses the 1/8 s frame, which matches the reference's exposure, not the best frame (Part 6).
+- Whether Mertens and the local tone map erase real texture (beads on the ornament) or only lower its contrast below what I can see; no reference for texture at that scale (Part 8).
+- _(add as they come up)_
