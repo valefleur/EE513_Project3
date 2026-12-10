@@ -435,8 +435,36 @@ clip threshold 4059 DN, ρ(G1, G2) = 0.212)
   Expected direction of the ρ(G1, G2) fix: a too-small noise term inflates the noisier (shorter)
   frame's edge energy more, pushing ratios above 1, so correcting it lowers them.
 
+**Decided (patch 013): clipping from the whole bracket, not one frame** (tracker Q17, Q22)
+- **Why.** The bulb's green reads 4017-4018 DN at 1/4 s to 1 s, under the 4059 DN threshold, yet
+  APC_1107 (1 s) shows the bulb as clipped white (Q22). So green can read below any fixed
+  threshold while saturated, and the merge would take it as a valid, too-dark value.
+- **Rule** (`hdr.ladder_clipped_masks`): in a static bracket a pixel's value above black grows as
+  E Δt, so (1) a block clipped in a shorter frame is clipped in every longer one, and (2) a pixel
+  at x of the span in a shorter frame predicts x Δt_k / Δt_j; it is marked clipped if the lower
+  bound, x minus 3 sd of its noise, reaches 0.99. Then any plane marks the 2 × 2 block, as before.
+- **Prediction only from pixels at 25% of the span or more.** Extrapolating from dim pixels
+  multiplies fixed offsets (warm pixels: about 1,170 per green plane at ISO 200) by up to 10^4
+  across this bracket. A test with +30 DN warm pixels marks them clipped at min_level 0 and not
+  at 0.25.
+- **Carried and predicted blocks are grown 2 px**, since the frames are matched pixel for pixel and
+  the tripod frames shift slightly (Q6). Revisit after alignment measures the shifts. A hot pixel
+  clipped in every frame is not grown.
+- **Errors go the safe way:** the rule only adds clipping. On a simulated bracket with the same
+  77 DN pull-down, the single-frame mask kept under 5% of the saturated blocks in the long frames.
+  The ladder caught every block 5% or more past saturation, 91% of those 2-5% past, 65% of those
+  0-2% past (a missed block reads about 2% low), and dropped 0.4% of blocks at 90-97% of
+  saturation, which shorter frames cover.
+- **Used by** check 3b's clipped %, `bracket.png`, and later the merge. Check 3d prints direct vs.
+  ladder clipping per frame and the bulb's R, G, B maxima (Q22 a).
+- **Rejected:** a lower fixed threshold for green (about 0.97 of the span would catch 4018 DN).
+  It fits this one bulb, but nothing says the pull-down stops at 4018 DN; the ladder does not
+  depend on how far it goes.
+
 **Open questions**
-- **Green near saturation (tracker Q17), now required before the merge:** the bulb's largest green
+- **Green near saturation (tracker Q17):** handled for the merge by patch 013; the cause (why a
+  saturated green pixel reads lower with more light) is a winter-break item.
+- *(Previous entry)* **Green near saturation (tracker Q17), now required before the merge:** the bulb's largest green
   value falls from 4095 to about 4018 DN as exposure grows. A per-block rule using any plane
   (`clipped_mask`) may still catch it through red or blue; check the bulb's blocks per plane. If
   not, the merge needs a lower green threshold or a rule using the exposure ladder (a block that
@@ -648,6 +676,7 @@ done yet.
 | ✅ | measured | Noise correlation sum and K_true, ISO 200 | Two estimators; flat vs. dark pair | S = 0.590 [0.575, 0.603] (agree; flat ≈ dark); ρ(G1, G2) = 0.212; K_true 0.466 DN/e⁻ | Part 0 |
 | ✅ | measured | Weighted linearity on the real bracket, moved patches | Noise model (K, read, S, patch size) | All 6 curves LINEAR, exponents 1.001–1.002, intercepts +0.02 to +0.08 DN; scatter beyond noise 0.36–1.30% | Part 1b |
 | ✅ | measured | Bulb probe and focus after the clip and ρ fixes | Previous run | Probe on the bulb; its green falls 4095 → 4018 DN as exposure grows (Q17); focus 0.92–1.48, one pair flagged, no focus-slip pattern | Part 1 |
+| ✅ | tested | Clipping from the whole bracket (ladder) | `psu` bracket with a 77 DN pull-down of saturated pixels in the long frames; truth L t >= 1 | All blocks >= 5% past saturation caught (direct mask: < 5%); 0.4% false at 90-97%; monotone; warm pixels not clipped; 2 px growth covers a 1 px shift; hot pixel not grown | `tests/test_hdr.py` |
 | ⬜ | planned | Laplacian pyramid rebuild | Exact to float rounding | | `tests/test_hdr.py` |
 | ⬜ | planned | Radiance merge | Synthetic bracket with known E | | `tests/test_hdr.py` |
 | ⬜ | planned | Merged noise propagation | Monte Carlo over simulated brackets | | `tests/test_hdr.py` |
@@ -674,5 +703,6 @@ done yet.
 - Why the focus ratios lean above 1 on real files when the simulator gives 0.96–1.00.
 - ~~Whether the flat white patch is uniform and unclipped in the ISO 200 bracket.~~ Answered: the moved patch (1060, 3690) is linear (Part 1b).
 - Why the vendor `NoiseProfile` K (0.920 DN/e⁻) is 2x the unfiltered K (0.466 DN/e⁻) (Part 0).
-- Why sill left G1 shows 2x the frame-to-frame scatter of G2 (Part 1b).
+- Why sill left G1 shows 2x the frame-to-frame scatter of G2 (Part 1b; winter break, Q23).
+- Why a saturated green pixel reads lower with more light (Part 1; winter break, Q17).
 - *(add as they come up)*

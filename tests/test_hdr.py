@@ -99,6 +99,80 @@ def test_one_clipped_plane_marks_the_block_and_the_threshold_is_a_fraction_of_th
     assert m.tolist() == [[True, False, False], [False, False, True]]
 
 
+PULL = 77            # the real bulb: 4095 at 1/2000 s, 4018 DN at 1 s (DECISIONS.md, Part 1)
+
+
+def pulled_down(planes, times=TIMES, from_t=1 / 8):
+    """Saturated pixels read PULL DN under the white level in frames of `from_t` and longer."""
+    out = planes.copy()
+    for k, t in enumerate(times):
+        if t >= from_t:
+            out[k][out[k] >= psu.WHITE_LEVEL] = psu.WHITE_LEVEL - PULL
+    return out
+
+
+def ladder(planes, times=TIMES, **kw):
+    return hdr.ladder_clipped_masks(planes, frames_table(times), np.full(4, float(psu.WHITE_LEVEL)), BLACK4,
+                                    GAIN, psu.READ_NOISE, **kw)
+
+
+def test_ladder_catches_saturated_blocks_that_read_below_the_threshold():
+    """Truth from the light map: a block is saturated in frame k if L t >= 1. With the pull-down
+    the single-frame mask misses nearly all of them in the long frames; the ladder catches every
+    block at least 10% past saturation, and flags almost nothing that is 10% under it."""
+    L = light_map(h=128, w=128, seed=5)
+    planes = pulled_down(synthetic_bracket(L, seed=6))
+    masks = ladder(planes, grow=0)
+    for k, t in enumerate(TIMES):
+        direct = hdr.clipped_mask(planes[k], np.full(4, float(psu.WHITE_LEVEL)), BLACK4)
+        over, under = L[0] * t >= 1.1, L[0] * t < 0.9
+        assert masks[k][over].all()
+        assert masks[k][under].mean() < 1e-3
+        if t >= 1 / 8:
+            assert direct[over].mean() < 0.05          # what clipped_mask alone would keep as valid
+
+
+def test_ladder_only_adds_and_never_unclips():
+    L = light_map(h=96, w=96, seed=7)
+    planes = pulled_down(synthetic_bracket(L, seed=8))
+    masks = ladder(planes, grow=0)
+    for k in range(len(TIMES)):
+        assert (masks[k] >= hdr.clipped_mask(planes[k], np.full(4, float(psu.WHITE_LEVEL)), BLACK4)).all()
+        if k:
+            assert (masks[k] >= masks[k - 1]).all()     # clipped once, clipped in every longer frame
+
+
+def test_ladder_ignores_warm_pixels_that_dim_extrapolation_would_clip():
+    """A fixed +30 DN offset on 2% of pixels, in a bracket that never clips. Predicting from dim
+    pixels (min_level 0) would multiply the offset by up to 64x and mark them clipped."""
+    rng = np.random.default_rng(9)
+    planes = synthetic_bracket(0.08 * light_map(seed=10), seed=11).astype(np.int32)  # L t <= 0.8
+    warm = rng.random(planes.shape[1:]) < 0.02
+    planes = np.clip(planes + 30 * warm, 0, psu.WHITE_LEVEL).astype(np.uint16)
+    assert not ladder(planes).any()
+    assert ladder(planes, min_level=0.0, grow=0).any()
+
+
+def test_ladder_grows_carried_clipping_for_shifted_frames_but_not_hot_pixels():
+    """A bright disc, and frames from 1/8 s on shifted 1 plane px: the shorter frames' clipping
+    lands next to the disc, so without growth some saturated blocks are missed; with 2 px none
+    are. A hot pixel at the ceiling in every frame stays one block."""
+    yy, xx = np.mgrid[0:80, 0:80]
+    L = np.where((yy - 40) ** 2 + (xx - 40) ** 2 < 15 ** 2, 20.0, 0.05)
+    rng = np.random.default_rng(12)
+    frames = []
+    for t in TIMES:
+        Lk = np.roll(L, 1, axis=1) if t >= 1 / 8 else L
+        frames.append(psu.expose_and_digitize(np.stack([Lk] * 4), rng, exposure=t))
+    planes = pulled_down(np.stack(frames).astype(np.uint16))
+    truth = [(np.roll(L, 1, axis=1) if t >= 1 / 8 else L) * t >= 1.1 for t in TIMES]
+    assert not all(m[tr].all() for m, tr in zip(ladder(planes, grow=0), truth))
+    assert all(m[tr].all() for m, tr in zip(ladder(planes, grow=2), truth))
+    hot = synthetic_bracket(0.08 * light_map(seed=13), seed=14)
+    hot[:, 1, 10, 10] = psu.WHITE_LEVEL
+    assert all(m.sum() == 1 and m[10, 10] for m in ladder(hot, grow=2))
+
+
 def test_electrons_and_dim_mask_from_known_dn():
     K = 0.5
     f = np.stack([np.array([[BLACK4[0] + 2 * K * 3, BLACK4[0] + 40 * K]])] * 4).astype(np.uint16)

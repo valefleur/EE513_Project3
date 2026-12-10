@@ -45,13 +45,14 @@ def green_linear(frame_planes, black, levels):
     return g / (np.mean(levels[1:3]) - np.mean(black[1:3]))
 
 
-def plot_bracket(planes, frames, levels, black, K, path, thumb_width=400, cols=5, show=False):
+def plot_bracket(planes, frames, levels, black, K, path, thumb_width=400, cols=5, show=False, clipped=None):
     """Save every frame of the bracket as a thumbnail with clipped (orange) and dim (blue) pixels.
 
     Each panel is the green planes, gamma 1/2.2, scaled so that frame's own clip level is white
     (notebook A, part 2). Clipped: any Bayer plane at or above hdr.clip_threshold.
     Dim: under hdr.DIM_ELECTRONS electrons per pixel. Titles give the shutter time and both
-    percentages, computed at full resolution.
+    percentages, computed at full resolution. `clipped`: optional (N, h, w) masks
+    (hdr.ladder_clipped_masks); default hdr.clipped_mask per frame.
 
     Returns
     -------
@@ -65,8 +66,8 @@ def plot_bracket(planes, frames, levels, black, K, path, thumb_width=400, cols=5
                              constrained_layout=True)
     for ax in axes.ravel():
         ax.axis("off")
-    for ax, f, t in zip(axes.ravel(), planes, frames["exposure_s"]):
-        clip = hdr.clipped_mask(f, levels, black)
+    for k, (ax, f, t) in enumerate(zip(axes.ravel(), planes, frames["exposure_s"])):
+        clip = hdr.clipped_mask(f, levels, black) if clipped is None else clipped[k]
         dim = hdr.dim_mask(f, black, K, clip)
         rgb = np.repeat(bf.display_map(block_reduce(green_linear(f, black, levels), factor), 0, 1, GAMMA)[..., None],
                         3, axis=2)

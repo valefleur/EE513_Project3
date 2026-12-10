@@ -155,8 +155,11 @@ def load_state(args, state, verbose=True):
     black, black_src = cal.black_levels(calib, iso, BLACK_LEVEL_DN)
     K, K_sd, K_src = hdr.conversion_gain(calib, iso, paths[0], float(np.mean(black)), white)
     read_e = hdr.read_noise_e(calib, iso, paths[0], K, float(np.mean(black)), white)
-    state.update(planes=planes, frames=frames, black=black, levels=np.full(4, white), K=K,
-                 read_e=read_e, iso=iso, white=white)
+    levels = np.full(4, white)
+    # Clipping from the whole bracket (Q17, Q22): what the merge must not use.
+    clipped = hdr.ladder_clipped_masks(planes, frames, levels, black, K, read_e)
+    state.update(planes=planes, frames=frames, black=black, levels=levels, K=K,
+                 read_e=read_e, iso=iso, white=white, clipped=clipped)
     t = frames["exposure_s"].to_numpy()
     if verbose:
         steps = np.log2(t[1:] / t[:-1])
@@ -188,7 +191,7 @@ def run_bracket(args, state):
     st = load_state(args, state)
     planes, frames, black, levels, K, white = (st[k] for k in ("planes", "frames", "black", "levels", "K", "white"))
     per_frame, found = hdr.bracket_clip_levels(planes, white)
-    summary = hdr.bracket_summary(planes, frames, levels, black, K)
+    summary = hdr.bracket_summary(planes, frames, levels, black, K, clipped=st["clipped"])
     t = frames["exposure_s"].to_numpy()
 
     report.banner("CHECK", "3a", "clip plateau per frame and Bayer plane (DN; '-' = no plateau)")
@@ -214,6 +217,24 @@ def run_bracket(args, state):
     report.say(f"bulb G = largest green value within 8 plane pixels of sensor row {BULB_PROBES[0][1]}, "
                f"col {BULB_PROBES[0][2]}.", indent=2, hang=4)
 
+    report.banner("CHECK", "3d", "clipping from the whole bracket (carried up the exposure ladder and "
+                  "predicted)")
+    win = hdr.probe_slices(*BULB_PROBES[0][1:])
+    direct = [hdr.clipped_mask(f, levels, black) for f in planes]
+    report.table(["shutter", "direct %", "ladder %", "added blocks", "bulb R", "bulb G", "bulb B",
+                  "bulb clipped %"],
+                 [[hfig.shutter_label(ti), f"{100 * d.mean():.2f}", f"{100 * m.mean():.2f}", int((m & ~d).sum()),
+                   getattr(r, f"{probe}_R"), getattr(r, probe), getattr(r, f"{probe}_B"),
+                   f"{100 * d[win].mean():.0f} -> {100 * m[win].mean():.0f}"]
+                  for ti, d, m, r in zip(t, direct, st["clipped"], ceiling.itertuples())])
+    report.say("direct: this frame alone (any plane at or above the threshold). ladder: plus blocks "
+               "clipped in a shorter frame, and blocks a shorter frame at >= "
+               f"{100 * hdr.CLIP_PREDICT_MIN:g}% of the span predicts will clip (its value minus "
+               f"{hdr.CLIP_PREDICT_SIGMA:g} sd, times the exposure ratio); those are grown by "
+               f"{hdr.CLIP_LADDER_GROW} px for frame shifts. bulb clipped %: share of the probe window, "
+               "direct -> ladder. The ladder masks are what the merge and check 3b use.",
+               indent=2, hang=4)
+
     report.banner("CHECK", "3b", "per frame: clipped, dim (under "
                   f"{hdr.DIM_ELECTRONS:g} e- per pixel), median signal")
     report.table(["file", "shutter", "stops", "clipped %", "dim %", "median e-"],
@@ -227,11 +248,12 @@ def run_bracket(args, state):
          [fmt(x) for x in summary["dim_pct"]], [fmt(x) for x in summary["median_e"]]],
         ["File", "Shutter", "Stops", "Clipped (\\%)", "Dim (\\%)", "Median (e$^-$)"],
         caption=f"The ISO {st['iso']} bracket, shortest to longest exposure. Clipped: any Bayer plane at or above "
-                f"{hdr.CLIP_FRACTION:g} of the span from black to {white:.0f} DN. Dim: under {hdr.DIM_ELECTRONS:g} "
+                f"{hdr.CLIP_FRACTION:g} of the span from black to {white:.0f} DN in that frame, or clipped in a "
+                "shorter frame, or predicted to clip from a shorter frame at a quarter of the span or more. Dim: under {hdr.DIM_ELECTRONS:g} "
                 f"noise-equivalent electrons per pixel, with K = {K:.3f} DN/e$^-$ (per-pixel photon "
                 "transfer on these files).",
         output_path=out / "bracket_frames.txt", VERBOSE=False, align="lrrrrr", label="tab:bracket")
-    hfig.plot_bracket(planes, frames, levels, black, K, out / "bracket.png", show=args.show)
+    hfig.plot_bracket(planes, frames, levels, black, K, out / "bracket.png", show=args.show, clipped=st["clipped"])
 
     ratios = hdr.focus_ratios(planes, frames, black, levels, K, st["read_e"], ORNAMENT_CROP, rho=NEIGHBOR_RHO,
                               rho_g=G1G2_RHO)

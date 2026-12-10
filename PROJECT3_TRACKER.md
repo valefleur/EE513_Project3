@@ -51,9 +51,10 @@ grade or the write-up) · **ambitious** (the 3 ambition points; one solid item i
 - [[Clipping|Clip level]]: 4095 DN per pixel in R and B (the declared white level); clipped =
   at or above 4059 DN. At 1 s, 2.4% of blocks clip; the median is 391 e⁻. Light cores clip down
   to 1/60 s; below 1/125 s at least 88% of each frame is dim.
-- **Green near saturation misbehaves (Q17, now required):** the bulb probe (610, 800) is on the
-  bulb, and its largest green value _falls_ from 4095 DN (1/2000 s) to about 4018 DN (1/4 s to 1 s)
-  as exposure grows, under the 4059 DN threshold. Must be handled before the merge (Q22).
+- **Green near saturation misbehaves (Q17):** the bulb probe (610, 800) is on the bulb, and its
+  largest green value _falls_ from 4095 DN (1/2000 s) to about 4018 DN (1/4 s to 1 s) as exposure
+  grows, under the 4059 DN threshold, while the 1 s frame shows the bulb clipped white (Q22).
+  Patch 013 marks clipping from the whole bracket instead (the exposure ladder).
 - [[Linearity test|Linearity]]: **all six curves linear** (sill left, sill right, moved flat white;
   G1 and G2). Exponents 1.001–1.002, intercepts +0.02 to +0.08 DN, largest residual 0.10–0.94%.
   Every curve scatters more than noise allows (χ²/dof ≈ 8–36); the extra scatter is 0.36–1.30%
@@ -63,9 +64,9 @@ grade or the write-up) · **ambitious** (the 3 ambition points; one solid item i
 
 **Next**
 
-- **You:** Q22 and Q23 below; capture logs.
-- **Me:** Q17/Q22 clip rule for green, then critical path 5 (alignment) and 6 (the color radiance
-  map).
+- **You:** apply patch 013 and run `uv run python project3.py --bracket`; check 3d shows how many
+  blocks the ladder adds and whether the bulb is now clipped from 1/2000 s on. Capture logs.
+- **Me:** critical path 5 (alignment), then 6 (the color radiance map, using the ladder masks).
 
 ---
 
@@ -224,7 +225,7 @@ behind. Overhead mains lights off (Q8).
 
 | Status | Label    | Task                                                                                                                                                                                                                                                                         | Reuse                                                                            |
 | :----- | :------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :------------------------------------------------------------------------------- |
-| ⬜     | required | **Clip rule for green near saturation** (Q17, Q22): the bulb's green falls 4095 → 4018 DN as exposure grows, under the 4059 DN threshold. Check the bulb's blocks per plane; if `clipped_mask` misses them, lower green's threshold or carry clipping up the exposure ladder | `hdr.clipped_mask`, `ceiling_table`                                              |
+| 🟡     | required | **Clip rule for green near saturation** (Q17, Q22): patch 013, `hdr.ladder_clipped_masks`: clipping carried up the exposure ladder and predicted from shorter frames, grown 2 px; check 3d. Tested on a simulated pull-down; waiting on the real run | `hdr.ladder_clipped_masks`, `clipped_mask` |
 | ⬜     | required | [[Radiance map]] Ê = Σ z / Σ Δt over unclipped exposures; plot (part 3)                                                                                                                                                                                                      | Notebook A `merge`                                                               |
 | ✅     | required | Trust rule for short exposures under a mains lamp: **not needed** for these brackets (Q8)                                                                                                                                                                                    | DECISIONS.md Part 0                                                              |
 | ⬜     | required | Single-frame [[Dynamic range]] at SNR ≥ 1 and ≥ 10, best frame, with uncertainty                                                                                                                                                                                             | `noise_measurement.dynamic_range_table`, `dynamic_range_at_snr`, `signal_at_snr` |
@@ -270,6 +271,7 @@ behind. Overhead mains lights off (Q8).
 | Status | Label    | Task                                                                                                                                                                                                                                                                                                  |
 | :----- | :------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | ➡️     | optional | Green's clip level (Q17): moved to required (Merge section, Q22) after the Dec 10 run showed the bulb's green falling below the clip threshold. Still for winter break: why green spreads over the top few DN, and whether its 7–12 near-ceiling pixels at 1/10000 s match Project 2's hot-pixel list |
+| ⬜     | optional | Sill left G1 vs. G2 frame-to-frame scatter (Q23): G1's error from k t is more negative at the long end. Look for a warm or defective pixel, or a soft knee under the 0.9 cutoff |
 | ⬜     | optional | A second focus window on the porch (Q14 answer), if the ornament crop alone is not convincing                                                                                                                                                                                                         |
 
 ---
@@ -292,6 +294,7 @@ Each new core function gets a test against something independent. Record results
 | clip level                      | Synthetic frame with a known plateau                                                                                                                                  |
 | clip threshold                  | Hand-built frames: a green pixel at 4077 DN counts as clipped (done, patch 008b)                                                                                      |
 | noise correlation sum S, K_true | Sharpened synthetic noise with known Σh²; Poisson electrons through a known K: S, K, read noise within 2% (done, patch 009)                                           |
+| clipping from the whole bracket | `psu` bracket with a 77 DN pull-down of saturated pixels; truth L t >= 1: every block >= 5% past saturation caught (done, patch 013) |
 | weighted linearity fit          | `scipy.optimize.curve_fit` (absolute sigma); simulated patch means; known scatter; CI coverage over 300 simulated brackets (done, patch 010)                          |
 
 ---
@@ -383,6 +386,10 @@ it show a darker centre?
 > A: I looked at APC_1107.dng since `crop_probe_bulb_340_506.png` is at 1/8000 s. It shows clipped
 > white for the green bulb.
 
+_Done (patch 013): (b), the exposure ladder plus prediction from shorter frames, in
+`hdr.ladder_clipped_masks`; (a) is check 3d (the bulb's R, G, B maxima and clipped share per
+frame). A lower fixed green threshold was rejected: nothing says the pull-down stops at 4018 DN._
+
 **Q23. Sill left: G1 scatters 2x more than G2** (1.30% vs. 0.57% per frame; the flat white's χ²
 is 279 vs. 472, the other way round). Drift, flicker and exposure-time error scale the whole frame,
 so they hit both greens alike. Both greens have the same dim-end error (−0.9% at 1/8 s), so the
@@ -392,6 +399,8 @@ chasing now, or a write-up footnote?
 
 > A: Yes, the error from k t for G1 in sill left is more negative than the same G2 error. I want to
 > push this investigation to winter break.
+
+_Moved to "After the deadline"._
 
 ---
 
@@ -649,6 +658,9 @@ share of green within 20 DN of that maximum, in the 3a table. Add it?
 - 2026-12-10: Patch 011: intercepts to 0.001 DN; crop comments. Run: all six linearity curves
   linear; bulb probe on the bulb, and its green falls below the clip threshold (Q22); focus
   0.92–1.48 (Q20). Tracker and DECISIONS.md updated.
+- 2026-12-10: Q22 answered (the bulb is clipped white at 1 s while its green reads 4018 DN); Q23
+  moved to winter break. Patch 013: clipping from the whole bracket (`hdr.ladder_clipped_masks`),
+  check 3d, used by check 3b and `bracket.png`. 260 tests pass.
 
 ## Patch log
 
@@ -668,4 +680,6 @@ from the command line. Earlier patches all came out as `0001-...`.
 | 008b | Clip threshold 0.99 of span; focus gate on the sharper frame (file `patch_008_clip_fraction_focus_gate`; renamed here, 008 was taken) | `614b7b2`                 |
 | 009  | Noise correlation sum S, K_true, linearity band, G1/G2 focus term                                                                     | `0a4a126`                 |
 | 010  | Weighted linearity fits; parametric bootstrap-t CIs                                                                                   | `19aafd3`                 |
-| 011  | Intercepts to 2 decimals (3 in the run); weighted results recorded                                                                    | `e8ca440`                 |
+| 011  | Intercepts to 2 decimals (3 in the run); weighted results recorded                                                                    | `6f6be24` (was `e8ca440`) |
+| 012  | Tracker and DECISIONS.md: Dec 10 runs, patches 008b–011 | folded into `6f6be24` |
+| 013  | Clipping from the whole bracket (Q17, Q22); check 3d | this patch |

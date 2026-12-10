@@ -25,6 +25,9 @@ import my_library.image_metadata as meta
 
 CLIP_MIN_FRACTION = 1e-3   # notebook A: a plateau holding under 0.1% of the pixels is not clipping
 CLIP_FRACTION = 0.99       # at or above 0.99 of the span (black to clip level) counts as clipped
+CLIP_PREDICT_MIN = 0.25    # ladder_clipped_masks: predict only from pixels at >= 0.25 of the span
+CLIP_PREDICT_SIGMA = 3.0   # ladder_clipped_masks: predict from the value minus 3 noise sd
+CLIP_LADDER_GROW = 2       # px: clipping carried from other frames grown by this (frames shift, Q6)
 DIM_ELECTRONS = 10.0       # notebook A: under 10 e- per pixel the SNR is under about 2 (shot + read)
                            # (noise-equivalent e-, see electrons_per_pixel: per-pixel SNR is exact)
 FOCUS_RATIO_TOL = 1.25     # a sharpness ratio outside [1/1.25, 1.25] flags a pair (focus_ratios)
@@ -171,6 +174,70 @@ def clipped_mask(frame_planes, levels, black, fraction=CLIP_FRACTION):
     return np.any(np.asarray(frame_planes, float) >= th, axis=0)
 
 
+def ladder_clipped_masks(planes, frames, levels, black, K, read_e, fraction=CLIP_FRACTION,
+                         min_level=CLIP_PREDICT_MIN, n_sigma=CLIP_PREDICT_SIGMA, grow=CLIP_LADDER_GROW):
+    """Clipped blocks per frame using the whole bracket, not one frame at a time (tracker Q17, Q22).
+
+    Why. On these files a saturated green pixel can read BELOW the clip threshold in long frames:
+    a bulb that reaches 4095 DN at 1/2000 s reads about 4018 DN at 1 s (DECISIONS.md, Part 1),
+    under the 4059 DN threshold, so clipped_mask alone passes it as valid. No fixed threshold is
+    safe against that, but the bracket itself is: in a static scene a pixel's value above black
+    grows as E Δt, so
+      1. carried:   a pixel clipped in frame j is clipped in every longer frame k;
+      2. predicted: a pixel at x_j of the span in frame j reaches x_j Δt_k / Δt_j in frame k.
+         It is marked clipped if the lower bound (x_j - n_sigma sd_j) Δt_k / Δt_j >= fraction,
+         sd_j from the per-pixel noise model, sqrt(K DN + (K read_e)^2 + 1/12) / span.
+    Prediction uses only pixels at >= min_level of the span. Extrapolating from dim pixels
+    multiplies any fixed offset (warm pixels, black error) by up to Δt_k / Δt_j (10^4 across
+    this bracket) and would mark them clipped; above 0.25 of the span such offsets are tiny and
+    the extrapolation is at most about 4x. Both rules only ever add clipping, so errors go the
+    safe way for the merge: a near-saturated valid pixel may be dropped from one frame (the
+    shorter frames still cover it), a saturated one is not kept.
+
+    Residual, measured on a simulated bracket with the same pull-down (tests/test_hdr.py): every
+    block 5% or more past saturation is caught; 91% of those 2-5% past and 65% of those 0-2% past
+    (the 3-sd lower bound is too cautious there). A missed block reads about 2% low. In
+    return, 0.4% of blocks at 90-97% of saturation are dropped. A merge weight that tapers to 0
+    near the top of the range reduces what slips through further.
+
+    Per Bayer plane, then any plane marks the 2 x 2 block (as clipped_mask). Carried and predicted
+    blocks that the frame itself does not show as clipped are grown by `grow` px, because the
+    frames are matched pixel for pixel and tripod frames shift slightly (Q6); after alignment,
+    set grow from the measured residual shifts. A hot pixel clipped in every frame is direct in
+    every frame and is not grown.
+
+    Parameters
+    ----------
+    planes : (N, 4, h, w) DN, sorted by exposure (load_bracket).  frames : DataFrame (exposure_s).
+    levels, black : (4,) DN.  K : DN per electron (per pixel).  read_e : electrons.
+    fraction : clip threshold as a share of the span (clip_threshold).
+    min_level, n_sigma : prediction limits, see above.  grow : px.
+
+    Returns
+    -------
+    bool array (N, h, w): direct clipping (clipped_mask) plus carried and predicted clipping.
+    """
+    t = frames["exposure_s"].to_numpy(float)
+    b = np.asarray(black, np.float32).reshape(4, 1, 1)
+    span = np.asarray(levels, np.float32).reshape(4, 1, 1) - b
+    rate = np.zeros(planes.shape[1:], np.float32)      # lower bound on light, share of span per s
+    core = np.zeros(planes.shape[2:], bool)            # undilated clipping carried up the ladder
+    kernel = np.ones((2 * grow + 1, 2 * grow + 1), np.uint8)
+    out = []
+    for f, tk in zip(planes, t):
+        direct = clipped_mask(f, levels, black, fraction)
+        core = core | direct | np.any(rate * tk >= fraction, axis=0)
+        added = core & ~direct
+        if grow > 0 and added.any():
+            added = cv2.dilate(added.astype(np.uint8), kernel).astype(bool)
+        out.append(direct | added)
+        dn = np.asarray(f, np.float32) - b
+        x = dn / span
+        sd = np.sqrt(K * np.clip(dn, 0, None) + (K * read_e) ** 2 + 1 / 12) / span
+        rate = np.maximum(rate, np.where(x >= min_level, (x - n_sigma * sd) / tk, 0.0))
+    return np.stack(out)
+
+
 def electrons_per_pixel(frame_planes, black, K):
     """Mean signal per pixel of each 2 x 2 block, in electrons: mean_c (DN_c - black_c) / K.
 
@@ -254,28 +321,32 @@ def read_noise_e(cal, iso, path, K, black, white):
     return float(np.sqrt(profile[0][1]) * (white - black) / K)
 
 
-def bracket_summary(planes, frames, levels, black, K):
+def bracket_summary(planes, frames, levels, black, K, clipped=None):
     """One row per frame: exposure, stops below the longest, fractions clipped and dim, median signal.
 
     Parameters
     ----------
     planes : (N, 4, h, w) raw DN, sorted by exposure.  frames : DataFrame from load_bracket.
     levels : (4,) clip level per plane, DN.  black : (4,) DN.  K : DN per electron.
+    clipped : optional (N, h, w) bool masks (ladder_clipped_masks); default clipped_mask per frame.
 
     Returns
     -------
     DataFrame with columns file, exposure_s, stops (log2 of Δt over the longest Δt, so 0 for the
-    longest and negative below it), iso, clipped_pct, dim_pct, median_e (electrons per pixel).
+    longest and negative below it), iso, clipped_pct (from `clipped`), clipped_direct_pct
+    (clipped_mask alone), dim_pct, median_e (electrons per pixel).
     """
     rows = []
     t_max = frames["exposure_s"].max()
-    for f, (_, meta_row) in zip(planes, frames.iterrows()):
-        clip = clipped_mask(f, levels, black)
+    for k, (f, (_, meta_row)) in enumerate(zip(planes, frames.iterrows())):
+        direct = clipped_mask(f, levels, black)
+        clip = direct if clipped is None else clipped[k]
         e = electrons_per_pixel(f, black, K)
         dim = (e < DIM_ELECTRONS) & ~clip
         rows.append(dict(file=meta_row["file"], exposure_s=meta_row["exposure_s"],
                          stops=float(np.log2(meta_row["exposure_s"] / t_max)), iso=meta_row["iso"],
-                         clipped_pct=100.0 * clip.mean(), dim_pct=100.0 * dim.mean(),
+                         clipped_pct=100.0 * clip.mean(), clipped_direct_pct=100.0 * direct.mean(),
+                         dim_pct=100.0 * dim.mean(),
                          median_e=float(np.median(e))))
     return pd.DataFrame(rows)
 
@@ -298,6 +369,12 @@ def sensor_to_plane(rect):
     return np.s_[r:r + h], np.s_[c:c + w]
 
 
+def probe_slices(sensor_row, sensor_col, half=8):
+    """Plane slices of the +/- `half` plane-pixel window around a point given in sensor pixels."""
+    r, c = sensor_row // 2, sensor_col // 2
+    return np.s_[max(r - half, 0):r + half + 1], np.s_[max(c - half, 0):c + half + 1]
+
+
 def ceiling_table(planes, frames, white_level, black, fraction=CLIP_FRACTION, probes=()):
     """Largest value per frame and Bayer plane, and how many pixels count as clipped against white.
 
@@ -315,7 +392,7 @@ def ceiling_table(planes, frames, white_level, black, fraction=CLIP_FRACTION, pr
     Returns
     -------
     DataFrame: exposure_s, max_R, max_G1, max_G2, max_B, near_R, near_G1, near_G2, near_B, and
-    one column per probe.
+    per probe: <name> (largest green), <name>_R and <name>_B (largest red and blue).
     """
     names = list(bu.RGGB_PLANES)
     th = clip_threshold(np.full(4, float(white_level)), black, fraction)
@@ -326,9 +403,9 @@ def ceiling_table(planes, frames, white_level, black, fraction=CLIP_FRACTION, pr
             row[f"max_{c}"] = int(plane.max())
             row[f"near_{c}"] = int((plane >= th_c).sum())
         for name, sr, sc in probes:
-            r, c0 = sr // 2, sc // 2
-            win = f[1:3, max(r - 8, 0):r + 9, max(c0 - 8, 0):c0 + 9]
-            row[name] = int(win.max())
+            win = f[(slice(None),) + probe_slices(sr, sc)]
+            row[name] = int(win[1:3].max())
+            row[f"{name}_R"], row[f"{name}_B"] = int(win[0].max()), int(win[3].max())
         rows.append(row)
     return pd.DataFrame(rows)
 
