@@ -1,0 +1,181 @@
+xmp	
+CreatorTool	Adobe Lightroom 12.0.0 (iOS)	
+ModifyDate	2026:12:10 04:21:15	
+CreateDate	2026:12:10 04:02:14	
+MetadataDate	2026:12:10 04:21:15	
+
+aux	
+LensInfo	253126/37417 253126/37417 1244236/699009 1244236/699009	
+Lens	iPhone 16 Pro Max back camera 6.765mm f/1.78	
+
+exifEX	
+LensModel	iPhone 16 Pro Max back camera 6.765mm f/1.78	
+
+photoshop	
+DateCreated	2026:12:10 04:02:14	
+
+xmpMM	
+DocumentID	xmp.did:852ebb79-856e-4ae3-bed9-090f6701deea	
+OriginalDocumentID	080740893971E6FD9C69A0186C9CB2F6	
+InstanceID	xmp.iid:852ebb79-856e-4ae3-bed9-090f6701deea	
+History[1].action	derived	
+History[1].parameters	saved to new location	
+History[2].action	saved	
+History[2].instanceID	xmp.iid:852ebb79-856e-4ae3-bed9-090f6701deea	
+History[2].when	2026-12-10T04:21:15-08:00	
+History[2].softwareAgent	Adobe Lightroom 12.0.0 (iOS)	
+History[2].changed	/	
+DerivedFrom.documentID	080740893971E6FD9C69A0186C9CB2F6	
+DerivedFrom.originalDocumentID	080740893971E6FD9C69A0186C9CB2F6	
+
+dc	
+format	image/dng	
+
+crs	
+Version	19.0	
+ProcessVersion	15.4	
+WhiteBalance	Custom	
+Temperature	7050	
+Tint	0	
+Exposure2012	0.00	
+Contrast2012	0	
+Highlights2012	0	
+Shadows2012	0	
+Whites2012	0	
+Blacks2012	0	
+Texture	0	
+Clarity2012	0	
+Dehaze	0	
+Vibrance	0	
+Saturation	0	
+ParametricShadows	0	
+ParametricDarks	0	
+ParametricLights	0	
+ParametricHighlights	0	
+ParametricShadowSplit	25	
+ParametricMidtoneSplit	50	
+ParametricHighlightSplit	75	
+Sharpness	0	
+SharpenRadius	+1.4	
+SharpenEdgeMasking	50	
+LuminanceSmoothing	0	
+ColorNoiseReduction	0	
+HueAdjustmentRed	0	
+HueAdjustmentOrange	0	
+HueAdjustmentYellow	0	
+HueAdjustmentGreen	0	
+HueAdjustmentAqua	0	
+HueAdjustmentBlue	0	
+HueAdjustmentPurple	0	
+HueAdjustmentMagenta	0	
+SaturationAdjustmentRed	0	
+SaturationAdjustmentOrange	0	
+SaturationAdjustmentYellow	0	
+SaturationAdjustmentGreen	0	
+SaturationAdjustmentAqua	0	
+SaturationAdjustmentBlue	0	
+SaturationAdjustmentPurple	0	
+SaturationAdjustmentMagenta	0	
+LuminanceAdjustmentRed	0	
+LuminanceAdjustmentOrange	0	
+LuminanceAdjustmentYellow	0	
+LuminanceAdjustmentGreen	0	
+LuminanceAdjustmentAqua	0	
+LuminanceAdjustmentBlue	0	
+LuminanceAdjustmentPurple	0	
+LuminanceAdjustmentMagenta	0	
+SplitToningShadowHue	0	
+SplitToningShadowSaturation	0	
+SplitToningHighlightHue	0	
+SplitToningHighlightSaturation	0	
+SplitToningBalance	0	
+ColorGradeMidtoneHue	0	
+ColorGradeMidtoneSat	0	
+ColorGradeShadowLum	0	
+ColorGradeMidtoneLum	0	
+ColorGradeHighlightLum	0	
+ColorGradeBlending	50	
+ColorGradeGlobalHue	0	
+ColorGradeGlobalSat	0	
+ColorGradeGlobalLum	0	
+AutoLateralCA	0	
+LensProfileEnable	0	
+LensManualDistortionAmount	0	
+VignetteAmount	0	
+DefringePurpleAmount	0	
+DefringePurpleHueLo	30	
+DefringePurpleHueHi	70	
+DefringeGreenAmount	0	
+DefringeGreenHueLo	40	
+DefringeGreenHueHi	60	
+PerspectiveUpright	0	
+PerspectiveVertical	0	
+PerspectiveHorizontal	0	
+PerspectiveRotate	0.0	
+PerspectiveAspect	0	
+PerspectiveScale	100	
+PerspectiveX	0.00	
+PerspectiveY	0.00	
+ReshapeAmount	0	
+GrainAmount	0	
+Glow	0	
+PostCropVignetteAmount	0	
+ShadowTint	0	
+RedHue	0	
+RedSaturation	0	
+GreenHue	0	
+GreenSaturation	0	
+BlueHue	0	
+BlueSaturation	0	
+HDREditMode	0	
+OverrideLookVignette	False	
+ToneCurveName2012	Linear	
+CameraProfile	Adobe Standard	
+CameraProfileDigest	87431CDD9DE75891502C1B0FD5B6646F	
+HasSettings	True	
+CropTop	0.125	
+CropLeft	0	
+CropBottom	0.875	
+CropRight	1	
+CropAngle	0	
+CropConstrainToWarp	0	
+CropConstrainToUnitSquare	1	
+HasCrop	True	
+AlreadyApplied	False	
+ToneCurvePV2012[1]	0, 0	
+ToneCurvePV2012[2]	255, 255	
+ToneCurvePV2012Red[1]	0, 0	
+ToneCurvePV2012Red[2]	255, 255	
+ToneCurvePV2012Green[1]	0, 0	
+ToneCurvePV2012Green[2]	255, 255	
+ToneCurvePV2012Blue[1]	0, 0	
+ToneCurvePV2012Blue[2]	255, 255	
+PointColors[1]	-1.000000, -1.000000, -1.000000, -1.000000, -1.000000, -1.000000, -1.000000, -1.000000, -1.000000, -1.000000, -1.000000, -1.000000, -1.000000, -1.000000, -1.000000, -1.000000, -1.000000, -1.000000, -1.000000	
+ColorVariance[1]	-50.000000	
+Look.Name	Adobe Color	
+Look.Amount	1	
+Look.UUID	B952C231111CD8E0ECCF14B86BAA7077	
+Look.SupportsAmount	false	
+Look.SupportsMonochrome	false	
+Look.SupportsOutputReferred	false	
+Look.Copyright	© 2018 Adobe Systems, Inc.	
+Look.Group[1]	Profiles	
+Look.Parameters.Version	19.0	
+Look.Parameters.ProcessVersion	15.4	
+Look.Parameters.ConvertToGrayscale	False	
+Look.Parameters.CameraProfile	Adobe Standard	
+Look.Parameters.LookTable	E1095149FDB39D7A057BAB208837E2E1	
+Look.Parameters.ToneCurvePV2012[1]	0, 0	
+Look.Parameters.ToneCurvePV2012[2]	22, 16	
+Look.Parameters.ToneCurvePV2012[3]	40, 35	
+Look.Parameters.ToneCurvePV2012[4]	127, 127	
+Look.Parameters.ToneCurvePV2012[5]	224, 230	
+Look.Parameters.ToneCurvePV2012[6]	240, 246	
+Look.Parameters.ToneCurvePV2012[7]	255, 255	
+Look.Parameters.ToneCurvePV2012Red[1]	0, 0	
+Look.Parameters.ToneCurvePV2012Red[2]	255, 255	
+Look.Parameters.ToneCurvePV2012Green[1]	0, 0	
+Look.Parameters.ToneCurvePV2012Green[2]	255, 255	
+Look.Parameters.ToneCurvePV2012Blue[1]	0, 0	
+Look.Parameters.ToneCurvePV2012Blue[2]	255, 255	
+
