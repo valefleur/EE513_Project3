@@ -185,13 +185,13 @@ scene (registered to the bracket; all three registration checks passed):
 
 | Band (by brightness) | Merge brightness bias, flat areas | Merge noise / model, flat areas | Single frame noise / model, flat areas (control) |
 | :------------------- | --------------------------------: | ------------------------------: | -----------------------------------------------: |
-| Darkest 25%          |                            +0.14% |               1.62 [1.50, 1.75] |                                1.03 [1.02, 1.04] |
-| 25–50%               |                            −0.23% |               1.80 [1.68, 1.95] |                                1.07 [1.05, 1.08] |
-| 50–75%               |                            −0.17% |               3.46 [2.17, 4.35] |                                1.16 [1.12, 1.21] |
+| Darkest 25%          |                            +0.14% |               1.68 [1.56, 1.82] |                                1.03 [1.02, 1.04] |
+| 25–50%               |                            −0.23% |               1.87 [1.75, 2.04] |                                1.07 [1.05, 1.08] |
+| 50–75%               |                            −0.18% |               3.58 [2.25, 4.46] |                                1.16 [1.12, 1.21] |
 
 The merge's brightness is right to within a quarter of a percent. Its noise is not as low as
-predicted: about 1.7 times the model where misalignment can't matter, while a single frame
-measured the same way matches its model to within 3–7%. So the comparison is sound and the merge
+predicted: 1.7–1.9 times the model in the darker half of the scene, where misalignment can't
+matter, while a single frame measured the same way matches its model to within 3–7% there. So the comparison is sound and the merge
 adds noise its model misses. The dynamic-range numbers above are therefore best read as an upper
 bound. Where that extra noise comes from is still open (see [DECISIONS.md](DECISIONS.md), Part 6).
 
@@ -237,7 +237,7 @@ Between the first and last frame the tripod drifted 8 plane pixels (16 sensor pi
 steps each time I changed the shutter speed, with less than 0.06° of rotation. Without alignment
 every edge in the merge would be drawn several times.
 <img width="1200" alt="05_alignment" src="https://github.com/user-attachments/assets/71e61f43-6fdd-44ce-a19b-1175fb20af14" />
-> Alignment with the first image in the bracket.
+> Each frame's shift against the 1 s frame (the last of the bracket), which the others are aligned to.
 
 #### Merging recovers about 13.5 stops, on paper
 
@@ -260,18 +260,18 @@ notebook's simpler merge (total signal / total time) and the best single frame a
 These are predictions from the noise model (sd / signal, median per band). The longest unclipped
 frame holds twice the light of the next, so it dominates either way and the weighting only gains
 about 5% in the darkest quarter; merging gains about 28% over that frame alone. The measured
-noise (table above) is about 1.7 times these.
+noise (table above) is 1.7–1.9 times these in the darker half.
 
 <img width="800" alt="07_noise" src="https://github.com/user-attachments/assets/8ea5762a-c913-4d21-8fa9-d9dfab61a8c2" />
 
-> SNR against brightness for one frame and for the merge, with the SNR = 1 and SNR = 10 lines).
+> SNR against brightness for one frame and for the merge, with the SNR = 1 and SNR = 10 lines.
 
 
 #### Shutter speeds are close to what EXIF says
 
 Each pair of neighboring frames was compared on the pixels both record well: the measured
-exposure ratios are within −1.8% to +0.5% of what EXIF reports. The three shortest frames read
-+1.5% (interval −2.2% to +5.4%), consistent with EXIF.
+exposure ratios are within −1.8% to +0.5% of what EXIF reports. The four shortest frames
+(1/10000 s to 1/2000 s) read +1.5% (interval −2.2% to +5.4%), consistent with EXIF.
 
 | Neighboring frames | EXIF ratio | Measured ratio [95% CI] | Difference | Blocks compared |
 | :-- | --: | --: | --: | --: |
@@ -302,7 +302,7 @@ map keeps 0.36 of the fine detail in the brightest 1%, against 0.25 for Reinhard
 | :-- | --: | --: | --: | --: | --: |
 | Linear, set for the lights | 0.00% | 0.01% | 0.27% | 1.00 | 1.00 |
 | Linear, set for the room | 0.00% | 1.25% | 30.25% | 1.00 | 0.00 |
-| Reinhard *sY* / (1 + *sY*) | 0.00% | 0.00% | 19.57% | 0.85 | 0.05 |
+| Reinhard *sY* / (1 + *sY*) | 0.00% | 0.00% | 19.56% | 0.85 | 0.05 |
 
 Set for the room, 30% of the pixels have a color channel blown out. Reinhard's curve never lets
 anything reach white, but it keeps only 5% of the contrast at the top, and a bright colored light
@@ -329,8 +329,9 @@ output matches OpenCV's `createMergeMertens` to a mean difference of 0.009 on a 
 
 While building the local tone map I found a weakness in Mertens' weights: the saturation term is
 zero on anything gray or white, which makes every weight there zero and turns the blend into a
-plain average. On a simulated bright white window, that average let the clipped frames win and
-kept 0.19 of the window's texture; without the saturation term, 0.77.
+plain average. On a simulated bright white window, that average leaned on the overexposed
+frames and kept 0.45 of the window's texture; without the saturation term, 0.66 (Reinhard's
+curve: 0.15).
 
 <img width="800" alt="09_fusion_crops" src="https://github.com/user-attachments/assets/0a5b4aa9-cdb8-4bd5-9650-dd9c5f084d15" />
 
@@ -362,7 +363,7 @@ window, where 17.9% of the blocks disagree.
 <img width="800" alt="11c_failures" src="https://github.com/user-attachments/assets/f949813d-27db-45eb-aa20-023857d51ced" />
 
 > The best single frame, Mertens fusion, the global tone map using Reinhard's, the local tone map,
-> the and the disagreement map side by side. Movement is really only seen in the light; the same
+> and the disagreement map side by side. Movement is really only seen in the light; the same
 > object's movement is hidden in the shadows. Probably because of the Fourier shift, but the merged
 > and local tone mapped crop has less ghosting than the single best frame, though there was minimal
 > ghosting in the first place. The red hue in the dark background shadows is actually part of the

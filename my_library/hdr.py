@@ -1465,9 +1465,10 @@ def local_tonemap_fusion(rgb, key=0.18, step=2.0, ws=0.0, **fusion_kw):
     Weights: contrast x well-exposedness, no saturation term by default (ws = 0), as in the gray
     notebook. Every unclipped virtual exposure has the same chromaticity, so saturation could only
     tell clipped from unclipped, which well-exposedness already does; and on a gray or white area
-    S = 0 makes every exposure's weight 0 (1e-12), so the blend becomes a plain average in which
-    the clipped exposures win (simulated: a window 10 stops above a room fused to 0.95 of white,
-    keeping 0.19 of its texture against 1.0 here).
+    S = 0 makes every exposure's weight 0 (1e-12), so the blend becomes a plain average that leans
+    on the overexposed ones (simulated, a window 10 stops above a room: 0.45 of its texture kept
+    with the term, 0.66 without, Reinhard's curve 0.15; before patch 036 moved the virtual
+    exposures to sRGB mid-gray, 0.19 against 0.77, the window fused to 0.95 of white).
 
     Attribution: the fusion is Prof. James McNames' notebook A (parts 5 and 6);
     applying it to virtual exposures of the radiance map is this project's local tone map.

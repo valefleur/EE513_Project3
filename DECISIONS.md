@@ -933,8 +933,9 @@ aligned_clipped_masks, merge_taper, merge_radiance, frame_consistency, radiance_
 - **Verification (tested):** detail kept equals the exponent of a power curve and 0 when clipped;
   Reinhard's equals its slope within 5% at three levels; the virtual exposures put the 1st and
   99.9th percentiles at mid-gray (sRGB 0.5 since patch 036) and are at most 2 stops apart; on a simulated room with a window 10
-  stops brighter, the local map keeps 0.77 of the window's texture against Reinhard's 0.15 and
-  keeps the window brighter than the room; end to end.
+  stops brighter, the local map keeps 0.66 of the window's texture against Reinhard's 0.15 (0.45
+  with Mertens' saturation term; 0.77 and 0.19 before patch 036's mid-gray target) and keeps the
+  window brighter than the room; end to end.
 
 ## Part 5: Baselines (Mertens exposure fusion, best single frame)
 
@@ -1063,15 +1064,15 @@ figure `hdr_figures.plot_noise_dr`.
   0.1 px and the corners within 0.1 px; a pure translation leaves under 0.15 px. Smooth texture
   0.5 degrees off: the fixed 0.2 px guard reads ratio 1.43, the measured field 1.08. End to end
   (simulated, one scene): tiles under 0.25 px, the control 0.87-0.94 in every band.
-- **Result (reshoot, after patches 031–036):**
-  - Bias against the 30-frame reference: +0.25 to +0.83% in the darkest three quarters and
+- **Result (reshoot, after patches 031–036; full run `misc/proj3_output.txt`):**
+  - Bias against the 30-frame reference: +0.26 to +0.84% in the darkest three quarters and
     75–99% (7d), −0.23 to +0.14% on flat blocks (7e). The merge's brightness is right.
-  - Noise, measured / model, darkest two quarters: 4.96 and 3.71 on all blocks (7d), 1.62 and
-    1.80 on flat blocks (7e). Brighter bands stay high (3.5–24) and keep few flat blocks.
+  - Noise, measured / model, darkest two quarters: 5.16 and 3.88 on all blocks (7d), 1.68 and
+    1.87 on flat blocks (7e). Brighter bands stay high (3.6–25) and keep few flat blocks.
   - **Control (7f):** the 1/8 s frame alone against the same reference reads 1.03–1.20 on flat
     blocks in every band, 1.18–3.78 on all blocks. So the comparison itself is sound on flat
     blocks (registration, scene change and fixed pattern add at most about 20%), and on flat
-    blocks **the merge adds noise its model does not predict: 1.6–1.8x in the darker half.**
+    blocks **the merge adds noise its model does not predict: 1.7–1.9x in the darker half.**
     On all blocks, most of 7d's excess is edges, in the control too.
   - Candidates for the merge's extra (not tested): the short frames disagree with the merge
     beyond their noise (6a: RMS chi 4.3–5.4 at 1/10000–1/4000 s) and their measured exposures
@@ -1079,9 +1080,9 @@ figure `hdr_figures.plot_noise_dr`.
     frames but the 1 s one; the camera's spatial noise processing (Part 0).
 - **Open questions:** what the merge adds on flat blocks (above). For the report: the bias is the
   measurement that holds; report the merge's measured noise beside the predicted one (darkest
-  quarter, flat blocks: 3.88% [3.60, 4.21] measured, 2.40% predicted, at the reference's
+  quarter, flat blocks: 3.89% [3.61, 4.22] measured, 2.32% predicted, at the reference's
   exposure), and call the dynamic range numbers (7a) what they are: predictions of the noise
-  model, which underestimates the merge's noise by about 1.7x on flat blocks.
+  model, which underestimates the merge's noise by 1.7–1.9x on flat blocks in the darker half.
 
 ## Part 7: Speed (end-to-end time, per-stage)
 
@@ -1137,7 +1138,7 @@ Where this pipeline could show something that was not in the scene, and how I ch
    value that was never there, and because the color channels clip at different exposures, it
    can take a color that was never there. Check: the chi map (`11c_chi_map.png`) marks every block
    where some frame is more than 5 noise sd from the merge; the merged brightness agrees with a
-   30-frame tripod average to +0.25 to +0.83% per band on all blocks in the darkest 99% (7d), and
+   30-frame tripod average to +0.26 to +0.84% per band on all blocks in the darkest 99% (7d), and
    to at most 0.25% on flat blocks in the darkest 75% (7e). The brightest 1% reads +2.9% (7d).
 2. **Alignment.** A sub-pixel error doubles edges, and bilinear resampling softens them.
    Check: two estimators agree within 0.19 px on every pair (5a); the reference registration

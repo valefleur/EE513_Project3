@@ -31,14 +31,14 @@ pass; the one-command reproduction runs on a clean checkout in about 40 s.
 | :-- | :-- |
 | 4a linearity | All six curves linear: exponents 1.000–1.003, intercepts +0.02 to +0.04 DN, largest residual 0.10–0.17%. Dim end within ±1.1% (4b). |
 | 5b alignment | Reference: the 1 s frame (carries the merge, patch 032). The tripod moved up to 7.96 plane px (15.9 sensor px) at 1/10000 s; rotation ≤ 0.059°; undone before the merge. |
-| 6a radiance map | Ê spans 9.9 stops (0.1–99.9 percentile), 73 to 68,209 e⁻/s; 0.004% of blocks clipped in every frame. Short frames disagree with the merge beyond noise: RMS chi 4.3–5.4 at 1/10000–1/4000 s, 1.1–1.5 elsewhere. |
+| 6a radiance map | Ê spans 9.9 stops (0.1–99.9 percentile), 73 to 68,209 e⁻/s; 0.004% of blocks clipped in every frame. Short frames disagree with the merge beyond noise: RMS chi 4.3–5.4 at 1/10000–1/4000 s, 2.4 at 1/2000 s, 1.1–1.7 elsewhere. |
 | 6b predicted noise | Darkest quarter, as recorded: 4.13% merged (inverse variance), 4.34% notebook Σz / ΣΔt, 5.70% best single frame. |
-| 6c exposure times | Measured neighbor ratios within −1.8 to +0.5% of EXIF where measurable; the three shortest frames +1.5% [−2.2, +5.4] (EXIF used where too few blocks). |
+| 6c exposure times | Measured neighbor ratios within −1.8 to +0.5% of EXIF where measurable; the four shortest frames (1/10000–1/2000 s) +1.5% [−2.2, +5.4] (the three shortest pairs keep EXIF: too few blocks). |
 | 7a dynamic range (model) | SNR ≥ 1: one frame 10.35 [10.33, 10.37] stops, merged 23.91 [23.89, 23.93] (gain 13.56); SNR ≥ 10: 5.38 → 19.40. 62.3 → 144.0 dB. Predictions of the noise model. |
 | 7b usable | Not clipped and SNR ≥ 10: best single frame (1 s) 93.2% of blocks, merged 99.8%. |
 | 7c reference | 30 frames, none dropped; registration passes all three checks. |
-| 7d merge vs. reference | Bias +0.25 to +0.83% (darker four bands), +2.93% in the brightest 1%; noise 3.7–24x the model, growing with brightness (edges). |
-| 7e flat blocks only | Bias −0.23 to +0.14% (darker three bands); noise 1.62 and 1.80x the model in the darker half, 3.5–24x brighter (few flat blocks). |
+| 7d merge vs. reference | Bias +0.26 to +0.84% (darker four bands), +2.93% in the brightest 1%; noise 3.9–25x the model, growing with brightness (edges). |
+| 7e flat blocks only | Bias −0.23 to +0.14% (darker three bands); noise 1.68 and 1.87x the model in the darker half, 3.6–25x brighter (few flat blocks). |
 | 7f control | The 1/8 s frame alone: 1.03–1.20x its model on flat blocks in every band. The comparison is sound; the merge adds noise its model misses (Q27). |
 | 8a global tone map | Reinhard keeps slope 0.85 at the median, 0.051 at the 99.9th percentile; nothing burns to white; 19.6% of pixels have a channel at 255 (Q24). |
 | 9b fusion vs. OpenCV | Mean \|diff\| 0.0091 with OpenCV's settings (PSNR 39.7 dB), 0.0025 with the notebook's weights used (47.2 dB). |
@@ -553,11 +553,11 @@ the report; the bias (+0.4 to +0.9% on flat blocks) is the measurement that hold
 
 _Update (patches 031–036, rerun): 7f answers most of it. One frame alone against the same
 reference reads 1.03–1.20x its model on flat blocks, so the comparison is sound there; the merge
-reads 1.62 and 1.80x in the darker half. So the merge adds noise its model misses (about 1.7x on
+reads 1.68 and 1.87x in the darker half. So the merge adds noise its model misses (1.7–1.9x on
 flat blocks), and most of 7d's larger excess is edges, in the control too. What the merge adds is
 open (DECISIONS Part 6: short frames' chi 4.3–5.4, their exposures +1.5% from EXIF, bilinear
 resampling, the camera's noise processing). For the report: bias is right (under 1% on flat
-blocks); measured noise about 1.7x the prediction; 7a's DR is a model prediction._
+blocks); measured noise 1.7–1.9x the prediction in the darker half; 7a's DR is a model prediction._
 
 **Q28. Which sample to commit, now that binaries should be minimal?** The one-command
 reproduction needs one binary: a crop of the bracket as `.npy`. `--sample` writes the ornament
@@ -804,7 +804,7 @@ share of green within 20 DN of that maximum, in the 3a table. Add it?
   (11a), against 81.48 ± 3.07 s for the Mertens baseline.
 - **Exposure fusion's saturation term fails on white**: it zeroes every weight on a gray or white
   area, so the blend becomes a plain average and clipped exposures win (found building the local
-  tone map; simulated window 0.19 of its texture kept vs. 0.77 without the term).
+  tone map; simulated window 0.45 of its texture kept vs. 0.66 without the term, after patch 036).
 - Which tone map I would ship: **the local one** (better color and information in the dark areas,
   some detail in the brightest, a richer balance of colors on the ornament), at the price of
   15.99 ± 0.98 s of the 31.83 ± 1.04 s pipeline against 0.31 s for Reinhard; global may be right
@@ -982,6 +982,12 @@ share of green within 20 DN of that maximum, in the 3a table. Add it?
   runs every sample step in about 40 s, no warnings. Critical path 11 done; 12 (write-up) left.
 - 2026-12-10: Which tone map I would ship: the local one, in my words in DECISIONS Part 4 (patch
   038); talking points' 11a/11b numbers brought up to the rerun.
+- 2026-12-10: Patch 040: README numbers brought up to the latest full run
+  (`misc/proj3_output.txt`). Patch 041: the same outside the README: tracker results table (6a,
+  6c, 7d, 7e) and Q27's update, a talking point, DECISIONS Parts 4, 6 and 8, the
+  `local_tonemap_fusion` docstring. 7e now reads 1.68 and 1.87x the model (was 1.62 and 1.80);
+  the simulated window keeps 0.45 / 0.66 of its texture with / without Mertens' saturation term
+  since patch 036 (was 0.19 / 0.77). Earlier dated entries above are left as they were.
 
 ## Patch log
 
@@ -1029,3 +1035,6 @@ from the command line. Earlier patches all came out as `0001-...`.
 | 036  | Review minor points: chi without the frame's own share, smoothed taper, resampling factor with rho, sRGB mid-gray for virtual exposures | `739455e`                  |
 | 037  | Tracker and DECISIONS: rerun results, 7f, failures looked at, Q27, Q28 | pending |
 | 038  | Which tone map I would ship (local), in DECISIONS Part 4 | this patch (on 037) |
+| 039  | Part 8 fabrication numbers (7d, 7e); README tripod-reference file range (`APC_1285`–`APC_1314`) | `22e6419` |
+| 040  | README numbers brought up to the latest full run (7e table, 6c, 8a, simulated window, captions) | pending |
+| 041  | Stale numbers outside the README: tracker table and Q27, DECISIONS Parts 4, 6, 8, `local_tonemap_fusion` docstring | this patch (on 040) |
