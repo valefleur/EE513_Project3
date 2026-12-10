@@ -117,4 +117,12 @@ all images from the same camera: ('iPhone 16 Pro Max back camera 6.765mm f/1.78'
       hue even if its luminance fits. slope: the curve's log-log slope, the share of local
       contrast kept (1 = all; 0.1 = a 10% radiance step shows as 1%), at the median (443 DN/s)
       and 99.9th percentile (144,960 DN/s) luminance.
-  Wrote output/project3/tonemap/: reinhard.png, tonemap.png, tonemap.csv, tonemap.txt
+  Crop ornament (sensor rows 560:2020, cols 450:1550): luminance spans 14.1 stops (0.1-99.9
+      percentile); Reinhard keeps a slope of 0.80 at its median, 0.001 at its 99.9th
+      percentile.
+  Crop ornament_zoom (sensor rows 1150:1650, cols 675:1175): luminance spans 16.7 stops
+      (0.1-99.9 percentile); Reinhard keeps a slope of 0.76 at its median, 0.000 at its 99.9th
+      percentile.
+  Wrote output/project3/tonemap/: reinhard.png, tonemap.png, tonemap.csv, tonemap.txt,
+      tonemap_ornament.png, reinhard_ornament.png, tonemap_ornament_zoom.png,
+      reinhard_ornament_zoom.png

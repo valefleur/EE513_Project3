@@ -886,6 +886,7 @@ def run_noise(args, state):
 TONEMAP_KEY = 0.18           # Reinhard's key: the log-average luminance goes to middle gray
 TONEMAP_WHITE = None         # radiance that burns out to 1; None = the plain curve, nothing reaches 1
 TONEMAP_LIGHTS_PCT = 99.9    # "linear, set for the lights": this luminance percentile reaches 1
+TONEMAP_CROPS = {"ornament": ORNAMENT_CROP, "ornament_zoom": ORNAMENT_ZOOM}   # sensor (row, col, h, w)
 
 
 def run_tonemap(args, state):
@@ -899,7 +900,9 @@ def run_tonemap(args, state):
     (log-log slope of the curve, hdr.tone_slope) at the median and the 99.9th percentile.
 
     Writes to <output>/tonemap/: reinhard.png (8-bit sRGB, full size), tonemap.png (figure),
-    tonemap.csv, tonemap.txt (LaTeX).
+    tonemap.csv, tonemap.txt (LaTeX); for each crop in TONEMAP_CROPS, tonemap_<crop>.png (the
+    same curves, cut to the crop, at full resolution) and reinhard_<crop>.png (8-bit). The crops
+    use the whole image's curves (same s), so they match reinhard.png.
     """
     if "rgb" not in state:
         state.update(run_merge(args, state))
@@ -955,7 +958,31 @@ def run_tonemap(args, state):
     cv2.imwrite(str(out / "reinhard.png"), cv2.cvtColor(code8, cv2.COLOR_RGB2BGR))
     hfig.plot_tonemap({f"({'abc'[k]}) {n}": c["img"] for k, n, c in zip(range(3), curves, curves.values())},
                       {n: c["f"] for n, c in curves.items()}, Y, out / "tonemap.png", show=args.show)
-    report.say(f"Wrote {report.rel(out)}/: reinhard.png, tonemap.png, tonemap.csv, tonemap.txt", indent=2, hang=4)
+    for name, (r0, c0, hh, ww) in TONEMAP_CROPS.items():
+        if r0 + hh > Y.shape[0] or c0 + ww > Y.shape[1]:
+            report.say(f"Crop {name} ({r0}, {c0}, {hh}, {ww}) is outside the {Y.shape[0]} x {Y.shape[1]} image; "
+                       "skipped.", indent=2, hang=4)
+            continue
+        win = np.s_[r0:r0 + hh, c0:c0 + ww]
+        Yc = Y[win]
+        pc = Yc[Yc > 0]
+        report.say(f"Crop {name} (sensor rows {r0}:{r0 + hh}, cols {c0}:{c0 + ww}): luminance spans "
+                   f"{np.log2(np.percentile(pc, 99.9) / np.percentile(pc, 0.1)):.1f} stops (0.1-99.9 "
+                   f"percentile); Reinhard keeps a slope of {float(hdr.tone_slope(tm['s'] * np.median(pc), white_L)):.2f}"
+                   f" at its median, {float(hdr.tone_slope(tm['s'] * np.percentile(pc, 99.9), white_L)):.3f} at "
+                   "its 99.9th percentile.", indent=2, hang=4)
+        cv2.imwrite(str(out / f"reinhard_{name}.png"), cv2.cvtColor(code8[win], cv2.COLOR_RGB2BGR))
+        hfig.plot_tonemap({f"({'abc'[k]}) {n}": c["img"][win] for k, n, c in zip(range(3), curves, curves.values())},
+                          {n: c["f"] for n, c in curves.items()}, Yc, out / f"tonemap_{name}.png", width=ww,
+                          caption=f"The {name.replace('_', ' ')} crop of the radiance map under the same three curves "
+                                  "as the whole image (same scales; reinhard_<crop>.png is full size). Linear "
+                                  "set for the lights keeps the bulbs' color and detail but leaves the rest dark; set for the room it "
+                                  "shows the room and burns the bulbs out; Reinhard's curve shows both, with little "
+                                  "contrast left in the brightest areas.", show=args.show)
+    crops = ", ".join(f"tonemap_{n}.png, reinhard_{n}.png" for n in TONEMAP_CROPS
+                      if (out / f"reinhard_{n}.png").exists())
+    report.say(f"Wrote {report.rel(out)}/: reinhard.png, tonemap.png, tonemap.csv, tonemap.txt, {crops}",
+               indent=2, hang=4)
     return dict(tonemap=tm["rgb"], tonemap_check=res)
 
 

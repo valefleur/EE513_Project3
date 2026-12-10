@@ -577,13 +577,14 @@ def plot_reference_registration(img_a, img_b, reg, path, show=False):
     return path
 
 
-def plot_tonemap(panels, curves, Y, path, width=900, show=False):
+def plot_tonemap(panels, curves, Y, path, width=900, caption=None, show=False):
     """Display images side by side, then the display curves against scene luminance.
 
     panels : {title: display-linear rgb (h, w, 3), 0..1}; each is shrunk to `width` px by area
     averaging and shown through the sRGB curve (psu.linear_to_srgb).
     curves : {label: callable Y -> display-linear luminance}, drawn over the 0.01-99.99 percentile
     range of Y (positive values), sRGB-encoded, with the 1st and 99th percentiles marked.
+    caption : replaces the default caption (the whole-image one).
     """
     n = len(panels)
     fig = plt.figure(figsize=(4.2 * n + 4.2, 4.6))
@@ -591,7 +592,8 @@ def plot_tonemap(panels, curves, Y, path, width=900, show=False):
     colors = [psu.PSU_BLUE, psu.PSU_WARM, psu.PSU_GREEN, "0.4"]
     for k, (title, img) in enumerate(panels.items()):
         h, w = img.shape[:2]
-        small = cv2.resize(img, (width, max(1, round(h * width / w))), interpolation=cv2.INTER_AREA)
+        small = img if w <= width else cv2.resize(img, (width, max(1, round(h * width / w))),
+                                                  interpolation=cv2.INTER_AREA)
         ax = fig.add_subplot(gs[k])
         ax.imshow(np.clip(psu.linear_to_srgb(np.clip(small, 0, 1)), 0, 1))
         ax.set_title(title, fontsize=10)
@@ -607,7 +609,7 @@ def plot_tonemap(panels, curves, Y, path, width=900, show=False):
     ax.set(xlabel="scene luminance Y (DN per second, log)", ylabel="display value (sRGB)", ylim=(0, 1.02))
     ax.set_title("(d) the curves; dotted: 1st and 99th percentile", fontsize=10)
     ax.legend(fontsize=8, frameon=False, loc="upper left")
-    _caption(fig, "One curve for every pixel. Linear and set for the lights, the room is black; set for the room, "
+    _caption(fig, caption or "One curve for every pixel. Linear and set for the lights, the room is black; set for the room, "
                   "the lights and everything near them are white. Reinhard's sY / (1 + sY), with s putting the "
                   "scene's log-average at 0.18, shows both, but its slope falls as 1 / (1 + sY), so the brightest "
                   "areas keep little contrast. Colors are scaled by luminance, so hues are kept unless a channel "

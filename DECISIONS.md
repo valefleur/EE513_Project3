@@ -764,6 +764,11 @@ aligned_clipped_masks, merge_taper, merge_radiance, frame_consistency, radiance_
   log-average maps to 0.18 / 1.18; monotone; chromaticity kept where unclipped; the white point
   maps to 1; the slope formula matches a numerical derivative for both curves; end to end on a
   simulated bracket (no luminance at 255, slope at 99.9% below the median's).
+- **Decided:** crops (`TONEMAP_CROPS`: ornament, ornament zoom) use the whole image's s, so a
+  crop is exactly the same pixels as `reinhard.png` (tested). For the README later; check the
+  privacy rule (Sample data and privacy) before committing any of them.
+- **Result (real run):** slope 0.86 at the median, 0.019 at the 99.9th percentile; 12.2% of
+  pixels with a channel at 255, likely a white-balance cast (tracker Q24).
 - **Decided / Rejected (open):** which tone map I would ship, after the local one (item 10).
 - **Verification (planned):** full-resolution crops of the lights, not downsampled figures.
 
@@ -815,6 +820,9 @@ figure `hdr_figures.plot_noise_dr`.
   the bands compared different parts of the scene; the large model % (up to 75%) came from
   bright pixels near the lights landing in "dark" reference bands. The simulated test had used a
   zero shift, so neither a false peak nor a sign error could show.
+- **Found (patch 018 run):** the burst is framed differently from the bracket: estimators
+  190 px apart, quadrants 82 px apart. The tripod and phone were moved between shoots and the flat
+  white was removed. A homography would not fix it (parallax). 7d skipped; reshoot (tracker Q26).
 - **Decided (patch 018):** `hdr.register_reference` must pass three checks or 7d is skipped:
   phase correlation within 0.5 px of cross-correlation, quadrant shifts within 1 px (no rotation,
   zoom or reframing), and the smoothed RMS no worse after the shift. `reference_registration.png`

@@ -473,6 +473,12 @@ lights and an outdoor porch light and street light. The choices:
 Which looks right in the 1 s frame? It only changes `HDR_LIGHTING` at the top of `project3.py`
 and the colors of `radiance.hdr`; the radiance planes are not affected.
 
+New evidence (8a, patch 019 run): under Reinhard, 12.2% of pixels have a channel at 255 while no
+pixel's luminance reaches white. A channel can only clip there if the pixel is far more one color
+than gray (blue: B / Y above about 6 at the median's display level). Bulbs alone are far less than
+12% of the frame, so a color cast from the white balance is the likely cause. Compare `led` with
+the others on `reinhard.png`.
+
 > A:
 
 **Q25. Sample size.** Your ornament crop (1460 × 1100 sensor px) is 730 × 550 per plane. All 15
@@ -492,6 +498,18 @@ of the scene; nothing outside the crops is written.
 > A: Use the ornament zoom.
 
 _Done (patch 016): `SAMPLE_CROPS` = ornament zoom + sill right, about 8.5 + 0.8 = 9.3 MB._
+
+**Q26. Reshoot for the noise reference?** The burst was framed differently from the bracket (the
+tripod and phone moved, and the flat white was not in the scene): 7c's registration fails all
+but one check (estimators 190 px apart, quadrants 82 px apart). No translation lines them up,
+and a homography cannot either (a moved camera sees near and far objects shift by different
+amounts). Claude Opus 5.5's recommendation: reshoot the ISO 200 bracket and the 1/8 s burst
+back to back, tonight, without touching the tripod between them, flat white in place; at least
+16 burst frames (cars are dropped by score now). Then rerun every step. If not: 7d stays
+skipped and the measured evidence is the merge's consistency check (6a) only.
+
+> A: I reshot the bracket (this time in the correct order) and bursts at 1/4 s and 1/8 s. It will
+> take me a little bit to organize them so we should push forward with the code while I organize.
 
 ---
 
@@ -788,31 +806,38 @@ share of green within 20 DN of that maximum, in the 3a table. Add it?
   shift (bilinear gave −2.9% bias in the darkest simulated band). 286 tests pass.
 - 2026-12-10: Patch 019: global tone map (critical path 8), `--tonemap`. Reinhard on luminance
   with colors kept, checked against notebook A's gray formula exactly. 290 tests pass.
+- 2026-12-10: Patch 018/019 run: 7d skipped, the burst is reframed (Q26). 8a: Reinhard keeps
+  slope 0.86 at the median, 0.019 at the 99.9th percentile (144,960 DN/s); the linear scales are
+  5.9 stops apart; 12.2% of pixels have a channel at 255 (Q24).
+- 2026-12-10: Patch 020: `tonemap_<crop>.png` and `reinhard_<crop>.png` for the ornament and
+  ornament zoom, with the whole image's curves. Fixed `RuntimeWarning: invalid value in divide`
+  in `merge_radiance`: den² underflowed to 0 where den was tiny; now (var / den) / den.
 
 ## Patch log
 
 Patches are numbered in sequence from here on (`005-...patch`, `006-...`), so they can be named
 from the command line. Earlier patches all came out as `0001-...`.
 
-| #    | Subject                                                                                                                               | Commit on `main`          |
-| :--- | :------------------------------------------------------------------------------------------------------------------------------------ | :------------------------ |
-| 001  | Add Project 3 tracker; index verifications in DECISIONS.md                                                                            | `2d59a44`                 |
-| 002  | Sync my_library, calibration and library tests from Project 2                                                                         | `2cd22d5`                 |
-| 003  | Remove leftover results.json references                                                                                               | folded into `2cd22d5`     |
-| 004  | Load and check the ISO 200 bracket (critical path 3)                                                                                  | `fd611b3`                 |
-| 005  | Resync tracker; credit Opus 5.5; correct the 4077 DN claim                                                                            | `262282f`                 |
-| 006  | Focus check on every frame (Q14), ceiling table (Q17), linearity step                                                                 | `d7bd219`                 |
-| 007  | Crop-location figures; linearity figures split and explained                                                                          | `1d34440` (was `424a7f3`) |
-| 008  | Fix the All-NaN warning in `bracket_clip_levels`                                                                                      | folded into `1d34440`     |
-| 008b | Clip threshold 0.99 of span; focus gate on the sharper frame (file `patch_008_clip_fraction_focus_gate`; renamed here, 008 was taken) | `614b7b2`                 |
-| 009  | Noise correlation sum S, K_true, linearity band, G1/G2 focus term                                                                     | `0a4a126`                 |
-| 010  | Weighted linearity fits; parametric bootstrap-t CIs                                                                                   | `19aafd3`                 |
-| 011  | Intercepts to 2 decimals (3 in the run); weighted results recorded                                                                    | `6f6be24` (was `e8ca440`) |
-| 012  | Tracker and DECISIONS.md: Dec 10 runs, patches 008b–011                                                                               | folded into `6f6be24`     |
-| 013  | Clipping from the whole bracket (Q17, Q22); check 3d                                                                                  | `d5c8c24`                 |
-| 014  | Bracket alignment (critical path 5): chained cross-correlation, rotation check                                                        | `7d01a93`                 |
-| 015  | Color radiance map (critical path 6): inverse-variance merge, consistency check, `radiance.hdr`                                       | `f869c5e`                 |
-| 016  | Committed sample crops (`--sample`), preview kept out of git                                                                          | `a3a2ec6`                 |
-| 017  | Noise and dynamic range (critical path 7): merged SNR, DR with CIs, reference burst comparison                                        | `fa8ba23`                 |
-| 018  | Registration checks gate 7d; Fourier shift for the reference; registration figure                                                    | not yet applied           |
-| 019  | Global tone map (critical path 8): Reinhard on luminance, linear comparisons, check 8a                                               | this patch (on 018)       |
+| #    | Subject                                                                                                                               | Commit on `main`           |
+| :--- | :------------------------------------------------------------------------------------------------------------------------------------ | :------------------------- |
+| 001  | Add Project 3 tracker; index verifications in DECISIONS.md                                                                            | `2d59a44`                  |
+| 002  | Sync my_library, calibration and library tests from Project 2                                                                         | `2cd22d5`                  |
+| 003  | Remove leftover results.json references                                                                                               | folded into `2cd22d5`      |
+| 004  | Load and check the ISO 200 bracket (critical path 3)                                                                                  | `fd611b3`                  |
+| 005  | Resync tracker; credit Opus 5.5; correct the 4077 DN claim                                                                            | `262282f`                  |
+| 006  | Focus check on every frame (Q14), ceiling table (Q17), linearity step                                                                 | `d7bd219`                  |
+| 007  | Crop-location figures; linearity figures split and explained                                                                          | `1d34440` (was `424a7f3`)  |
+| 008  | Fix the All-NaN warning in `bracket_clip_levels`                                                                                      | folded into `1d34440`      |
+| 008b | Clip threshold 0.99 of span; focus gate on the sharper frame (file `patch_008_clip_fraction_focus_gate`; renamed here, 008 was taken) | `614b7b2`                  |
+| 009  | Noise correlation sum S, K_true, linearity band, G1/G2 focus term                                                                     | `0a4a126`                  |
+| 010  | Weighted linearity fits; parametric bootstrap-t CIs                                                                                   | `19aafd3`                  |
+| 011  | Intercepts to 2 decimals (3 in the run); weighted results recorded                                                                    | `6f6be24` (was `e8ca440`)  |
+| 012  | Tracker and DECISIONS.md: Dec 10 runs, patches 008b–011                                                                               | folded into `6f6be24`      |
+| 013  | Clipping from the whole bracket (Q17, Q22); check 3d                                                                                  | `d5c8c24`                  |
+| 014  | Bracket alignment (critical path 5): chained cross-correlation, rotation check                                                        | `7d01a93`                  |
+| 015  | Color radiance map (critical path 6): inverse-variance merge, consistency check, `radiance.hdr`                                       | `f869c5e`                  |
+| 016  | Committed sample crops (`--sample`), preview kept out of git                                                                          | `a3a2ec6`                  |
+| 017  | Noise and dynamic range (critical path 7): merged SNR, DR with CIs, reference burst comparison                                        | `fa8ba23`                  |
+| 018  | Registration checks gate 7d; Fourier shift for the reference; registration figure                                                     | `70113ba`                  |
+| 019  | Global tone map (critical path 8): Reinhard on luminance, linear comparisons, check 8a                                                | `a9d4a1c` (018: `70113ba`) |
+| 020  | Ornament crop tone maps; fix the 0 / 0 warning in the merge variance                                                                  | this patch                 |

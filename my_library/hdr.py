@@ -939,7 +939,11 @@ def merge_radiance(aligned, frames, black, levels, clipped, K, read_e, method="i
         share[j] = float((wj[1] * t[j]).sum())
     ok = den[1] > 0
     E = np.where(den > 0, num / np.maximum(den, 1e-300), fallback).astype(np.float32)
-    var = np.where(den > 0, var_num / np.maximum(den, 1e-300) ** 2, np.nan).astype(np.float32)
+    # var_num / den^2 computed as (var_num / den) / den: where den is tiny but positive (a frame's
+    # taper near the clip threshold), den^2 underflows to 0 and the one-step form gives 0 / 0.
+    pos = den > 0
+    var = np.divide(np.divide(var_num, den, out=np.zeros_like(var_num), where=pos), den,
+                    out=np.full_like(var_num, np.nan), where=pos).astype(np.float32)
     return dict(E=E, var=var, ok=ok, longest=longest, n_used=n_used, weight_share=share / max(share.sum(), 1e-300))
 
 

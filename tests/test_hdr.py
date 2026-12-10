@@ -899,9 +899,13 @@ def test_tone_slope_matches_a_numerical_derivative():
 def test_tonemap_step_end_to_end(monkeypatch, tmp_path, capsys):
     planes, frames = focus_bracket()
     fake_bracket(monkeypatch, planes, list(frames["exposure_s"]))
+    monkeypatch.setattr(project3, "TONEMAP_CROPS", {"corner": (20, 40, 100, 120)})
     assert project3.main(["--tonemap", "--output", str(tmp_path), "--bracket-dir", "x"]) == 0
     out = tmp_path / "tonemap"
-    for name in ("reinhard.png", "tonemap.png", "tonemap.csv", "tonemap.txt"):
+    full = cv2.imread(str(out / "reinhard.png"))
+    crop = cv2.imread(str(out / "reinhard_corner.png"))
+    assert crop.shape == (100, 120, 3) and np.array_equal(crop, full[20:120, 40:160])   # same curve
+    for name in ("reinhard.png", "tonemap.png", "tonemap.csv", "tonemap.txt", "tonemap_corner.png"):
         assert (out / name).stat().st_size > 0, name
     img = cv2.imread(str(out / "reinhard.png"))
     assert img.dtype == np.uint8 and img.shape[2] == 3 and 0 < img.mean() < 255
