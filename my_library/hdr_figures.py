@@ -689,3 +689,57 @@ def plot_side_by_side(images, path, caption, show=False):
         plt.show()
     plt.close(fig)
     return path
+
+
+def plot_fusion_crops(res, labels, crops, path, show=False):
+    """plot_fusion for crops only (no whole image), for a public README: one row per crop.
+
+    Columns: (a) the exposure with the largest weight, (b) pixel by pixel, (c) weights smoothed,
+    (d) band by band (the fusion). crops : {name: (row, col, h, w)} in image pixels; crops that do
+    not fit the image are left out (none left: nothing is drawn, returns None). Each row's
+    height follows its crop's aspect ratio.
+    """
+    H, W = res["fused"].shape[:2]
+    crops = {k: v for k, v in crops.items() if v[0] + v[2] <= H and v[1] + v[3] <= W}
+    if not crops:
+        return None
+    n = len(labels)
+    cmap = plt.get_cmap("viridis", n)
+    col_w = 3.6
+    heights = [col_w * hh / ww for (_, _, hh, ww) in crops.values()]
+    fig = plt.figure(figsize=(4 * col_w + 1.0, sum(heights) + 0.5 * len(crops) + 1.3))
+    gs = fig.add_gridspec(len(crops), 4, height_ratios=heights, left=0.07, right=0.995, top=0.97,
+                          bottom=1.3 / (sum(heights) + 0.5 * len(crops) + 1.3), wspace=0.03, hspace=0.12)
+    titles = ["(a) largest weight", "(b) pixel by pixel", "(c) weights smoothed", "(d) band by band (fused)"]
+    im = None
+    for row, (name, (r0, c0, hh, ww)) in enumerate(crops.items()):
+        win = np.s_[r0:r0 + hh, c0:c0 + ww]
+        for col, key in enumerate(("winner", "naive", "smoothed", "fused")):
+            a = fig.add_subplot(gs[row, col])
+            if key == "winner":
+                im = a.imshow(res[key][win], cmap=cmap, vmin=-0.5, vmax=n - 0.5, interpolation="nearest")
+            else:
+                a.imshow(np.clip(res[key][win], 0, 1), interpolation="antialiased")
+            a.set_xticks([]); a.set_yticks([])
+            for sp in a.spines.values():
+                sp.set_visible(False)
+            if row == 0:
+                a.set_title(titles[col], fontsize=10)
+            if col == 0:
+                a.set_ylabel(name.replace("_", " "), fontsize=10)
+    if im is not None:
+        cax = fig.add_axes([0.012, 0.35, 0.008, 0.45])
+        ticks = list(range(0, n, max(1, n // 8)))
+        cb = fig.colorbar(im, cax=cax, ticks=ticks)
+        cb.ax.yaxis.set_ticks_position("right")
+        cb.ax.set_yticklabels([labels[k] for k in ticks], fontsize=7)
+    _caption(fig, f"Exposure fusion (Mertens et al.) of a {n}-frame bracket, no radiance map and no tone curve. "
+                  "(a) Which exposure each pixel takes most from: short ones in the lights, long ones in the "
+                  "shadows. (b) Blending with those weights pixel by pixel leaves seams where the choice changes; "
+                  "(c) smoothing the weights blurs the seams into halos; (d) blending band by band in a Laplacian "
+                  "pyramid, each band with weights as smooth as itself, avoids both.")
+    fig.savefig(path, dpi=150)
+    if show:
+        plt.show()
+    plt.close(fig)
+    return path

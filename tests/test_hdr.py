@@ -966,10 +966,12 @@ def test_exposure_fusion_weights_favor_the_well_exposed_frame_and_shares_sum_to_
 def test_fusion_step_end_to_end(monkeypatch, tmp_path, capsys):
     planes, frames = focus_bracket()
     fake_bracket(monkeypatch, planes, list(frames["exposure_s"]))
-    monkeypatch.setattr(project3, "TONEMAP_CROPS", {"corner": (20, 40, 100, 120)})
+    monkeypatch.setattr(project3, "TONEMAP_CROPS", {"corner": (20, 40, 100, 120), "zoom": (60, 60, 50, 50),
+                                                    "too big": (0, 0, 5000, 5000)})
     assert project3.main(["--fusion", "--output", str(tmp_path), "--bracket-dir", "x"]) == 0
     out = tmp_path / "fusion"
-    for name in ("fused.png", "fusion.png", "fusion_corner.png", "compare_corner.png", "fusion_weights.csv",
+    for name in ("fused.png", "fusion.png", "fusion_crops.png", "fusion_corner.png", "compare_corner.png",
+                 "fusion_zoom.png", "fusion_weights.csv",
                  "fusion.txt", "fusion_opencv.csv"):
         assert (out / name).stat().st_size > 0, name
     wt = pd.read_csv(out / "fusion_weights.csv")

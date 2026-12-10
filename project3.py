@@ -66,7 +66,7 @@ DEFAULT_IMAGES = Path("images/iPhone16/Lightroom")
 PROJECT3_IMAGES = DEFAULT_IMAGES / "Project3"
 BRACKET_SET_NAMES = ["Bracket_at_Dusk_ISO10000", "Bracket_Dark_ISO200", "Bracket_Dark_ISO400",
                      "Bracket_Dark_ISO400_Handheld", "Bracket_Dark_ISO1000", "Bracket_Dark_ISO2000"]
-DEFAULT_BRACKET = PROJECT3_IMAGES / "Bracket_Dark_ISO200"   # Q3: ISO 200 has a PTC and dark frames
+DEFAULT_BRACKET = PROJECT3_IMAGES / "Reshoot_ISO200/Bracket1"   # Q3: ISO 200 has a PTC and dark frames
 DEFAULT_OUTPUT = Path("output/project3")
 # Every input must come from the Project 1 camera (LensModel in the DNG).
 EXPECTED_LENS = "iPhone 16 Pro Max back camera 6.765mm f/1.78"
@@ -678,7 +678,8 @@ def run_sample(args, state):
     return {}
 
 
-REFERENCE_DIR = PROJECT3_IMAGES / "Bursts" / "Tripod" / "ISO200_125thsec"   # Q16: 16 frames at 1/8 s
+# REFERENCE_DIR = PROJECT3_IMAGES / "Bursts" / "Tripod" / "ISO200_125thsec"   # Q16: 16 frames at 1/8 s
+REFERENCE_DIR = PROJECT3_IMAGES / "Reshoot_ISO200" / "Burst_125ths"   # Q16: 30 frames at 1/8 s
 # A car's lights are visible from APC_1149 and the car itself in APC_1150-1154 (Q19 follow-up).
 REFERENCE_EXCLUDE = {f"APC_{n}" for n in range(1149, 1155)}
 REFERENCE_OUTLIER = 3.0      # a frame scoring 3x the burst's median deviation is dropped as changed
@@ -1006,7 +1007,8 @@ def run_fusion(args, state):
     the same fusion with OpenCV's settings (no blur, no floor) against cv2.createMergeMertens on
     the bracket shrunk FUSION_CHECK_SCALE times per side (the known-good comparison).
 
-    Writes to <output>/fusion/: fused.png (8-bit, full size), fusion.png (figure), fusion_<crop>.png
+    Writes to <output>/fusion/: fused.png (8-bit, full size), fusion.png (figure), fusion_crops.png
+    (the same panels for the TONEMAP_CROPS only, no whole image: for the README), fusion_<crop>.png
     and compare_<crop>.png (Reinhard vs. fused) for each crop in TONEMAP_CROPS, fusion_weights.csv,
     fusion.txt (LaTeX), fusion_opencv.csv.
     """
@@ -1071,6 +1073,8 @@ def run_fusion(args, state):
     zr, zc, zh, zw = FUSION_ZOOM
     zoom = FUSION_ZOOM if zr + zh <= h and zc + zw <= w else (0, 0, min(h, 256), min(w, 256))
     hfig.plot_fusion(res, labels, zoom, out / "fusion.png", show=args.show)
+    crops_fig = hfig.plot_fusion_crops(res, labels, {n.replace("_", " "): c for n, c in TONEMAP_CROPS.items()},
+                                       out / "fusion_crops.png", show=args.show)
     reinhard = st.get("tonemap")
     if reinhard is None:
         reinhard = hdr.reinhard_global(st["rgb"], TONEMAP_KEY, TONEMAP_WHITE)["rgb"]
@@ -1090,7 +1094,7 @@ def run_fusion(args, state):
                                "show it best, blended band by band; more local contrast in the lights, but the "
                                "brightness order of distant areas is not kept.", show=args.show)
         written += [f"fusion_{name}.png", f"compare_{name}.png"]
-    report.say(f"Wrote {report.rel(out)}/: " + ", ".join(["fused.png", "fusion.png", *written, "fusion_weights.csv",
+    report.say(f"Wrote {report.rel(out)}/: " + ", ".join(["fused.png", "fusion.png", *(["fusion_crops.png"] if crops_fig else []), *written, "fusion_weights.csv",
                                                           "fusion.txt", "fusion_opencv.csv"]), indent=2, hang=4)
     return dict(fused=res["fused"], fusion_weights=wt, fusion_opencv=cv)
 

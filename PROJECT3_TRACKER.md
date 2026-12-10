@@ -191,7 +191,8 @@ finished and honestly evaluated beats an ambitious one at 60%.
    passes so one 12 MP frame is in memory at a time. 9a: each frame's share of the weight; 9b:
    against `cv2.createMergeMertens` at 1/4 size. `fusion.png` (largest weight, pixel by pixel,
    smoothed, band by band; ornament zoom row), `fused.png`, `fusion_<crop>.png`,
-   `compare_<crop>.png` (Reinhard vs. fused, for the README). Waiting on the real run.
+   `compare_<crop>.png` (Reinhard vs. fused) and `fusion_crops.png` (patch 022), for the README.
+   Waiting on the real run.
 10. ⬜ **[[Local tone mapping]]**: see "Order and gaps" below. Cheapest: the same `fuse` applied to
     virtual exposures made from the radiance map.
 11. ⬜ Compare outputs (part 7 plot, merged vs. fused), [[Speed measurement|speed]], the CLI,
@@ -832,6 +833,9 @@ share of green within 20 DN of that maximum, in the 3a table. Add it?
   settings it matches `cv2.createMergeMertens` (simulated: mean |diff| < 0.002, max < 0.02);
   the used weights keep the notebook's 1 px blur and 0.01 floor. 295 tests pass. Bracket and
   burst reshot for 7d (Q26), not yet organized.
+- 2026-12-10: Patch 022: `fusion_crops.png`, the four fusion panels (largest weight, pixel by
+  pixel, smoothed, band by band) for the ornament and ornament zoom only, no whole image, for the
+  README.
 
 ## Patch log
 
@@ -861,4 +865,5 @@ from the command line. Earlier patches all came out as `0001-...`.
 | 018  | Registration checks gate 7d; Fourier shift for the reference; registration figure                                                     | `70113ba`                  |
 | 019  | Global tone map (critical path 8): Reinhard on luminance, linear comparisons, check 8a                                                | `a9d4a1c` (018: `70113ba`) |
 | 020  | Ornament crop tone maps; fix the 0 / 0 warning in the merge variance                                                                  | `4e324ca`                  |
-| 021  | Mertens exposure fusion baseline (critical path 9), checked against OpenCV                                                            | this patch                 |
+| 021  | Mertens exposure fusion baseline (critical path 9), checked against OpenCV                                                            | `8254ddd`                  |
+| 022  | `fusion_crops.png`: fusion.png's panels for the ornament crops only (README)                                                          | this patch                 |
