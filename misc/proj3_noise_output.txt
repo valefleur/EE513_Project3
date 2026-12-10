@@ -148,22 +148,14 @@ all images from the same camera: ('iPhone 16 Pro Max back camera 6.765mm f/1.78'
       (std), 1.40 DN (MAD). Registered to the merge's frame by (-122.87, +11.78) px against the
       1/8 s frame. Score: the frame's mean |difference| from the burst median over the median
       of those; above 3 the frame is dropped as changed (a light, something moving).
-
-  CHECK 7d -- merge x 1/8 s vs. the reference, green, per band (95% CI)
-  =====================================================================
-    band          ref DN    bias %            noise % [95% CI]  model %         ratio [95% CI]  ref %
-    ------------  ------  --------  --------------------------  -------  ---------------------  -----
-    darkest 25%       21   +790.84  6469.35 [3088.31,10139.21]    75.25   85.97 [43.90,115.75]   3.70
-    25-50%            35  +1010.77   6693.67 [3830.78,7737.17]    61.83  108.27 [60.02,117.40]   2.73
-    50-75%            53   +433.22   5583.45 [3129.79,6455.27]    59.02   94.61 [57.74,112.32]   2.14
-    75-99%           184   +556.47   4491.14 [3172.38,5599.58]    39.06  114.97 [86.12,118.92]   1.23
-    brightest 1%   1,786    -42.75      455.96 [132.21,745.06]    10.93    41.70 [25.20,81.21]   0.54
-  bias: the merge's brightness against the reference (an exposure-time or linearity error; its
-      CI is in reference_check.csv). noise: the sd of (merge - reference) after removing the
-      bias and the reference's own noise, per pixel, relative to the signal. model: the noise
-      model's sd (merge_radiance). ref: the reference's own residual noise. ratio = noise /
-      model: near 1 = the noise model holds; above 1 = errors it does not hold (alignment,
-      motion, processing). Bands: quartiles of the reference brightness; blocks near clipping,
-      under 10 e- or within 131 px of the edge left out. CIs: bootstrap over 32 x 32 tiles.
+    registration check                         value            limit  pass
+    ------------------------------  ----------------  ---------------  ----
+    phase corr. - cross-corr. (px)  -187.59, -199.01              0.5    NO
+    quadrant spread (px)                       81.83              1.0    NO
+    smoothed RMS before / after      1.0253 / 0.8334  after <= before   yes
+  The reference does not line up with the merge, so 7d would compare different parts of the
+      scene (biases of hundreds of percent, noise far above the model). 7d skipped. See
+      output/project3/noise/reference_registration.png: a reframed tripod, a rotation or a
+      changed scene each fail a different check above.
   Wrote output/project3/noise/: dynamic_range.csv/.txt, usable.csv, reference_frames.csv,
-      reference_check.csv/.txt, noise.png
+      reference_registration.csv/.png, noise.png (panel b empty)

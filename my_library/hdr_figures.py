@@ -13,6 +13,7 @@ import matplotlib.pyplot as plt
 from matplotlib.patches import Rectangle
 import numpy as np
 
+import my_library.burst as bu
 import my_library.burst_figures as bf
 import my_library.hdr as hdr
 import psu_imaging as psu   # Prof. James McNames: plot colors
@@ -533,6 +534,40 @@ def plot_noise_dr(times, K, c_dn2, span_dn, dr, cmp_, path, show=False):
                   "frame's. (b) Per band of brightness, the merge's actual noise (its difference from a many-frame "
                   "tripod average, with the average's own noise and any brightness bias removed) next to what the "
                   "noise model predicts; above the prediction means errors the model does not hold.")
+    fig.tight_layout(rect=(0, 0.1, 1, 1))
+    fig.savefig(path, dpi=130)
+    if show:
+        plt.show()
+    plt.close(fig)
+    return path
+
+
+def plot_reference_registration(img_a, img_b, reg, path, show=False):
+    """Three panels to judge the reference's registration by eye: merge frame, shifted reference, difference.
+
+    img_a, img_b are common_range_pair's log images (merge frame, reference); img_b is moved by
+    (reg["dx"], reg["dy"]) with burst.undo_shift. If the registration is right the difference is
+    flat grey noise; edges that show twice, or the whole scene, mean the images do not line up.
+    """
+    b = bu.undo_shift(img_b, reg["dx"], reg["dy"])
+    d = b - img_a
+    lim = float(np.nanpercentile(np.abs(d), 99)) or 1.0
+    lo, hi = np.percentile(img_a, [0.5, 99.5])
+    fig, ax = plt.subplots(1, 3, figsize=(13, 4.6))
+    ax[0].imshow(img_a, cmap="gray", vmin=lo, vmax=hi)
+    ax[1].imshow(b, cmap="gray", vmin=lo, vmax=hi)
+    ax[2].imshow(d, cmap="RdBu_r", vmin=-lim, vmax=lim)
+    titles = ["(a) merge's frame", f"(b) reference moved by ({reg['dx']:+.2f}, {reg['dy']:+.2f}) px",
+              "(c) (b) - (a), log light"]
+    for a, ttl in zip(ax, titles):
+        a.set_title(ttl, fontsize=10)
+        a.set_axis_off()
+    verdict = "passes" if reg["ok"] else "FAILS"
+    _caption(fig, f"Registration of the tripod reference to the merge {verdict} its checks: estimators agree "
+                  f"within {max(abs(reg['pc_dx'] - reg['dx']), abs(reg['pc_dy'] - reg['dy'])):.2f} px, quadrants "
+                  f"within {reg['quad_spread_px']:.2f} px, smoothed RMS {reg['rms_before']:.4f} before and "
+                  f"{reg['rms_after']:.4f} after. Both images are clamped to their common light range and logged. "
+                  "Lined up, (c) is flat noise; edges drawn twice or a whole second scene mean they are not.")
     fig.tight_layout(rect=(0, 0.1, 1, 1))
     fig.savefig(path, dpi=130)
     if show:

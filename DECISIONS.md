@@ -797,6 +797,17 @@ figure `hdr_figures.plot_noise_dr`.
   the CI holds the estimate and is narrow; `compare_to_reference` recovers an injected 3% bias (±0.15%)
   and a noise ratio of 1; the outlier score flags a frame with a passing light; end to end on a
   simulated scene: bias ≤ 1.6%, measured / model 0.84–1.08 per band.
+- **Found (patch 017 run):** 7d read biases of +430 to +1010% and noise 50–100x the model. The
+  reference had been registered at (−122.87, +11.78) px with nothing checking that it lined up, so
+  the bands compared different parts of the scene; the large model % (up to 75%) came from
+  bright pixels near the lights landing in "dark" reference bands. The simulated test had used a
+  zero shift, so neither a false peak nor a sign error could show.
+- **Decided (patch 018):** `hdr.register_reference` must pass three checks or 7d is skipped:
+  phase correlation within 0.5 px of cross-correlation, quadrant shifts within 1 px (no rotation,
+  zoom or reframing), and the smoothed RMS no worse after the shift. `reference_registration.png`
+  shows the pair and the difference. The end-to-end test now moves the reference by (6.4, −3.2) px
+  and a second test rotates it 4°. The reference is moved with the Fourier (all-pass) shift: a
+  bilinear one blurred it and biased the darkest simulated band by −2.9%.
 - **Open questions:** the merge's frame-consistency chi (RMS 1.3–4.0, short frames worst; Part 3)
   says the frames disagree beyond the model. 7d on real data shows whether that is noise the
   model misses (ratio above 1) or a bias (bias column).

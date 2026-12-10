@@ -764,12 +764,14 @@ def test_sample_step_writes_only_the_crops_and_a_preview_outside_the_sample(monk
 
 
 def test_noise_step_with_a_reference_burst_end_to_end(monkeypatch, tmp_path, capsys):
-    """Bracket and an 8-frame reference at 1/8 s from the same simulated scene; two reference frames
-    carry a passing light: one is dropped by name, the other must be found and dropped as changed."""
+    """Bracket and an 8-frame reference at 1/8 s from the same simulated scene, the tripod moved
+    (6.4, -3.2) px between them; two reference frames carry a passing light: one is dropped by
+    name, the other must be found and dropped as changed. The shift tests the registration's sign:
+    applied the wrong way it would leave the reference 2x off and the bias large."""
     planes, frames = focus_bracket()
     fake_bracket(monkeypatch, planes, list(frames["exposure_s"]))
     rng = np.random.default_rng(33)
-    L = np.stack([textured_light()] * 4)
+    L = np.stack([hdr.bu.fourier_shift_image(textured_light(), 6.4, -3.2)] * 4)
     ref = {f"APC_{1140 + k}.dng": psu.expose_and_digitize(L, rng, exposure=0.125).astype(np.uint16) for k in range(8)}
     for name in ("APC_1143.dng", "APC_1146.dng"):
         ref[name][:, 100:140, 10:50] = np.minimum(ref[name][:, 100:140, 10:50] + 600, psu.WHITE_LEVEL)
@@ -785,14 +787,68 @@ def test_noise_step_with_a_reference_burst_end_to_end(monkeypatch, tmp_path, cap
     assert project3.main(["--noise", "--output", str(tmp_path), "--bracket-dir", "x"]) == 0
     out = tmp_path / "noise"
     for name in ("dynamic_range.csv", "dynamic_range.txt", "usable.csv", "reference_frames.csv",
-                 "reference_check.csv", "reference_check.txt", "noise.png"):
+                 "reference_check.csv", "reference_check.txt", "reference_registration.png", "noise.png"):
         assert (out / name).stat().st_size > 0, name
     flags = pd.read_csv(out / "reference_frames.csv").set_index("file")["flag"].fillna("")
     assert flags["APC_1143.dng"] == "dropped (car)" and flags["APC_1146.dng"] == "dropped (changed)"
     assert (flags.drop(["APC_1143.dng", "APC_1146.dng"]) == "").all()
     dr = pd.read_csv(out / "dynamic_range.csv")
     assert (dr["merged"] > dr["single"] + 7).all()                  # 2^-8 .. 1 s: at least the 8-stop ratio
+    reg = pd.read_csv(out / "reference_registration.csv").iloc[0]
+    assert reg["ok"] and abs(reg["dx"] - 6.4) < 0.3 and abs(reg["dy"] + 3.2) < 0.3
     chk = pd.read_csv(out / "reference_check.csv")
     assert len(chk) >= 3 and (chk["bias_pct"].abs() < 2).all()
     printed = capsys.readouterr().out.splitlines()
     assert max(len(line) for line in printed) <= 95, max(printed, key=len)
+
+
+def _random_scene(seed, n=256):
+    """Smooth random log-light image, no repeating pattern (so a correlation has one true peak)."""
+    rng = np.random.default_rng(seed)
+    return cv2.GaussianBlur(rng.normal(0, 1, (n, n)).astype(np.float32), (0, 0), 3) * 20
+
+
+def _rotate(img, deg):
+    h, w = img.shape
+    M = cv2.getRotationMatrix2D((w / 2, h / 2), deg, 1.0)
+    return cv2.warpAffine(img, M, (w, h), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REFLECT)
+
+
+def test_register_reference_recovers_a_shift_and_rejects_a_rotated_or_different_scene():
+    a = _random_scene(1)
+    b = hdr.bu.fourier_shift_image(a, 20.3, -7.6)       # content moved right 20.3, up 7.6
+    r = hdr.register_reference(a, b)
+    assert r["ok"] and abs(r["dx"] - 20.3) < 0.2 and abs(r["dy"] + 7.6) < 0.2
+    assert r["rms_after"] < 0.3 * r["rms_before"]
+    rot = hdr.register_reference(a, _rotate(b, 4.0))
+    assert not rot["ok"] and not rot["rigid"]
+    other = hdr.register_reference(a, _random_scene(2))
+    assert not other["ok"]
+
+
+def test_noise_step_skips_the_comparison_when_the_reference_does_not_line_up(monkeypatch, tmp_path, capsys):
+    """Reference burst of the same scene rotated 4 degrees (a reframed tripod): 7d must be skipped,
+    with the failed check reported, instead of printing biases of hundreds of percent."""
+    planes, frames = focus_bracket()
+    fake_bracket(monkeypatch, planes, list(frames["exposure_s"]))
+    rng = np.random.default_rng(34)
+    L = np.stack([_rotate(textured_light().astype(np.float32), 4.0)] * 4)
+    ref = {f"APC_{1140 + k}.dng": psu.expose_and_digitize(L, rng, exposure=0.125).astype(np.uint16) for k in range(4)}
+    names = [frames["file"][i] for i in range(len(frames))]
+    by_name = {n: (planes[i], frames["exposure_s"][i]) for i, n in enumerate(names)}
+    by_name.update({n: (p, 0.125) for n, p in ref.items()})
+    monkeypatch.setattr(project3.meta, "get_image_paths", lambda d: list(ref) if "Bursts" in str(d) else names)
+    monkeypatch.setattr(hdr.meta, "raw_metadata", lambda p: pd.Series(
+        dict(exposure_s=by_name[p][1], iso=200, white_level=psu.WHITE_LEVEL)))
+    monkeypatch.setattr(hdr.bu, "load_rggb_planes_dn", lambda p: (by_name[p][0], "RGGB"))
+    monkeypatch.setattr(project3, "REFERENCE_EXCLUDE", set())
+    monkeypatch.setattr(project3, "DR_DRAWS", 50)
+    assert project3.main(["--noise", "--output", str(tmp_path), "--bracket-dir", "x"]) == 0
+    out = tmp_path / "noise"
+    assert not pd.read_csv(out / "reference_registration.csv")["ok"].iloc[0]
+    assert not (out / "reference_check.csv").exists()
+    for name in ("dynamic_range.txt", "reference_registration.png", "noise.png"):
+        assert (out / name).stat().st_size > 0, name
+    printed = capsys.readouterr().out
+    assert "7d skipped" in printed
+    assert max(len(line) for line in printed.splitlines()) <= 95

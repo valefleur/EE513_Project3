@@ -740,6 +740,15 @@ def run_noise(args, state):
                "at SNR >= 1. This is what the bracket can record; the scene uses less (7b).", indent=2, hang=4)
     dr = pd.DataFrame(dr_rows)
     dr.to_csv(out / "dynamic_range.csv", index=False)
+    lf.generate_table([[f"SNR $\\geq$ {r['snr']}" for r in dr_rows],
+                       [f"{r['single']:.2f} [{r['single_lo']:.2f}, {r['single_hi']:.2f}]" for r in dr_rows],
+                       [f"{r['merged']:.2f} [{r['merged_lo']:.2f}, {r['merged_hi']:.2f}]" for r in dr_rows],
+                       [f"{r['gain']:.2f} [{r['gain_lo']:.2f}, {r['gain_hi']:.2f}]" for r in dr_rows]],
+                      ["Floor", "One frame (stops)", "Merged (stops)", "Gain (stops)"],
+                      caption=f"Dynamic range at ISO {st['iso']}: one frame (Project 1's photon-transfer method) and "
+                              f"the inverse-variance merge of the {len(t)}-frame bracket. 95\\% intervals from the "
+                              "fit errors of $K$ and the read noise.",
+                      output_path=out / "dynamic_range.txt", VERBOSE=False, align="lccc", label="tab:dynamic_range")
 
     # 7b: usable share of the scene
     var_g = merged["var"][1]
@@ -766,13 +775,6 @@ def run_noise(args, state):
     paths = meta.get_image_paths(args.reference_dir)
     if not paths:
         report.say(f"No reference burst in {report.rel(args.reference_dir)}: 7c and 7d skipped.", indent=2, hang=4)
-        lf.generate_table([[f"SNR $\\geq$ {r['snr']}" for r in dr_rows],
-                           [f"{r['single']:.2f} [{r['single_lo']:.2f}, {r['single_hi']:.2f}]" for r in dr_rows],
-                           [f"{r['merged']:.2f} [{r['merged_lo']:.2f}, {r['merged_hi']:.2f}]" for r in dr_rows],
-                           [f"{r['gain']:.2f}" for r in dr_rows]],
-                          ["Floor", "One frame (stops)", "Merged (stops)", "Gain (stops)"],
-                          caption="Dynamic range at ISO 200.", output_path=out / "dynamic_range.txt", VERBOSE=False,
-                          align="lccc", label="tab:dynamic_range")
         return dict(dynamic_range=dr)
     check_lens(paths, args.expected_lens)
     scores = hdr.burst_outlier_scores(paths, black)
@@ -793,7 +795,9 @@ def run_noise(args, state):
     j_ref = int(np.argmin(np.abs(np.log(t / t_ref))))
     a, b, _ = hdr.common_range_pair(st["aligned"][j_ref], ref["mean"].astype(np.float32), t[j_ref], t_ref,
                                     black, levels, K)
-    dx, dy = hdr.cross_correlation_shift(a, b)
+    reg = hdr.register_reference(a, b)
+    dx, dy = reg["dx"], reg["dy"]
+    hfig.plot_reference_registration(a, b, reg, out / "reference_registration.png")
     report.say(f"{ref['n']} frames averaged ({int(scores['flag'].eq('dropped (car)').sum())} dropped for the car, "
                f"{int(changed.sum())} more because they differ from the burst); burst shifts up to "
                f"{np.abs(ref['shifts']).max():.2f} px. Residual noise of the reference (even/odd halves, green): "
@@ -802,8 +806,28 @@ def run_noise(args, state):
                "frame's mean |difference| from the burst median over the median of those; above "
                f"{REFERENCE_OUTLIER:g} the frame is dropped as changed (a light, something moving).",
                indent=2, hang=4)
-    R4 = np.stack([bu.undo_shift(pl.astype(np.float32), dx, dy) for pl in ref["mean"]]) - black.reshape(4, 1, 1)
-    D4 = np.stack([bu.undo_shift((ev - od).astype(np.float32), dx, dy)
+    report.table(["registration check", "value", "limit", "pass"],
+                 [["phase corr. - cross-corr. (px)",
+                   f"{reg['pc_dx'] - dx:+.2f}, {reg['pc_dy'] - dy:+.2f}", "0.5", "yes" if reg["agree"] else "NO"],
+                  ["quadrant spread (px)", f"{reg['quad_spread_px']:.2f}", "1.0", "yes" if reg["rigid"] else "NO"],
+                  ["smoothed RMS before / after", f"{reg['rms_before']:.4f} / {reg['rms_after']:.4f}",
+                   "after <= before", "yes" if reg["improves"] else "NO"]])
+    pd.DataFrame([reg]).to_csv(out / "reference_registration.csv", index=False)
+    if not reg["ok"]:
+        report.say("The reference does not line up with the merge, so 7d would compare different parts of the "
+                   "scene (biases of hundreds of percent, noise far above the model). 7d skipped. See "
+                   f"{report.rel(out / 'reference_registration.png')}: a reframed tripod, a rotation or a "
+                   "changed scene each fail a different check above.", indent=2, hang=4)
+        scores.to_csv(out / "reference_frames.csv", index=False)
+        hfig.plot_noise_dr(t, K, c, span, dr, None, out / "noise.png", show=args.show)
+        report.say(f"Wrote {report.rel(out)}/: dynamic_range.csv/.txt, usable.csv, reference_frames.csv, "
+                   "reference_registration.csv/.png, noise.png (panel b empty)", indent=2, hang=4)
+        return dict(dynamic_range=dr, registration=reg)
+    # Fourier (all-pass) shift: a bilinear one blurs the reference, which lifts the dark side of
+    # every edge (simulated: -2.9% bias in the darkest band) and lowers its noise below the truth.
+    R4 = np.stack([bu.undo_shift(pl.astype(np.float32), dx, dy, bu.FOURIER) for pl in ref["mean"]]) \
+        - black.reshape(4, 1, 1)
+    D4 = np.stack([bu.undo_shift((ev - od).astype(np.float32), dx, dy, bu.FOURIER)
                    for ev, od in zip(ref["mean_even"], ref["mean_odd"])])
     # Green = mean of G1 and G2, whose noise is correlated (G1G2_RHO): the half-split difference is
     # taken on the mean itself, which includes the correlation; the prediction is scaled by 1 + rho.
@@ -836,15 +860,6 @@ def run_noise(args, state):
                "bootstrap over 32 x 32 tiles.", indent=2, hang=4)
     scores.to_csv(out / "reference_frames.csv", index=False)
     cmp_.to_csv(out / "reference_check.csv", index=False)
-    lf.generate_table([[f"SNR $\\geq$ {r['snr']}" for r in dr_rows],
-                       [f"{r['single']:.2f} [{r['single_lo']:.2f}, {r['single_hi']:.2f}]" for r in dr_rows],
-                       [f"{r['merged']:.2f} [{r['merged_lo']:.2f}, {r['merged_hi']:.2f}]" for r in dr_rows],
-                       [f"{r['gain']:.2f} [{r['gain_lo']:.2f}, {r['gain_hi']:.2f}]" for r in dr_rows]],
-                      ["Floor", "One frame (stops)", "Merged (stops)", "Gain (stops)"],
-                      caption=f"Dynamic range at ISO {st['iso']}: one frame (Project 1's photon-transfer method) and "
-                              f"the inverse-variance merge of the {len(t)}-frame bracket. 95\\% intervals from the "
-                              "fit errors of $K$ and the read noise.",
-                      output_path=out / "dynamic_range.txt", VERBOSE=False, align="lccc", label="tab:dynamic_range")
     lf.generate_table([cmp_["band"].tolist(), [f"{x:,.0f}" for x in cmp_["mean_dn"]],
                        [f"{a:+.2f} [{b:+.2f}, {c:+.2f}]" for a, b, c in zip(cmp_.bias_pct, cmp_.bias_lo, cmp_.bias_hi)],
                        [f"{a:.2f} [{b:.2f}, {c:.2f}]" for a, b, c in zip(cmp_.measured_pct, cmp_.measured_lo, cmp_.measured_hi)],
@@ -859,8 +874,8 @@ def run_noise(args, state):
                       output_path=out / "reference_check.txt", VERBOSE=False, align="lrccccc", label="tab:reference")
     hfig.plot_noise_dr(t, K, c, span, dr, cmp_, out / "noise.png", show=args.show)
     report.say(f"Wrote {report.rel(out)}/: dynamic_range.csv/.txt, usable.csv, reference_frames.csv, "
-               "reference_check.csv/.txt, noise.png", indent=2, hang=4)
-    return dict(dynamic_range=dr, reference_check=cmp_)
+               "reference_check.csv/.txt, reference_registration.csv/.png, noise.png", indent=2, hang=4)
+    return dict(dynamic_range=dr, reference_check=cmp_, registration=reg)
 
 
 PARTS = {"bracket": run_bracket, "linearity": run_linearity, "crops": run_crops, "align": run_align,

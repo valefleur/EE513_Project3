@@ -670,6 +670,44 @@ def rotation_from_quadrants(img_a, img_b):
     return float(np.degrees((theta_x + theta_y) / 2)), float(np.ptp(shifts, axis=0).max())
 
 
+def register_reference(img_a, img_b, max_disagree=0.5, max_spread=1.0):
+    """Shift of a reference image (img_b) onto a merge frame (img_a), and whether to trust it.
+
+    The shift is cross_correlation_shift. Three checks, each able to catch a false peak:
+        agree   : |phase correlation (burst.estimate_shift) - cross-correlation| <= max_disagree px
+                  on both axes; two estimators that weight frequencies differently rarely share
+                  a false peak.
+        rigid   : the four quadrants' shifts differ by <= max_spread px (rotation_from_quadrants);
+                  a reframed, rotated or zoomed scene does not move as one piece.
+        improves: the smoothed RMS difference after undoing the shift is no larger than before
+                  (burst.alignment_residuals); a wrong shift makes the pair match worse.
+    ok = all three. For the bracket's one-stop pairs (check 5a) the estimators agreed within
+    0.19 px and the quadrants within a fraction of a pixel.
+
+    Parameters
+    ----------
+    img_a, img_b : (h, w) float images of the same scene (common_range_pair output).
+    max_disagree, max_spread : pixels.
+
+    Returns
+    -------
+    dict: dx, dy, pc_dx, pc_dy, rot_deg, quad_spread_px, rms_before, rms_after, agree, rigid,
+    improves, ok.
+    """
+    dx, dy = cross_correlation_shift(img_a, img_b)
+    pc_dx, pc_dy, _ = bu.estimate_shift(img_a, img_b)
+    rot, spread = rotation_from_quadrants(img_a, img_b)
+    pair = np.stack([img_a, img_b])
+    before = float(bu.alignment_residuals(pair, np.zeros((2, 2)))[1])
+    after = float(bu.alignment_residuals(pair, np.array([[0.0, 0.0], [dx, dy]]))[1])
+    r = dict(dx=dx, dy=dy, pc_dx=float(pc_dx), pc_dy=float(pc_dy), rot_deg=rot, quad_spread_px=spread,
+             rms_before=before, rms_after=after,
+             agree=bool(max(abs(pc_dx - dx), abs(pc_dy - dy)) <= max_disagree),
+             rigid=bool(spread <= max_spread), improves=bool(after <= before))
+    r["ok"] = r["agree"] and r["rigid"] and r["improves"]
+    return r
+
+
 def bracket_shifts(planes, frames, black, levels, K, ref_index):
     """Translation of every frame of a bracket relative to a reference frame, by chaining neighbors.
 

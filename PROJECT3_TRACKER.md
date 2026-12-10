@@ -775,6 +775,12 @@ share of green within 20 DN of that maximum, in the 3a table. Add it?
 - 2026-12-10: Patch 017: noise and dynamic range (critical path 7), `--noise`,
   `--reference-dir`. Car frames 1149–1154 dropped by name (Q16); other changed frames dropped by
   score. 284 tests pass, warnings as errors. Waiting on the real-data run.
+- 2026-12-10: Patch 017 run (`misc/proj3_noise_output.txt`): DR as computed. 7d nonsense (bias
+  +430 to +1010%, noise 4,500–6,700%, ratio about 100): the reference was registered at
+  (−122.87, +11.78) px with no check that it lined up. Patch 018: three registration checks
+  (two estimators agree, quadrants move together, the match improves) gate 7d, plus
+  `reference_registration.png` to judge by eye; the reference is shifted with the all-pass Fourier
+  shift (bilinear gave −2.9% bias in the darkest simulated band). 286 tests pass.
 
 ## Patch log
 
@@ -800,4 +806,5 @@ from the command line. Earlier patches all came out as `0001-...`.
 | 014  | Bracket alignment (critical path 5): chained cross-correlation, rotation check                                                        | `7d01a93`                 |
 | 015  | Color radiance map (critical path 6): inverse-variance merge, consistency check, `radiance.hdr`                                       | `f869c5e`                 |
 | 016  | Committed sample crops (`--sample`), preview kept out of git                                                                          | `a3a2ec6`                 |
-| 017  | Noise and dynamic range (critical path 7): merged SNR, DR with CIs, reference burst comparison                                        | this patch                |
+| 017  | Noise and dynamic range (critical path 7): merged SNR, DR with CIs, reference burst comparison                                        | `fa8ba23`                 |
+| 018  | Registration checks gate 7d; Fourier shift for the reference; registration figure                                                    | this patch                |
