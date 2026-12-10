@@ -957,6 +957,10 @@ share of green within 20 DN of that maximum, in the 3a table. Add it?
   crop, no speed measurement, one tone map (comparison optional), minimize binaries, separate
   repo. Speed, both tone maps and their comparison, extra failure windows and the test suite are
   now above spec. Capture log done (`misc/capture_log.txt`). New Q28 (which sample to commit).
+- 2026-12-10: Patch 034 (review point 4): the inverse-variance weights are now one set per frame,
+  from the block's green, shared by R, G and B, as the docstring and Q5 intended; each plane's
+  predicted noise still uses its own variance. Effect small (old tint at most 0.1-0.6% of R:G for
+  1-5% exposure errors). 314 tests pass. Open from the review: point 3 (short frames read high).
 
 ## Patch log
 
@@ -996,5 +1000,6 @@ from the command line. Earlier patches all came out as `0001-...`.
 | 028  | `--compare` (11c): results table, the four outputs side by side (part 7), failure windows, chi map                                  | `2b142ad`                 |
 | 029  | Tracker: status and results after the reshoot runs                                                                                    | pending                    |
 | 030  | `11c_compare_crops.png`, `11c_chi_map_crop.png`: the compare and chi map figures without the whole frame                              | `a668ac0`                  |
-| 031  | 7e guards against the measured local residual (`hdr.residual_shift_field`, 7c grid); 7f control: one frame vs. the reference | pending                    |
-| 032  | Alignment reference = the frame carrying the merge; 6b/7b noise as recorded; 7f frame Fourier-shifted | this patch (on 031)        |
+| 031  | 7e guards against the measured local residual (`hdr.residual_shift_field`, 7c grid); 7f control: one frame vs. the reference | `1ce167d`                  |
+| 032  | Alignment reference = the frame carrying the merge; 6b/7b noise as recorded; 7f frame Fourier-shifted | `3ce3daf`                  |
+| 034  | Merge weights shared by the four planes, from green (review point 4, Q5) | this patch |

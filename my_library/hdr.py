@@ -886,7 +886,7 @@ def merge_radiance(aligned, frames, black, levels, clipped, K, read_e, method="i
         Ê = sum_j w_j z_j / sum_j w_j Δt_j,
     over the frames where the block is not clipped (w_j = 0 there). Two weightings:
       "notebook"          w_j = taper_j: notebook A's sum z / sum Δt, with merge_taper at the top.
-      "inverse_variance"  w_j = taper_j Δt_j / var_j, var_j = K Ê0 Δt_j + (K read_e)^2 + 1/12:
+      "inverse_variance"  w_j = taper_j Δt_j / var_j, var_j = K Ê0_G Δt_j + (K read_e)^2 + 1/12:
                           each frame's estimate z_j / Δt_j weighted by 1 / its variance
                           (Δt_j^2 / var_j), the minimum-variance unbiased combination. With shot
                           noise alone var_j is proportional to Δt_j and this IS the notebook
@@ -895,8 +895,17 @@ def merge_radiance(aligned, frames, black, levels, clipped, K, read_e, method="i
                           the weights do not depend on each frame's own noisy value (which would
                           bias the result low).
     The same weights are used for all four planes of a block, so the color does not shift
-    between frames (tracker Q5). Variance of the merge, per plane:
-        var(Ê) = sum_j w_j^2 var_j / (sum_j w_j Δt_j)^2,   var_j from that plane's own Ê0.
+    between frames (tracker Q5): with one weight per frame, a frame that reads a factor (1 + e_j)
+    off in every plane (an exposure-time error) scales R, G and B of the merge alike, and the
+    ratios R:G:B stay exact. Weights computed per plane would mix those errors differently per
+    plane and tint the result (simulated, R at a quarter of green: up to 0.13% for +/- 1% errors,
+    0.6% for +/- 5%; small, but not exact). So var_j in the weights comes from the block's green, Ê0_G =
+    (Ê0_G1 + Ê0_G2) / 2 (most light, best SNR). For R and B this is not quite the minimum
+    variance: at a quarter of green's level, across this bracket's 14 doubling exposures, their
+    variance is at most 3.6% (sd 1.8%) above the per-plane optimum, under 1% at half.
+    Variance of the merge, per plane:
+        var(Ê_c) = sum_j w_j^2 var_jc / (sum_j w_j Δt_j)^2,   var_jc from plane c's own Ê0,
+    since the weights are shared but each plane's noise is its own.
     Where every frame is clipped (or has weight 0), Ê is the shortest frame's z / Δt, a lower
     bound (notebook A), and `ok` is False.
 
@@ -936,10 +945,17 @@ def merge_radiance(aligned, frames, black, levels, clipped, K, read_e, method="i
     scale = np.ones(len(t)) if var_scale is None else np.asarray(var_scale, float)
 
     def frame_var(j):
+        """(4, h, w): each plane's own variance in frame j, for the merge's predicted noise."""
         return scale[j] * (K * np.clip(E0, 0, None) * t[j] + read2)
 
+    E0_g = np.clip((E0[1] + E0[2]) / 2, 0, None)
+
+    def weight_var(j):
+        """(h, w): frame j's variance on the block's green, shared by all four planes' weights."""
+        return scale[j] * (K * E0_g * t[j] + read2)
+
     if method == "inverse_variance":
-        weight = lambda j, z: tapers[j][None] * t[j] / frame_var(j)
+        weight = lambda j, z: (tapers[j] * t[j] / weight_var(j))[None] * np.ones((4, 1, 1))
     elif method == "notebook":
         weight = lambda j, z: tapers[j][None] * np.ones((4, 1, 1))
     else:

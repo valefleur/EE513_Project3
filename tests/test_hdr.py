@@ -477,6 +477,55 @@ def test_alignment_reference_is_the_longest_unclipped_frame_on_the_most_blocks()
     assert hdr.alignment_reference(c) == 1
 
 
+def _dim_colored_bracket(seed=51, n=10):
+    """Flat light with R at 0.25x and B at 0.5x green, dim enough that read noise matters, and each
+    frame off by its own factor (1 + e_j), e_j within +/- 5% (an exposure-time error), no noise."""
+    times = np.array([2.0 ** -k for k in range(n - 1, -1, -1)])
+    E = np.array([5.0, 20.0, 20.0, 10.0])                       # DN/s above black: R, G1, G2, B
+    err = 1 + np.random.default_rng(seed).uniform(-0.05, 0.05, n)
+    planes = np.stack([BLACK4[0] + (E * t * e)[:, None, None] * np.ones((4, 6, 6)) for t, e in zip(times, err)])
+    return planes, times, E
+
+
+def test_merge_weights_are_shared_by_the_four_planes_so_exposure_errors_keep_the_color():
+    """One weight per frame: whatever each frame's error, R:G and B:G of the merge are exact. Weights
+    computed per plane (written out here: the pre-patch-034 behavior) tint the result, if only a
+    little: 0.09% here, at most 0.6% for +/- 5% errors across 0.5-5000 DN/s."""
+    planes, times, E = _dim_colored_bracket()
+    none = np.zeros((len(times), 6, 6), bool)
+    m = hdr.merge_radiance(planes, frames_table(times), BLACK4, np.full(4, float(psu.WHITE_LEVEL)), none,
+                           GAIN, psu.READ_NOISE)
+    G = (m["E"][1] + m["E"][2]) / 2
+    assert np.allclose(m["E"][0] / G, 0.25, rtol=1e-5) and np.allclose(m["E"][3] / G, 0.5, rtol=1e-5)
+    c = (GAIN * psu.READ_NOISE) ** 2 + 1 / 12
+    z = planes - BLACK4[0]
+    per_plane = []
+    for p_ in range(4):                                         # weights from each plane's own E0
+        E0 = z[:, p_].sum(axis=0) / times.sum()
+        w = times[:, None, None] / (GAIN * E0 * times[:, None, None] + c)
+        per_plane.append((w * z[:, p_]).sum(axis=0) / (w * times[:, None, None]).sum(axis=0))
+    tint = per_plane[0] / ((per_plane[1] + per_plane[2]) / 2)
+    assert np.abs(tint / 0.25 - 1).max() > 3e-4                 # small (0.09% here) but not exact
+
+
+def test_merge_variance_per_plane_uses_shared_weights_and_costs_red_little():
+    """var(Ê_c) = sum w_j^2 var_jc / (sum w_j dt_j)^2 with green's weights and plane c's own
+    variance; for red (a quarter of green) within 4% of the per-plane minimum."""
+    planes, times, E = _dim_colored_bracket()
+    planes = np.stack([BLACK4[0] + E[:, None, None] * t * np.ones((4, 6, 6)) for t in times])   # no errors
+    none = np.zeros((len(times), 6, 6), bool)
+    m = hdr.merge_radiance(planes, frames_table(times), BLACK4, np.full(4, float(psu.WHITE_LEVEL)), none,
+                           GAIN, psu.READ_NOISE)
+    c = (GAIN * psu.READ_NOISE) ** 2 + 1 / 12
+    w = times / (GAIN * E[1] * times + c)
+    for p_ in range(4):
+        v = GAIN * E[p_] * times + c
+        want = np.sum(w ** 2 * v) / np.sum(w * times) ** 2
+        assert np.allclose(m["var"][p_], want, rtol=1e-4)
+    opt_red = 1 / np.sum(times ** 2 / (GAIN * E[0] * times + c))
+    assert 1.0 <= m["var"][0].mean() / opt_red < 1.04
+
+
 def test_merged_noise_as_recorded_is_merging_alone():
     """Flat light, every frame unclipped: the inverse-variance merge's predicted variance is exactly
     1 / sum dt^2 / (K E dt + c), the best frame's (K E dt_max + c) / dt_max^2; with the resampling

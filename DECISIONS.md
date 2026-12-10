@@ -716,6 +716,21 @@ cross_correlation_shift, rotation_from_quadrants, bracket_shifts, alignment_refe
   blocks, and changes when it clips; the as-recorded merged variance equals 1 / Σ Δt²/(K E Δt + c)
   on a flat field (within 0.2%) and is below the best frame's; end to end, the frame with the
   largest weight share has shift (0, 0), and after-resampling noise ≤ as recorded < best frame.
+- **Decided (patch 034): one set of weights for all four planes, from green.** The docstring and
+  Q5 said the weights were shared, but the inverse-variance weights used each plane's own Ê0, so
+  R, G and B weighted the frames differently. With one weight per frame, a frame off by
+  (1 + e_j) in every plane (an exposure-time error; the short frames read high, Part 6) scales
+  R, G and B of the merge alike and R:G:B stay exact; per-plane weights mix the errors
+  differently and tint the result. The weights' variance now comes from the block's green Ê0,
+  (Ê0_G1 + Ê0_G2) / 2. Each plane's predicted variance still uses its own noise:
+  var(Ê_c) = Σ w_j² var_jc / (Σ w_j Δt_j)².
+- **Size, honestly:** small. Simulated, R at a quarter of green across 0.5–5000 DN/s, the old
+  per-plane weights tinted R:G by at most 0.13% for ±1% exposure errors, 0.32% for ±3%, 0.58% for
+  ±5%. The cost of sharing: R and B at a quarter of green have up to 3.6% more variance (1.8% sd)
+  than their per-plane optimum, under 1% at half.
+- **Verification (tested, patch 034):** with ±5% per-frame errors, R:G and B:G of the merge are
+  exact to 1e-5 (per-plane weights, written out in the test: off by 0.09%); each plane's predicted
+  variance matches Σ w² var_c / (Σ w Δt)² to 1e-4; red within 4% of its per-plane minimum.
 - **Where every frame clips:** the shortest frame's z / Δt, a lower bound, flagged (notebook A).
 - **Predicted noise:** var(Ê) = Σ w_j² var_j / (Σ w_j Δt_j)², per plane pixel, kept for item 7.
 - **Colour** (`hdr.radiance_rgb`): Project 2's ISP functions, in this order:
