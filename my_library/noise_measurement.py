@@ -783,6 +783,119 @@ def predicted_block_ratio(d, block=8):
     return float(np.sqrt(r2)) if r2 > 0 else float("nan")
 
 
+def correlation_sum(d, max_lag=2):
+    """Sum of a noise image's autocorrelation over every lag |u|, |v| <= max_lag, lag 0 included.
+
+    The math. Let the noise in the file be a local linear filter h of independent noise
+    n (variance sigma^2) that keeps the mean (sum h = 1), e.g. sharpening. Then
+        per-pixel variance           sigma^2 sum h^2
+        sum of autocovariance        sigma^2 (sum h)^2 = sigma^2
+    so S = sum rho(u, v) = 1 / sum h^2: the share of the per-pixel variance that survives
+    averaging over a large area. Two uses:
+      * Conversion gain. A photon transfer curve on single pixels measures
+        K_PTC = var / mean = K sum h^2, so the gain of the unfiltered signal is
+        K_true = K_PTC * S (corrected_gain_and_read).
+      * Noise of a mean of N pixels over a large patch: sigma_pixel^2 S / N, not sigma_pixel^2 / N.
+    S = 1 for independent noise, < 1 for sharpening, > 1 for smoothing. Lags beyond max_lag
+    are taken as 0 (check with binned_variance_ratio, which does not assume a range). After
+    remove_plane on an N-pixel patch each rho reads about 3/N low (25 lags at N = 128^2: 0.005).
+
+    Parameters
+    ----------
+    d : ndarray, 2-D noise image (e.g. the plane-removed difference of a flat pair).
+    max_lag : int, largest lag summed in each direction.
+
+    Returns
+    -------
+    float, S.
+    """
+    return float(np.sum(autocorrelation(d, max_lag)))
+
+
+def binned_variance_ratio(d, n, dof=1):
+    """Measured R^2(n): variance of n x n block sums over n^2 times the per-pixel variance.
+
+    The math. For noise with correlation rho(u, v) the n x n block sum has variance
+    n^2 sigma^2 sum_{|u|,|v| < n} (1 - |u|/n)(1 - |v|/n) rho(u, v), so the expected value of
+    this ratio is predicted_block_ratio(d, n)^2. It is 1 for independent noise and tends to
+    S = correlation_sum (all lags) as n grows, as S - c / n (extrapolate_block_ratio). It
+    needs no assumption about how far the correlation reaches, so it checks correlation_sum.
+    This is the binned photon transfer idea: K measured on n x n sums is K_PTC R^2(n).
+
+    Degrees of freedom. A smooth fit already removed from d (remove_plane: 3 terms) takes
+    almost all of its variance out of the block sums, which are few: with m blocks their
+    variance is low by about dof / m (19% for 16 blocks). Both variances are therefore taken
+    about the mean with `dof` subtracted from the count (1 = the mean alone, as np.var with
+    ddof = 1; 3 after remove_plane).
+
+    Parameters
+    ----------
+    d : ndarray, 2-D noise image.  n : int, block side in pixels (the image is cropped to a
+    multiple of n).  dof : int, smooth terms already removed from d (at least the mean).
+
+    Returns
+    -------
+    float.
+    """
+    d = np.asarray(d, float)
+    h, w = (d.shape[0] // n) * n, (d.shape[1] // n) * n
+    d = d[:h, :w] - d[:h, :w].mean()
+    blocks = d.reshape(h // n, n, w // n, n).sum(axis=(1, 3))
+    dof = max(int(dof), 1)
+    return float((np.sum(blocks ** 2) / (blocks.size - dof)) / (n * n * np.sum(d ** 2) / (d.size - dof)))
+
+
+def extrapolate_block_ratio(sizes, r2):
+    """S from binned ratios: fit R^2(n) = S - c / n and return S (the value at 1/n = 0).
+
+    R^2(n) = S - (1/n) sum (|u| + |v|) rho + (1/n^2) sum |u||v| rho, so for short-range
+    correlation and n of 4 or more the 1/n^2 term is small and a straight line in 1/n fits.
+
+    Parameters
+    ----------
+    sizes : block sides n.  r2 : binned_variance_ratio at those sides.
+
+    Returns
+    -------
+    float, S.
+    """
+    return float(np.polyfit(1.0 / np.asarray(sizes, float), np.asarray(r2, float), 1)[1])
+
+
+def cross_correlation(d1, d2):
+    """Pearson correlation of two noise images of the same shape, pixel for pixel.
+
+    Used for G1 vs. G2 of the same 2 x 2 Bayer blocks (diagonal neighbors, 1 sensor pixel
+    apart): the mean of the two greens has variance sigma^2 (1 + rho_12) / 2, not sigma^2 / 2.
+    """
+    a = np.asarray(d1, float) - np.mean(d1)
+    b = np.asarray(d2, float) - np.mean(d2)
+    return float(np.sum(a * b) / np.sqrt(np.sum(a * a) * np.sum(b * b)))
+
+
+def corrected_gain_and_read(K_ptc, read_e_ptc, s_signal, s_dark=None):
+    """Conversion gain and read noise of the unfiltered signal, from per-pixel PTC values.
+
+    K_true = K_PTC * S_signal (correlation_sum on a flat pair). The read noise in DN per pixel
+    is read_e_ptc * K_PTC; its large-area (unfiltered) variance is that squared times S_dark,
+    S measured on a dark pair, so read_true = read_e_ptc K_PTC sqrt(S_dark) / K_true. Without a
+    dark pair S_dark = S_signal is assumed (read noise filtered like shot noise), and then
+    read_true = read_e_ptc / sqrt(S_signal).
+
+    Parameters
+    ----------
+    K_ptc : DN per electron, per-pixel PTC.  read_e_ptc : electrons, per-pixel PTC.
+    s_signal : S of a flat pair.  s_dark : S of a dark pair, or None.
+
+    Returns
+    -------
+    (K_true, read_e_true) : floats.
+    """
+    s_dark = s_signal if s_dark is None else s_dark
+    K_true = K_ptc * s_signal
+    return K_true, read_e_ptc * K_ptc * np.sqrt(s_dark) / K_true
+
+
 def difference_structure(a, b, black_level, block=8):
     """Does the pair's difference image hold structure beyond noise? A number, not a look.
 

@@ -7,6 +7,8 @@ all images from the same camera: ('iPhone 16 Pro Max back camera 6.765mm f/1.78'
   Planes 1511 x 2015 per Bayer channel; black 527.52, 527.51, 527.51, 527.46 DN (dark frames,
       ISO 200)
   K = 0.7897 +/- 0.0032 DN/e- (photon transfer at ISO 200, calibration/); read noise 2.87 e-
+  Electrons below are noise-equivalent (per-pixel SNR); physical counts use K x S = 0.4659
+      DN/e- (S = 0.59).
 
   CHECK 3a -- clip plateau per frame and Bayer plane (DN; '-' = no plateau)
   =========================================================================
@@ -76,22 +78,22 @@ all images from the same camera: ('iPhone 16 Pro Max back camera 6.765mm f/1.78'
 
   CHECK 3c -- focus: sharpness of each frame vs. the next longer one (ornament crop)
   ==================================================================================
-    frame           shutter      next   pairs    edge/noise  ratio   flag
-    ------------  ---------  --------  ------  ------------  -----  -----
-    APC_1129.dng  1/10000 s  1/8000 s    2301  85.6 / 111.7   1.01     ok
-    APC_1128.dng   1/8000 s  1/4000 s    2411   44.4 / 97.4   1.00     ok
-    APC_1125.dng   1/4000 s  1/2000 s    3535   33.0 / 59.3   1.21     ok
-    APC_1124.dng   1/2000 s  1/1000 s    5256   20.5 / 50.1   0.93     ok
-    APC_1123.dng   1/1000 s   1/500 s    8735   17.0 / 24.4   1.49  check
-    APC_1122.dng    1/500 s   1/250 s   20316   11.3 / 22.1   1.16     ok
-    APC_1121.dng    1/250 s   1/125 s   46455    9.8 / 22.1   1.05     ok
-    APC_1120.dng    1/125 s    1/60 s  120190    5.7 / 12.9   1.05     ok
-    APC_1115.dng     1/60 s    1/30 s  347467     3.7 / 8.7   0.98     ok
-    APC_1114.dng     1/30 s    1/15 s  647161     3.6 / 7.6   1.09     ok
-    APC_1111.dng     1/15 s     1/8 s  768543     4.7 / 8.8   1.09     ok
-    APC_1110.dng      1/8 s     1/4 s  754638    6.5 / 12.7   1.08     ok
-    APC_1109.dng      1/4 s     1/2 s  718359    8.8 / 16.1   1.12     ok
-    APC_1108.dng      1/2 s       1 s  666541   11.9 / 21.0   1.15     ok
+    frame           shutter      next   pairs   edge/noise  ratio   flag
+    ------------  ---------  --------  ------  -----------  -----  -----
+    APC_1129.dng  1/10000 s  1/8000 s    2301  70.5 / 92.0   1.01     ok
+    APC_1128.dng   1/8000 s  1/4000 s    2411  36.5 / 80.2   1.00     ok
+    APC_1125.dng   1/4000 s  1/2000 s    3535  27.0 / 48.7   1.21     ok
+    APC_1124.dng   1/2000 s  1/1000 s    5256  16.7 / 41.2   0.92     ok
+    APC_1123.dng   1/1000 s   1/500 s    8735  13.9 / 20.0   1.48  check
+    APC_1122.dng    1/500 s   1/250 s   20316   9.2 / 18.1   1.15     ok
+    APC_1121.dng    1/250 s   1/125 s   46455   8.0 / 18.1   1.03     ok
+    APC_1120.dng    1/125 s    1/60 s  120190   4.5 / 10.5   1.03     ok
+    APC_1115.dng     1/60 s    1/30 s  347467    2.8 / 7.0   0.95     ok
+    APC_1114.dng     1/30 s    1/15 s  647161    2.8 / 6.1   1.05     ok
+    APC_1111.dng     1/15 s     1/8 s  768543    3.7 / 7.1   1.07     ok
+    APC_1110.dng      1/8 s     1/4 s  754638   5.2 / 10.3   1.06     ok
+    APC_1109.dng      1/4 s     1/2 s  718359   7.1 / 13.1   1.11     ok
+    APC_1108.dng      1/2 s       1 s  666541   9.7 / 17.1   1.14     ok
   ratio = noise-corrected edge contrast of a frame over the next frame's, on pixels 2 px clear
       of clipping and above 10 e- in both (1 = equally sharp; pairs with edge/noise under about
       2 read up to 20% low on simulated data). A frame that lost focus alone reads >> 1 before

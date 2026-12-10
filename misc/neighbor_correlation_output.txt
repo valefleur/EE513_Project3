@@ -1,0 +1,59 @@
+all images from the same camera: ('iPhone 16 Pro Max back camera 6.765mm f/1.78', 6.765, 24, (256, 144))
+
+==============================================================================
+main: images/iPhone16/Lightroom/Project3/linearity/
+==============================================================================
+ISO 200. Groups with 2+ frames (chosen marked *):
+ exposure_s  n  signal_frac  cycles   phase  
+     0.0001  2   0.00014461   0.012   0.012  
+ 0.00015625  2   0.00048413 0.01875 0.01875  
+    0.00025  2   0.00057948    0.03    0.03  
+     0.0005  2    0.0015135    0.06    0.06  
+     0.0008  2    0.0025878   0.096   0.096  
+    0.00125  2    0.0038757    0.15    0.15  
+  0.0015625  2    0.0040829  0.1875  0.1875  
+      0.002  2    0.0071342    0.24    0.24  
+     0.0025  2    0.0072387     0.3     0.3  
+   0.003125  2    0.0087297   0.375   0.375  
+      0.004  2      0.01376    0.48    0.48  
+      0.008  2      0.02479    0.96    0.04  
+     0.0125  2     0.039323     1.5     0.5  
+       0.02  2     0.062315     2.4     0.4  
+      0.025  4     0.077209       3       0  
+   0.033333  2      0.10375       4   4e-08  
+       0.05  2      0.15632       6       0  
+   0.076923  2      0.24248  9.2308 0.23077  
+    0.16667  2      0.52857      20   4e-08 *
+       0.25  6      0.78467      30       0  
+    0.33333  4      0.99507      40   4e-08  
+        0.5  2       0.9951      60       0  
+
+Pair: APC_0912.dng and APC_0913.dng at 0.166667 s (20.0 cycles of 1/120 s), signal 0.53 of span.
+  Captured 1.2 s apart; center-patch means differ by +0.07%.
+  18 estimates (9 patches x 2 green planes, 128 x 128 each), plane removed from the difference.
+  rho_x (along rows): -0.0816 [-0.0841, -0.0788]   pure-noise band +/-0.0154  ->  NEGATIVE: sharpening-like
+  rho_y (down columns): -0.0843 [-0.0882, -0.0804]   pure-noise band +/-0.0154  ->  NEGATIVE: sharpening-like
+  Variance that survives averaging (S = 1: independent; S < 1: sharpened):
+  main S        0.590 [0.575, 0.603]     sum of autocorrelation, lags <= 2
+  main S_binned 0.546 [0.489, 0.601]     binned 4/8/16, 1/n extrapolated
+  main rho_g1g2 0.212 [0.207, 0.215]     G1-G2 correlation (same blocks)
+all images from the same camera: ('iPhone 16 Pro Max back camera 6.765mm f/1.78', 6.765, 24, (256, 144))
+
+==============================================================================
+dark: images/iPhone16/Lightroom/Project2/Dark_Frames/ISO200/
+==============================================================================
+Pair: APC_1008.dng and APC_1009.dng at 0.1 s, ISO 200.
+  dark S        0.608 [0.591, 0.627]     sum of autocorrelation, lags <= 2
+  dark S_binned 0.614 [0.558, 0.679]     binned 4/8/16, 1/n extrapolated
+  dark rho_g1g2 0.205 [0.201, 0.209]     G1-G2 correlation (same blocks)
+
+ISO 200, per-pixel PTC (as delivered): K = 0.7897 DN/e-, read 2.87 e-.
+Unfiltered (x S = 0.590): K_true = 0.4659 [0.4541, 0.4765] DN/e-, read 3.79 e- (dark pair S).
+Use K_true only for physical counts (full well, photons). Per-pixel SNR, merge weights
+and thresholds stay on K_PTC ('noise-equivalent electrons').
+
+------------------------------------------------------------------------------
+Reading the result: about 0 means no lag-1 spatial filtering of the noise at this signal level; it does not rule out processing that acts on other scales or only at other signal levels. Different ISO and different light between the two folders also differ, so a difference is evidence, not proof, of different processing.
+
+Wrote to output/Project3/neighbor_correlation:
+  neighbor_correlation.png, neighbor_correlation_patches.csv, noise_sums_patches.csv, gain_corrected.csv

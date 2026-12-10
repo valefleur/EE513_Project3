@@ -11,6 +11,7 @@ import pytest
 from scipy.ndimage import convolve1d
 
 import neighbor_correlation_test as nct
+import my_library.noise_measurement as nm
 
 SHAPE = (300, 300)
 
@@ -162,7 +163,7 @@ def test_main_reports_clean_new_set_and_sharpened_old_set(monkeypatch, tmp_path)
 
     out = tmp_path / "out"
     res = nct.main([str(new), "--compare-folder", str(old), "--size", "64", "--grid", "3",
-                    "--n-boot", "300", "--out", str(out)])
+                    "--n-boot", "300", "--out", str(out), "--dark-folder", str(new)])
     main_r, cmp_r = res
     assert main_r["chosen"]["exposure_s"] == pytest.approx(1 / 6)
     assert cmp_r["chosen"]["exposure_s"] == pytest.approx(0.125)       # matched on signal
@@ -170,3 +171,69 @@ def test_main_reports_clean_new_set_and_sharpened_old_set(monkeypatch, tmp_path)
     assert cmp_r["summary"]["x"]["reading"].startswith("NEGATIVE")
     assert (out / "neighbor_correlation.png").exists()
     assert set(pd.read_csv(out / "neighbor_correlation_patches.csv")["folder"]) == {"main", "compare"}
+    # White noise keeps all its variance under averaging (S = 1); the sharpened set keeps
+    # 1 / (sum k^2)^2 of it for the 1-D kernel k = [-0.5, 2, -0.5] (sum h^2 = 4.5^2 in 2-D).
+    assert main_r["sums_summary"]["S"][0] == pytest.approx(1.0, abs=0.06)
+    assert cmp_r["sums_summary"]["S"][0] == pytest.approx(1 / 4.5 ** 2, abs=0.03)
+    gain = pd.read_csv(out / "gain_corrected.csv").iloc[0]         # calibration/ has an ISO 200 row
+    assert gain["K_true"] == pytest.approx(gain["K_ptc"] * gain["S"])
+    assert set(pd.read_csv(out / "noise_sums_patches.csv")["folder"]) == {"main", "compare", "dark"}
+
+
+# ---------------------------------------------------------------- variance that survives averaging
+
+def sharpen(n, a):
+    """Separable 3-tap sharpening that keeps the mean: k = [-a, 1 + 2a, -a], sum k = 1."""
+    k = np.array([-a, 1 + 2 * a, -a])
+    return convolve1d(convolve1d(n, k, axis=0, mode="wrap"), k, axis=1, mode="wrap")
+
+
+def known_S(a):
+    """S = 1 / sum h^2 for the 2-D kernel k x k."""
+    return 1 / ((1 + 2 * a) ** 2 + 2 * a * a) ** 2
+
+
+@pytest.mark.parametrize("a", [0.0, 0.04, 0.15])
+def test_correlation_sum_and_binned_ratio_recover_one_over_sum_h_squared(a):
+    d = sharpen(np.random.default_rng(31).normal(0, 3, (600, 600)), a)
+    assert nm.correlation_sum(d, 2) == pytest.approx(known_S(a), abs=0.02)
+    sizes = (4, 8, 16)
+    r2 = [nm.binned_variance_ratio(d, n) for n in sizes]
+    for n, v in zip(sizes, r2):                      # matches its closed form at every block size
+        assert v == pytest.approx(nm.predicted_block_ratio(d, n) ** 2, abs=0.04)
+    assert nm.extrapolate_block_ratio(sizes, r2) == pytest.approx(known_S(a), abs=0.04)
+
+
+def test_per_pixel_ptc_overstates_gain_by_one_over_S_and_the_correction_recovers_it():
+    """Poisson electrons, gain K, then sharpening (as delivered): var/mean of the pair difference
+    gives K / S; times S gives K back (within 2%). Read noise filtered alike: read / sqrt(S)."""
+    K, a, mean_e, read_e = 0.55, 0.08, 2000.0, 3.0
+    rng = np.random.default_rng(32)
+    frames = [sharpen(K * (rng.poisson(mean_e, (500, 500)) + rng.normal(0, read_e, (500, 500))), a)
+              for _ in range(2)]
+    d = frames[0] - frames[1]
+    K_ptc = (np.var(d) / 2 - (K * read_e) ** 2 / known_S(a)) / (K * mean_e)
+    assert K_ptc == pytest.approx(K / known_S(a), rel=0.02)
+    S = nm.correlation_sum(d, 2)
+    K_true, read_true = nm.corrected_gain_and_read(K_ptc, read_e * np.sqrt(known_S(a)), S)
+    assert K_true == pytest.approx(K, rel=0.02)
+    assert read_true == pytest.approx(read_e, rel=0.02)
+
+
+def test_binned_ratio_is_unbiased_after_remove_plane_on_a_small_patch():
+    """White noise in 64 x 64 patches, plane removed: 16 blocks at n = 16, where the plain
+    variance reads about 19% low. With dof = 3 the mean over 200 patches is 1 at every n."""
+    rng = np.random.default_rng(34)
+    patches = [nct.remove_plane(rng.normal(0, 4, (64, 64))) for _ in range(200)]
+    for n in (4, 8, 16):
+        fixed = np.mean([nm.binned_variance_ratio(d, n, dof=3) for d in patches])
+        plain = np.mean([nm.binned_variance_ratio(d, n) for d in patches])
+        assert fixed == pytest.approx(1.0, abs=0.06)
+    assert plain < 0.9                          # n = 16 without the correction
+
+
+def test_cross_correlation_of_partly_shared_noise():
+    rng = np.random.default_rng(33)
+    x, y = rng.normal(size=(2, 400, 400))
+    assert nm.cross_correlation(x, 0.3 * x + np.sqrt(1 - 0.09) * y) == pytest.approx(0.3, abs=0.01)
+    assert nm.cross_correlation(x, y) == pytest.approx(0.0, abs=0.01)

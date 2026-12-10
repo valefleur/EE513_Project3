@@ -193,6 +193,17 @@ The frames of each pair were captured 1.2 s apart (B) and 0.7 s apart (A), and t
 - **Do not call these files unprocessed raw in the report.** State the neighbor correlation of about -0.08 as a limitation, with the figure.
 - **The noise model for the merge is the noise of the files as delivered**, since that is what the merge sees. Measure the PTC from pairs made the same way (same ISO, app, and DNG mode). Its K and read noise may be biased relative to the sensor, because filtering changes pixel variance, so label them "as delivered" and compare with the vendor tag.
 - **This does not block the bracket.** Proceed.
+- **Which K for what (added).** A per-pixel PTC on filtered noise measures K_PTC = K_true sum h^2 =
+  K_true / S, with S = sum of the noise autocorrelation over all lags (the share of variance that
+  survives averaging; about 0.7 expected from rho = -0.08 at the 4 nearest neighbors, not yet
+  measured). K_PTC stays for everything per pixel (SNR, merge weights, the dim threshold), whose
+  electrons are labelled noise-equivalent. Physical counts (full well, photons) use K_true =
+  K_PTC S. Averages over N pixels have variance sigma^2 S / N (`plot_linearity` band), and the mean
+  of G1 and G2 has sigma^2 (1 + rho_12) / 2 (`focus_ratios`). `neighbor_correlation_test.py` now
+  measures S two ways (autocorrelation sum to lag 2; binned block sums extrapolated in 1/n), S of a
+  dark pair (`--dark-folder`) and rho_12, and writes K_true; set `NOISE_CORR_SUM` and `G1G2_RHO`
+  in project3.py from its output. Tests: synthetic sharpened Poisson noise with known sum h^2;
+  K_true and read noise recovered within 2%.
 - **The Project 1 single-frame range (10.93 stops) was measured on the Set A flat fields**, which show the same neighbor correlation as Set B (about -0.08), so it is processed like the current files in that respect. It is still not a like-for-like baseline: Set A is ISO 64 under changing sunset light, and the bracket will use a different ISO (not yet chosen) and a steady lamp. Remeasure the single-frame range on current-setup files at the bracket ISO, as the proposal says, and report the Project 1 figure only as context.
 
 Limit of the test, stated as in the write-up: a value near 0 would have said no spatial filtering of the noise at lag 1 in the green plane at that signal level. It would not have ruled out processing at other scales or only at other signal levels, and this nonzero result is a real effect with an unidentified cause.
@@ -530,7 +541,7 @@ done yet.
 
 ## Still unsure about (running list for the statement)
 
-- Whether a noise model measured on files with a neighbor correlation of about -0.08 is the right one for the merge weights and the dynamic-range numbers (see Part 0).
+- Whether a noise model measured on files with a neighbor correlation of about -0.08 is the right one for the merge weights and the dynamic-range numbers (see Part 0). *(Per pixel: yes, on K_PTC. Physical counts: K_PTC x S; see Part 0, Which K for what.)*
 - Whether EXIF exposure times are accurate at the short end (one candidate for the dim-end swing, not yet tested).
 - Whether the roughly 2% session drift matters for a 12-frame bracket, and whether better lighting removes it.
 - What an absent `NoiseReductionApplied` tag means for this DNG.

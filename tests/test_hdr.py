@@ -296,6 +296,21 @@ def test_focus_ratios_flag_a_frame_whose_edges_sink_into_its_noise():
     assert seen_below_noise
 
 
+def test_focus_noise_term_follows_the_green_to_green_correlation():
+    """Flat light, G2 a copy of G1 (rho_g = 1): with rho_g = 1 the noise term explains all the
+    neighbor contrast (edge/noise about 0); assuming independent greens (rho_g = 0) halves the
+    noise term and reports noise as edges (edge/noise about 1)."""
+    times = [2.0 ** -k for k in range(3, -1, -1)]
+    rng = np.random.default_rng(21)
+    L = np.full((4, 160, 160), 0.3)
+    planes = np.stack([psu.expose_and_digitize(L, rng, exposure=t).astype(np.uint16) for t in times])
+    planes[:, 2] = planes[:, 1]
+    rect = (0, 0, 320, 320)
+    args = (planes, frames_table(times), BLACK4, np.full(4, float(psu.WHITE_LEVEL)), GAIN, psu.READ_NOISE, rect)
+    right, wrong = hdr.focus_ratios(*args, rho_g=1.0), hdr.focus_ratios(*args)
+    assert np.allclose(right["snr_a"], 0, atol=0.1) and np.allclose(wrong["snr_a"], 1, atol=0.15)
+
+
 # ---------------------------------------------------------------- the steps, end to end
 
 def fake_bracket(monkeypatch, planes, times):

@@ -26,6 +26,7 @@ import my_library.image_metadata as meta
 CLIP_MIN_FRACTION = 1e-3   # notebook A: a plateau holding under 0.1% of the pixels is not clipping
 CLIP_FRACTION = 0.99       # at or above 0.99 of the span (black to clip level) counts as clipped
 DIM_ELECTRONS = 10.0       # notebook A: under 10 e- per pixel the SNR is under about 2 (shot + read)
+                           # (noise-equivalent e-, see electrons_per_pixel: per-pixel SNR is exact)
 FOCUS_RATIO_TOL = 1.25     # a sharpness ratio outside [1/1.25, 1.25] flags a pair (focus_ratios)
 FOCUS_MIN_SNR = 0.5        # sharper frame below this edge-to-noise energy: ratio reported as low SNR
 
@@ -172,6 +173,13 @@ def clipped_mask(frame_planes, levels, black, fraction=CLIP_FRACTION):
 
 def electrons_per_pixel(frame_planes, black, K):
     """Mean signal per pixel of each 2 x 2 block, in electrons: mean_c (DN_c - black_c) / K.
+
+    With K from a per-pixel photon transfer curve on these files (K_PTC), these are
+    noise-equivalent electrons: the Poisson count with the same per-pixel SNR as the file. The
+    files' noise is filtered (neighbor correlation about -0.08), so K_PTC = K_true / S with S
+    the share of variance that survives averaging (noise_measurement.correlation_sum). Per-pixel
+    SNR, merge weights and the dim threshold are right on K_PTC; physical counts (full well,
+    photons) need K_true = K_PTC S.
 
     Parameters
     ----------
@@ -414,7 +422,8 @@ def gradient_energy(rate, variance, level, weight, mask, rho=0.0):
     return (num / total, noise / total, n) if n and total > 0 else (np.nan, np.nan, 0)
 
 
-def focus_ratios(planes, frames, black, levels, K, read_e, rect, min_e=DIM_ELECTRONS, rho=0.0, min_pairs=500):
+def focus_ratios(planes, frames, black, levels, K, read_e, rect, min_e=DIM_ELECTRONS, rho=0.0, rho_g=0.0,
+                 min_pairs=500):
     """Sharpness of each frame relative to the next longer one, over one fixed window.
 
     For each adjacent pair (k, k+1) the window's pixels that are at least 2 px from any clipped
@@ -424,7 +433,8 @@ def focus_ratios(planes, frames, black, levels, K, read_e, rect, min_e=DIM_ELECT
     blurred frame then passed unnoticed in a synthetic test at 100 e-). The noise term below
     makes dim pixels safe to keep. Each frame's noise variance per pixel comes from the
     photon transfer model plus quantization, var(DN) = K * signal_DN + (K * read_e)^2 + 1/12,
-    halved for the mean of two green planes and divided by Δt^2. ratio = (G_k - N_k) / (G_k+1 - N_k+1) from
+    times (1 + rho_g) / 2 for the mean of the two green planes (rho_g: their noise correlation in
+    one Bayer block; 0 halves it) and divided by Δt^2. ratio = (G_k - N_k) / (G_k+1 - N_k+1) from
     gradient_energy (noise-weighted contrast): about 1 if both frames are equally sharp; well below 1 if frame k is
     blurred (a focus change), well above 1 if frame k+1 is. A frame that alone lost focus shows
     from both sides: ratio >> 1 for the pair before it and << 1 for the pair after it.
@@ -444,7 +454,8 @@ def focus_ratios(planes, frames, black, levels, K, read_e, rect, min_e=DIM_ELECT
     planes : (N, 4, h, w) DN, sorted by exposure.  frames : DataFrame from load_bracket.
     black, levels : (4,) DN.  K : DN per electron.  read_e : read noise, electrons.
     rect : (row, col, height, width) in sensor pixels.  min_e : electrons per pixel.
-    rho : neighbor noise correlation.  min_pairs : fewer usable neighbor pairs gives NaN.
+    rho : neighbor noise correlation.  rho_g : G1-G2 noise correlation (neighbor_correlation_test).
+    min_pairs : fewer usable neighbor pairs gives NaN.
 
     Returns
     -------
@@ -468,7 +479,7 @@ def focus_ratios(planes, frames, black, levels, K, read_e, rect, min_e=DIM_ELECT
         both = (~near_clip & (electrons_per_pixel(f_a, black, K) >= min_e)
                 & (electrons_per_pixel(f_b, black, K) >= min_e) & (lev_a > 0) & (lev_b > 0))
         (ga, na, n), (gb, nb, _) = (
-            gradient_energy(rate, (K * np.clip(lev, 0, None) * tj + (K * read_e) ** 2 + 1 / 12) / 2 / tj ** 2,
+            gradient_energy(rate, (K * np.clip(lev, 0, None) * tj + (K * read_e) ** 2 + 1 / 12) * (1 + rho_g) / 2 / tj ** 2,
                             lev, weight, both, rho)
             for rate, lev, tj in ((rate_a, lev_a, t[k]), (rate_b, lev_b, t[k + 1])))
         edge_a, edge_b = ga - na, gb - nb      # edge energy above noise; <= 0 means no edges left

@@ -231,7 +231,8 @@ def _caption(fig, text):
     fig.text(0.01, 0.005, textwrap.fill(text, width), fontsize=8.5, va="bottom", ha="left")
 
 
-def plot_linearity(levels_df, res, names, n_pixels, K, read_e, out_dir, min_dn=20.0, tol=0.01, show=False):
+def plot_linearity(levels_df, res, names, n_pixels, K, read_e, out_dir, min_dn=20.0, tol=0.01, corr_sum=1.0,
+                   show=False):
     """Two figures for the bracket linearity check, one panel per patch.
 
     linearity_loglog.png: signal above black vs. exposure time on log-log axes. A linear sensor is
@@ -242,13 +243,15 @@ def plot_linearity(levels_df, res, names, n_pixels, K, read_e, out_dir, min_dn=2
     linearity_error.png: each point's relative error from that line, 100 (s / (k t) - 1) %, for
     points at least `min_dn` above black (dimmer points are mostly noise). Error bars are the
     expected 1-sigma noise of the patch mean from the photon transfer model,
-    sqrt((K s + (K read_e)^2) / n_pixels) / s. The band is the +/- `tol` verdict threshold.
+    sqrt((K s + (K read_e)^2) S / n_pixels) / s, with S = `corr_sum` the share of per-pixel variance
+    that survives averaging over the patch (noise_measurement.correlation_sum; 1 = independent
+    noise). The band is the +/- `tol` verdict threshold.
 
     Parameters
     ----------
     levels_df : from hdr.bracket_patch_levels.  res : from linearity_test.analyze_curves.
     names : patch names by index.  n_pixels : pixels per patch and green plane, by index.
-    K, read_e : noise model.  out_dir : Path.
+    K, read_e : noise model (per pixel).  out_dir : Path.  corr_sum : S, see above.
 
     Returns
     -------
@@ -280,7 +283,7 @@ def plot_linearity(levels_df, res, names, n_pixels, K, read_e, out_dir, min_dn=2
             ok = used & (s >= min_dn)
             if ok.any() and np.isfinite(k):
                 err = 100 * (s[ok] / (k * t[ok]) - 1)
-                sd = 100 * np.sqrt((K * s[ok] + (K * read_e) ** 2) / n_pixels[p]) / s[ok]
+                sd = 100 * np.sqrt((K * s[ok] + (K * read_e) ** 2) * corr_sum / n_pixels[p]) / s[ok]
                 a2.errorbar(t[ok] * (1.04 if green else 0.96), err, yerr=sd, fmt="o", color=col, ms=4, capsize=2,
                             label=lab)
         a1.axhline(min_dn, color="0.5", lw=0.8, ls=":")

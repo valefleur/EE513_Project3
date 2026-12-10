@@ -71,6 +71,9 @@ def named_crops():
 
 
 NEIGHBOR_RHO = -0.08     # Part 0: lag-1 noise correlation of these files (neighbor_correlation_test)
+# Part 0, neighbor_correlation_test.py (fill in from its output; the defaults change nothing):
+NOISE_CORR_SUM = 0.590     # S: share of per-pixel noise variance that survives averaging (about 0.7?)
+G1G2_RHO = 0.212           # noise correlation of G1 and G2 in one Bayer block
 LINEARITY_BOOT = 2000    # bootstrap resamples for the linearity CIs
 
 TODO = """
@@ -166,6 +169,10 @@ def load_state(args, state, verbose=True):
                    f"{', '.join(f'{b:.2f}' for b in black)} DN ({black_src})", indent=2, hang=4)
         report.say(f"K = {K:.4f}" + (f" +/- {K_sd:.4f}" if np.isfinite(K_sd) else "")
                    + f" DN/e- ({K_src}); read noise {read_e:.2f} e-", indent=2, hang=4)
+        report.say("Electrons below are noise-equivalent (per-pixel SNR); physical counts use "
+                   + (f"K x S = {K * NOISE_CORR_SUM:.4f} DN/e- (S = {NOISE_CORR_SUM:g})."
+                      if NOISE_CORR_SUM != 1 else "K x S, S not measured yet (NOISE_CORR_SUM)."),
+                   indent=2, hang=4)
     return state
 
 
@@ -221,11 +228,13 @@ def run_bracket(args, state):
         ["File", "Shutter", "Stops", "Clipped (\\%)", "Dim (\\%)", "Median (e$^-$)"],
         caption=f"The ISO {st['iso']} bracket, shortest to longest exposure. Clipped: any Bayer plane at or above "
                 f"{hdr.CLIP_FRACTION:g} of the span from black to {white:.0f} DN. Dim: under {hdr.DIM_ELECTRONS:g} "
-                f"electrons per pixel, with K = {K:.3f} DN/e$^-$.",
+                f"noise-equivalent electrons per pixel, with K = {K:.3f} DN/e$^-$ (per-pixel photon "
+                "transfer on these files).",
         output_path=out / "bracket_frames.txt", VERBOSE=False, align="lrrrrr", label="tab:bracket")
     hfig.plot_bracket(planes, frames, levels, black, K, out / "bracket.png", show=args.show)
 
-    ratios = hdr.focus_ratios(planes, frames, black, levels, K, st["read_e"], ORNAMENT_CROP, rho=NEIGHBOR_RHO)
+    ratios = hdr.focus_ratios(planes, frames, black, levels, K, st["read_e"], ORNAMENT_CROP, rho=NEIGHBOR_RHO,
+                              rho_g=G1G2_RHO)
     ratios.to_csv(out / "focus_ratios.csv", index=False)
     report.banner("CHECK", "3c", "focus: sharpness of each frame vs. the next longer one (ornament crop)")
     report.table(["frame", "shutter", "next", "pairs", "edge/noise", "ratio", "flag"],
@@ -345,7 +354,8 @@ def run_linearity(args, state):
                 "through the origin, as a percentage of the top of the fitted range.",
         output_path=out / "linearity_fits.txt", VERBOSE=False, align="llrcccl", label="tab:linearity")
     n_pixels = [int(np.prod([sl.stop - sl.start for sl in hdr.sensor_to_plane(rect)])) for _, rect in LINEARITY_PATCHES]
-    hfig.plot_linearity(levels_df, res, names, n_pixels, st["K"], st["read_e"], out, show=args.show)
+    hfig.plot_linearity(levels_df, res, names, n_pixels, st["K"], st["read_e"], out, corr_sum=NOISE_CORR_SUM,
+                        show=args.show)
     report.say(f"Wrote {report.rel(out)}/: linearity_loglog.png, linearity_error.png, linearity_fits.csv, "
                "linearity_fits.txt, linearity_levels.csv, linearity_responsivity.csv", indent=2, hang=4)
     return dict(linearity=res)

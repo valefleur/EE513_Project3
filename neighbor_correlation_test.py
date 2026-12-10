@@ -16,6 +16,11 @@ Method (my_library.noise_measurement does the math):
      columns (rho_y). Do this on several patches and both green planes, then report the
      mean with a bootstrap 95% CI over the patches, next to the +/- band that pure
      noise would give (1.96 / sqrt(number of pixel pairs)).
+  4. How much of the per-pixel variance survives averaging: S = sum of the autocorrelation
+     over all lags (correlation_sum), checked by binned block sums extrapolated in 1/n
+     (binned_variance_ratio). A per-pixel PTC measures K_PTC = K sum h^2 = K / S, so
+     K_true = K_PTC * S (calibration/noise_model.csv row at this ISO). --dark-folder gives
+     S for the read noise. Also the G1-G2 noise correlation of the same Bayer blocks.
 
 Which pair: for the primary folder, a group of frames at one shutter time that is
 (a) a whole multiple of 1/120 s (within 0.05) and at least --min-cycles long, so mains
@@ -50,9 +55,15 @@ from linearity_test import capture_time, patch_slices
 from my_library.image_metadata import (assert_one_camera, get_image_paths, green_patch,
                                        raw_metadata)
 from my_library.linear_light import green_plane_from_raw
-from my_library.noise_measurement import autocorrelation, neighbor_correlation, remove_plane
+from my_library.calibration import load_calibration
+from my_library.noise_measurement import (autocorrelation, binned_variance_ratio, correlation_sum,
+                                          corrected_gain_and_read, cross_correlation,
+                                          extrapolate_block_ratio, neighbor_correlation,
+                                          remove_plane)
 
 RIPPLE_PHASE_TOL = 0.05     # "a whole multiple of 1/120 s" means within this many cycles
+SUM_MAX_LAG = 2             # correlation_sum: lags summed (the maps show ~0 beyond lag 1-2)
+BLOCK_SIZES = (4, 8, 16)    # binned_variance_ratio block sides, for the 1/n extrapolation
 
 
 # ---------------------------------------------------------------------------
@@ -159,6 +170,51 @@ def pair_correlations(planes_a, planes_b, size=128, grid=3):
     return pd.DataFrame(rows)
 
 
+def pair_noise_sums(planes_a, planes_b, size=128, grid=3, max_lag=SUM_MAX_LAG, sizes=BLOCK_SIZES):
+    """How much of the per-pixel noise variance survives averaging, per green plane and patch.
+
+    For each plane-removed difference patch: S = correlation_sum (lags up to max_lag), the
+    measured binned ratios R^2(n) and their 1/n extrapolation S_binned (no assumption about
+    the lag range). The two estimates of S should agree. Separately, per patch, the G1-G2
+    correlation of the same Bayer blocks (planes_a/b hold G1 then G2, same shapes).
+
+    Returns
+    -------
+    (sums, g12) : DataFrames. sums: green, patch, S, R2_<n> per block side, S_binned.
+    g12: patch, rho_g1g2.
+    """
+    rows, diffs = [], []
+    for g, (pa, pb) in enumerate(zip(planes_a, planes_b)):
+        diffs.append([])
+        for k, (ys, xs) in enumerate(patch_slices(pa.shape, size, grid)):
+            d = remove_plane(np.asarray(pa[ys, xs], float) - np.asarray(pb[ys, xs], float))
+            diffs[g].append(d)
+            r2 = [binned_variance_ratio(d, n, dof=3) for n in sizes]     # 3: remove_plane
+            rows.append(dict(green=g, patch=k, S=correlation_sum(d, max_lag),
+                             **{f"R2_{n}": v for n, v in zip(sizes, r2)},
+                             S_binned=extrapolate_block_ratio(sizes, r2)))
+    g12 = [dict(patch=k, rho_g1g2=cross_correlation(d1, d2)) for k, (d1, d2) in enumerate(zip(*diffs[:2]))]
+    return pd.DataFrame(rows), pd.DataFrame(g12)
+
+
+def summarize_sums(sums, g12, n_boot=2000, seed=0):
+    """Mean and bootstrap CI (over patches and greens) of S, S_binned and rho_g1g2."""
+    out = {k: bootstrap_mean_ci(sums[k], n_boot, seed=seed) for k in ("S", "S_binned")}
+    out["rho_g1g2"] = bootstrap_mean_ci(g12["rho_g1g2"], n_boot, seed=seed)
+    return out
+
+
+def print_sums(label, sums_summary):
+    """One line per quantity, under 95 columns."""
+    def ci(m, lo, hi):
+        return f"{m:.3f}" + ("" if np.isnan(lo) else f" [{lo:.3f}, {hi:.3f}]")
+    for key, text in (("S", f"sum of autocorrelation, lags <= {SUM_MAX_LAG}"),
+                      ("S_binned", f"binned {'/'.join(map(str, BLOCK_SIZES))}, 1/n extrapolated"),
+                      ("rho_g1g2", "G1-G2 correlation (same blocks)")):
+        m, (lo, hi) = sums_summary[key]
+        print(f"  {label} {key:<8} {ci(m, lo, hi):<24} {text}")
+
+
 def center_autocorrelation(planes_a, planes_b, size=128, max_lag=2):
     """Autocorrelation (lags up to max_lag) of the plane-removed center-patch difference,
     averaged over the green planes. Shows whether correlation reaches beyond lag 1."""
@@ -249,8 +305,61 @@ def run_folder(label, folder, args, target_signal, require_ripple_free, exposure
         print(f"  rho_{ax} ({name}): {s['mean']:+.4f}{ci}   pure-noise band +/-{s['band']:.4f}"
               f"  ->  {s['reading']}")
     ac = center_autocorrelation(pa, pb, args.size)
+    sums, g12 = pair_noise_sums(pa, pb, args.size, args.grid)
+    sums.insert(0, "folder", label)
+    sums_summary = summarize_sums(sums, g12, args.n_boot, args.seed)
+    print("  Variance that survives averaging (S = 1: independent; S < 1: sharpened):")
+    print_sums(label, sums_summary)
     return dict(label=label, folder=str(folder), chosen=chosen, files=(a["file"], b["file"]),
-                gap=gap, eps=eps, df=df, summary=summary, ac=ac)
+                gap=gap, eps=eps, df=df, summary=summary, ac=ac, sums=sums, g12=g12,
+                sums_summary=sums_summary)
+
+
+def run_dark(folder, args):
+    """S of a dark pair (largest same-shutter group, two frames closest in time): how the read
+    noise is filtered. Its own S, since read noise may not pass the filter shot noise does."""
+    files = file_table(folder, args.size)
+    groups = group_table(files)
+    groups = groups[groups["n"] >= 2]
+    if groups.empty:
+        raise SystemExit(f"dark: no shutter time with 2+ frames in {folder}")
+    t = groups.loc[groups["n"].idxmax(), "exposure_s"]
+    a, b, _ = pick_pair(files[files["exposure_s"] == t])
+    sums, g12 = pair_noise_sums(read_green_planes(a["path"]), read_green_planes(b["path"]),
+                                args.size, args.grid)
+    sums.insert(0, "folder", "dark")
+    summary = summarize_sums(sums, g12, args.n_boot, args.seed)
+    print(f"\n{'=' * 78}\ndark: {folder}\n{'=' * 78}")
+    print(f"Pair: {a['file']} and {b['file']} at {t:.6g} s, ISO {int(files['iso'].iloc[0])}.")
+    print_sums("dark", summary)
+    return dict(label="dark", sums=sums, g12=g12, sums_summary=summary, iso=int(files["iso"].iloc[0]))
+
+
+def report_gain(first, dark, cal):
+    """K and read noise of the unfiltered signal from the calibration PTC row at the main ISO.
+
+    corrected_gain_and_read with S from the flat pair (and the dark pair if given). The CI
+    is the CI of S times K_PTC; K_PTC's own uncertainty (about 0.4% at ISO 200) is not added.
+    Returns a dict, or None if calibration/ has no PTC row at this ISO.
+    """
+    iso = int(first["chosen"]["iso"])
+    noise = cal.get("noise")
+    if noise is None or not (noise["iso"] == iso).any():
+        print(f"\nNo photon transfer row at ISO {iso} in calibration/: K_true not computed.")
+        return None
+    r = noise[noise["iso"] == iso].iloc[0]
+    K, read = float(r["K_dn_per_e"]), float(r["read_e"])
+    s, (s_lo, s_hi) = first["sums_summary"]["S"]
+    s_dark = dark["sums_summary"]["S"][0] if dark is not None and dark["iso"] == iso else None
+    K_true, read_true = corrected_gain_and_read(K, read, s, s_dark)
+    print(f"\nISO {iso}, per-pixel PTC (as delivered): K = {K:.4f} DN/e-, read {read:.2f} e-.")
+    print(f"Unfiltered (x S = {s:.3f}): K_true = {K_true:.4f} [{K * s_lo:.4f}, {K * s_hi:.4f}] "
+          f"DN/e-, read {read_true:.2f} e-"
+          + (" (dark pair S)" if s_dark is not None else " (S_dark = S assumed)") + ".")
+    print("Use K_true only for physical counts (full well, photons). Per-pixel SNR, merge "
+          "weights\nand thresholds stay on K_PTC ('noise-equivalent electrons').")
+    return dict(iso=iso, K_ptc=K, read_ptc=read, S=s, S_lo=s_lo, S_hi=s_hi, S_dark=s_dark,
+                K_true=K_true, K_true_lo=K * s_lo, K_true_hi=K * s_hi, read_true=read_true)
 
 
 def plot_results(results, out_path, show=False):
@@ -293,6 +402,8 @@ def parse_args(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("folder", help="folder of flat white raw files (several frames per shutter time)")
     ap.add_argument("--compare-folder", help="second folder (e.g. the old Set A), matched on signal level")
+    ap.add_argument("--dark-folder", help="dark frames at the main folder's ISO (S of the read noise)")
+    ap.add_argument("--cal-dir", help="calibration folder with noise_model.csv (default calibration/)")
     ap.add_argument("--exposure", type=float, help="force this shutter time (s) for the main folder")
     ap.add_argument("--compare-exposure", type=float, help="force this shutter time for --compare-folder")
     ap.add_argument("--target-signal", type=float, default=0.5,
@@ -326,6 +437,8 @@ def main(argv=None):
         results.append(run_folder("compare", args.compare_folder, args,
                                   float(first["chosen"]["signal_frac"]),
                                   args.compare_ripple_filter, args.compare_exposure))
+    dark = run_dark(args.dark_folder, args) if args.dark_folder else None
+    gain = report_gain(first, dark, load_calibration(args.cal_dir))
     print("\n" + "-" * 78)
     print("Reading the result: about 0 means no lag-1 spatial filtering of the noise at "
           "this signal level; it does not rule out processing that acts on other scales "
@@ -336,8 +449,13 @@ def main(argv=None):
     out.mkdir(parents=True, exist_ok=True)
     pd.concat([r["df"] for r in results]).to_csv(out / "neighbor_correlation_patches.csv",
                                                 index=False)
+    pd.concat([r["sums"] for r in results + ([dark] if dark else [])]).to_csv(
+        out / "noise_sums_patches.csv", index=False)
+    if gain is not None:
+        pd.DataFrame([gain]).to_csv(out / "gain_corrected.csv", index=False)
     plot_results(results, out / "neighbor_correlation.png", args.show)
-    print(f"\nWrote {out / 'neighbor_correlation.png'} and neighbor_correlation_patches.csv")
+    print(f"\nWrote to {out}:\n  neighbor_correlation.png, neighbor_correlation_patches.csv, "
+          "noise_sums_patches.csv" + (", gain_corrected.csv" if gain is not None else ""))
     return results
 
 
