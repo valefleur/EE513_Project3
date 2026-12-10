@@ -32,6 +32,7 @@ paragraph. 309 tests pass, warnings as errors. Outputs: `misc/proj3_*_output.txt
 | 5b alignment | The tripod moved up to 6.50 plane px (13 sensor px) at 1/10000 s against the 1/8 s reference, rotation ≤ 0.059°; undone before the merge. Patch 032: the reference is now the frame carrying the merge (1 s expected); rerun. |
 | 6a radiance map | Ê spans 9.9 stops (0.1–99.9 percentile), 74 to 70,150 e⁻/s; 0.004% of blocks clipped in every frame. Short frames disagree with the merge beyond noise: RMS chi 4.4–5.8 at 1/10000–1/4000 s. |
 | 6b predicted noise | Darkest quarter: 2.57% merged (inverse variance), 2.99% notebook Σz / ΣΔt, 5.68% best single frame. The 2.57% included resampling of the 1 s frame (variance × 0.30); merging alone is about 4.0%. Patch 032 compares as recorded; rerun. |
+| 6c exposure times | New (patch 035): neighbor ratios measured from the frames, chained from the 1 s frame; the merge uses them. Not run yet. |
 | 7a dynamic range | SNR ≥ 1: one frame 10.35 [10.33, 10.37] stops, merged 23.91 [23.89, 23.93] (gain 13.56); SNR ≥ 10: 5.38 → 19.40. 62.3 → 144.0 dB. |
 | 7b usable | Not clipped and SNR ≥ 10: best single frame (1 s) 90.7% of blocks, merged 100% (included resampling credit; patch 032 reports as recorded, rerun). |
 | 7c reference | Registration passes all three checks (estimators 0.10 px apart, quadrants 0.76 px). |
@@ -961,6 +962,12 @@ share of green within 20 DN of that maximum, in the 3a table. Add it?
   from the block's green, shared by R, G and B, as the docstring and Q5 intended; each plane's
   predicted noise still uses its own variance. Effect small (old tint at most 0.1-0.6% of R:G for
   1-5% exposure errors). 314 tests pass. Open from the review: point 3 (short frames read high).
+- 2026-12-10: Patch 035 (review point 3): each neighbor pair's exposure ratio measured from the
+  frames (`hdr.exposure_ratios`, ratio of sums on blocks both record linearly, tile-bootstrap CI),
+  chained from the alignment reference (`hdr.effective_exposures`), and used by the merge; check
+  6c prints them with each frame's mean chi under EXIF and measured times; 7d scales to the
+  reference's effective exposure. 317 tests pass. Rerun `--merge` onward; 6c on the reshoot shows
+  how far the short frames' EXIF times are off.
 
 ## Patch log
 
@@ -1003,3 +1010,4 @@ from the command line. Earlier patches all came out as `0001-...`.
 | 031  | 7e guards against the measured local residual (`hdr.residual_shift_field`, 7c grid); 7f control: one frame vs. the reference | `1ce167d`                  |
 | 032  | Alignment reference = the frame carrying the merge; 6b/7b noise as recorded; 7f frame Fourier-shifted | `3ce3daf`                  |
 | 034  | Merge weights shared by the four planes, from green (review point 4, Q5) | this patch |
+| 035  | Exposure times measured from the frames (check 6c), used by the merge (review point 3) | this patch (on 034) |

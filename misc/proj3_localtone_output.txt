@@ -62,27 +62,27 @@ all images from the same camera: ('iPhone 16 Pro Max back camera 6.765mm f/1.78'
 
   CHECK 6a -- radiance map: range, and where it comes from
   ========================================================
-  Ê (mean green) spans 9.9 stops between its 0.1 and 99.9 percentiles: 73 to 68,299 electrons
+  Ê (mean green) spans 9.9 stops between its 0.1 and 99.9 percentiles: 73 to 68,202 electrons
       per second per pixel (K = 0.7897 DN/e-). Clipped in every frame: 0.004% of blocks
       (shortest frame used, a lower bound). Weights: inverse variance; clip masks rebuilt on
       the aligned frames and grown 1 px.
-    frame           shutter  share of light  longest used at  mean chi  RMS chi  99% |chi|
-    ------------  ---------  --------------  ---------------  --------  -------  ---------
-    APC_1224.dng  1/10000 s            0.0%             0.0%      0.64     3.50       13.6
-    APC_1226.dng   1/8000 s            0.0%             0.0%      1.31     4.84       20.5
-    APC_1228.dng   1/4000 s            0.0%             0.0%      1.15     4.64       17.7
-    APC_1231.dng   1/2000 s            0.0%             0.0%      0.49     2.04        8.0
-    APC_1233.dng   1/1000 s            0.0%             0.0%      0.15     1.51        5.4
-    APC_1235.dng    1/500 s            0.0%             0.0%      0.19     1.30        4.1
-    APC_1237.dng    1/250 s            0.1%             0.0%      0.20     1.13        3.2
-    APC_1239.dng    1/125 s            0.3%             0.0%      0.16     1.03        2.8
-    APC_1241.dng     1/60 s            0.5%             0.1%      0.12     1.03        2.7
-    APC_1243.dng     1/30 s            2.2%             0.1%     -0.02     0.98        2.6
-    APC_1245.dng     1/15 s            5.3%             0.2%      0.00     0.98        2.6
-    APC_1247.dng      1/8 s           10.9%             0.9%     -0.06     1.01        2.6
-    APC_1249.dng      1/4 s           21.6%             1.5%     -0.03     1.00        2.6
-    APC_1251.dng      1/2 s           28.8%             3.0%      0.04     1.00        2.5
-    APC_1253.dng        1 s           30.3%            94.0%      0.03     1.24        4.1
+    frame          shutter  share of light  longest used at  mean chi  RMS chi  99% |chi|
+    ------------  --------  --------------  ---------------  --------  -------  ---------
+    APC_1224.dng  1/9850 s            0.0%             0.0%      0.62     3.49       13.5
+    APC_1226.dng  1/7880 s            0.0%             0.0%      1.26     4.82       20.5
+    APC_1228.dng  1/3940 s            0.0%             0.0%      1.08     4.61       17.6
+    APC_1231.dng  1/1970 s            0.0%             0.0%      0.39     2.01        7.8
+    APC_1233.dng   1/993 s            0.0%             0.0%      0.06     1.50        5.3
+    APC_1235.dng   1/496 s            0.0%             0.0%      0.10     1.29        4.1
+    APC_1237.dng   1/253 s            0.1%             0.0%      0.25     1.14        3.2
+    APC_1239.dng   1/127 s            0.2%             0.0%      0.23     1.04        2.8
+    APC_1241.dng    1/60 s            0.5%             0.1%      0.15     1.04        2.7
+    APC_1243.dng    1/30 s            2.2%             0.1%      0.08     0.98        2.6
+    APC_1245.dng    1/15 s            5.3%             0.2%      0.07     0.99        2.6
+    APC_1247.dng     1/8 s           10.9%             0.9%     -0.01     1.01        2.6
+    APC_1249.dng     1/4 s           21.6%             1.5%     -0.01     1.00        2.6
+    APC_1251.dng     1/2 s           28.8%             3.0%     -0.02     0.99        2.5
+    APC_1253.dng       1 s           30.3%            94.0%     -0.02     1.24        4.1
   share of light: the frame's share of sum w dt on green. longest used at: blocks where it is
       the longest unclipped exposure. chi: (frame - merge) / the frame's predicted noise on the
       blocks it fully counts in; a frame that agrees has mean about 0 and RMS about 1. A mean
@@ -93,11 +93,11 @@ all images from the same camera: ('iPhone 16 Pro Max back camera 6.765mm f/1.78'
   ========================================================================
     band          e- per s  frames  merged  notebook  best frame  after resampling
     ------------  --------  ------  ------  --------  ----------  ----------------
-    darkest 25%        316      15    4.13      4.34        5.70              3.16
-    25-50%             611      15    2.92      3.00        4.08              2.22
-    50-75%             877      15    2.43      2.47        3.40              1.83
-    75-99%           1,675      15    1.82      1.84        2.55              1.36
-    brightest 1%    21,457      12    1.41      1.41        2.00              0.78
+    darkest 25%        317      15    4.13      4.34        5.70              3.15
+    25-50%             612      15    2.93      3.00        4.08              2.21
+    50-75%             878      15    2.43      2.47        3.40              1.83
+    75-99%           1,679      15    1.82      1.84        2.55              1.36
+    brightest 1%    21,608      12    1.41      1.41        2.00              0.78
   merged: inverse-variance weights; notebook: sum z / sum dt (notebook A); best frame: the
       longest unclipped exposure alone. All three with each frame's noise as recorded, so the
       gain is merging alone. after resampling: the merged map's per-pixel noise as written;
@@ -105,21 +105,63 @@ all images from the same camera: ('iPhone 16 Pro Max back camera 6.765mm f/1.78'
       noise and resolution together, so that column is lower but not a fairer comparison.
       Predicted from the photon transfer model (K, read noise) per plane pixel; measured
       against a reference in critical path 7.
+
+  CHECK 6c -- exposure times measured from the frames vs. EXIF
+  ============================================================
+    pair                   EXIF ratio       measured [95% CI]  dev %   blocks
+    ---------------------  ----------  ----------------------  -----  -------
+    1/10000 s -> 1/8000 s       1.250               EXIF used      -       85
+    1/8000 s -> 1/4000 s        2.000               EXIF used      -       80
+    1/4000 s -> 1/2000 s        2.000               EXIF used      -      149
+    1/2000 s -> 1/1000 s        2.000  1.9848 [1.9394,2.0225]  -0.76      261
+    1/1000 s -> 1/500 s         2.000  1.9999 [1.9702,2.0505]  -0.00      376
+    1/500 s -> 1/250 s          2.000  1.9640 [1.9289,2.0075]  -1.80      357
+    1/250 s -> 1/125 s          2.000  1.9964 [1.9758,2.0200]  -0.18      621
+    1/125 s -> 1/60 s           2.083  2.0946 [2.0874,2.1044]   0.54     3468
+    1/60 s -> 1/30 s            2.000  1.9899 [1.9864,1.9929]  -0.50    16849
+    1/30 s -> 1/15 s            2.000  2.0100 [2.0085,2.0117]   0.50    40080
+    1/15 s -> 1/8 s             1.875  1.8788 [1.8777,1.8799]   0.20   109264
+    1/8 s -> 1/4 s              2.000  2.0047 [2.0040,2.0057]   0.24   296042
+    1/4 s -> 1/2 s              2.000  2.0062 [2.0055,2.0069]   0.31  1001889
+    1/2 s -> 1 s                2.000  1.9995 [1.9990,1.9999]  -0.03  2198992
+    frame           shutter  effective vs. EXIF % [95% CI]  mean chi, EXIF  mean chi, measured
+    ------------  ---------  -----------------------------  --------------  ------------------
+    APC_1224.dng  1/10000 s            +1.52 [-2.19,+5.36]            0.64                0.62
+    APC_1226.dng   1/8000 s            +1.52 [-2.19,+5.36]            1.31                1.26
+    APC_1228.dng   1/4000 s            +1.52 [-2.19,+5.36]            1.15                1.08
+    APC_1231.dng   1/2000 s            +1.52 [-2.19,+5.36]            0.49                0.39
+    APC_1233.dng   1/1000 s            +0.75 [-2.29,+3.89]            0.15                0.06
+    APC_1235.dng    1/500 s            +0.74 [-1.57,+3.12]            0.19                0.10
+    APC_1237.dng    1/250 s            -1.07 [-2.24,+0.12]            0.20                0.25
+    APC_1239.dng    1/125 s            -1.25 [-1.69,-0.80]            0.16                0.23
+    APC_1241.dng     1/60 s            -0.71 [-0.91,-0.52]            0.12                0.15
+    APC_1243.dng     1/30 s            -1.21 [-1.33,-1.10]           -0.02                0.08
+    APC_1245.dng     1/15 s            -0.72 [-0.80,-0.64]            0.00                0.07
+    APC_1247.dng      1/8 s            -0.52 [-0.58,-0.46]           -0.06               -0.01
+    APC_1249.dng      1/4 s            -0.28 [-0.32,-0.24]           -0.03               -0.01
+    APC_1251.dng      1/2 s            +0.03 [+0.00,+0.05]            0.04               -0.02
+    APC_1253.dng        1 s            +0.00 [+0.00,+0.00]            0.03               -0.02
+  Pair ratio: sum of green over sum of green on blocks both frames record linearly (shorter at
+      >= 5% of the span, neither clipped nor in its taper; outliers past 4 robust sd dropped),
+      with a tile-bootstrap CI; under 200 blocks the pair keeps EXIF's ratio. Effective times:
+      the ratios chained from APC_1253.dng, whose EXIF time sets the scale. mean chi: how far
+      each frame sits from the merge in its own noise sd, with EXIF and with the measured
+      times. The merge uses measured times (EXPOSURE_TIMES).
   Wrote output/project3/06_merge/: 06_radiance.hdr (linear sRGB, 4030 x 3022, lighting 'led'),
       06_radiance_planes.npy, 06_radiance.png, 06_merge_frames.csv, 06_merge_noise.csv,
-      06_merge_noise.txt
+      06_merge_noise.txt, 06_exposure_pairs.csv, 06_exposure_times.csv, 06_exposure_times.txt
 
   CHECK 10a -- local tone map: virtual exposures of the radiance map, fused
   =========================================================================
     exposure  stops vs. Reinhard's s  share of weight %  largest weight at %
     --------  ----------------------  -----------------  -------------------
-    1                           -5.2                2.4                  1.3
+    1                           -5.2                2.5                  1.3
     2                           -3.3               11.6                  8.5
     3                           -1.4               40.8                 48.4
-    4                           +0.4               35.7                 35.4
+    4                           +0.4               35.7                 35.3
     5                           +2.3                8.6                  6.4
     6                           +4.2                0.8                  0.0
-  6 virtual exposures 2 stops apart, s = 0.000221 per DN/s (log-average at 0.18); fused in 18 s
+  6 virtual exposures 2 stops apart, s = 0.00022 per DN/s (log-average at 0.18); fused in 17 s
       with the weights of check 9a. A virtual exposure is the radiance map scaled, clipped at 1
       and gamma-encoded: the merge's low noise, no misalignment between exposures.
 
@@ -128,7 +170,7 @@ all images from the same camera: ('iPhone 16 Pro Max back camera 6.765mm f/1.78'
     method             dark 25%  25-50%  50-75%  75-99%  top 1%  range kept
     -----------------  --------  ------  ------  ------  ------  ----------
     global (Reinhard)      0.91    0.81    0.71    0.57    0.25        0.60
-    local (ours)           1.87    1.11    0.90    0.72    0.37        0.74
+    local (ours)           1.87    1.11    0.90    0.71    0.37        0.74
   kept: rms of (ln Y - its 4 px Gaussian blur) on the display over the same on the radiance
       map, per band of scene luminance (1 = all the local contrast; a clipped area 0). range
       kept: log2 of brightest 1% / darkest 25% medians, display over scene (1 = the scene's

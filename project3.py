@@ -567,6 +567,7 @@ def run_align(args, state):
 # color_matrix). The bracket is lit by tree lights and an outdoor porch light (tracker Q24).
 HDR_LIGHTING = "led"
 MERGE_METHOD = "inverse_variance"
+EXPOSURE_TIMES = "measured"  # merge with exposure times measured from the frames (6c), or "exif"
 
 
 def run_merge(args, state):
@@ -574,13 +575,16 @@ def run_merge(args, state):
 
     Runs --align first if it has not run. Undo each frame's shift on all four planes
     (hdr.align_planes; each frame's noise variance scaled by hdr.resample_variance_factor), rebuild the ladder clip masks on the aligned frames (grown 1 px:
-    hdr.aligned_clipped_masks), merge per Bayer plane with one set of weights
-    (hdr.merge_radiance; the notebook weighting is run too, for comparison), check each frame
-    against the merge (hdr.frame_consistency), and render linear sRGB (hdr.radiance_rgb).
+    hdr.aligned_clipped_masks), measure each neighbor pair's exposure ratio from the frames and
+    chain them from the alignment reference (hdr.exposure_ratios, hdr.effective_exposures; check
+    6c), merge per Bayer plane with one set of weights and those exposure times
+    (hdr.merge_radiance, EXPOSURE_TIMES; the notebook weighting is run too, for comparison), check
+    each frame against the merge (hdr.frame_consistency), and render linear sRGB (hdr.radiance_rgb).
 
     Writes to <output>/06_merge/, each name prefixed 06_: radiance.hdr (linear sRGB, Radiance RGBE), radiance_planes.npy
     (float32 (4, h, w), DN per second above black), radiance.png, merge_frames.csv,
-    merge_noise.csv, merge_noise.txt (LaTeX).
+    merge_noise.csv, merge_noise.txt (LaTeX), exposure_pairs.csv, exposure_times.csv,
+    exposure_times.txt (LaTeX).
     """
     if "shifts" not in state:
         state.update(run_align(args, state))
@@ -591,15 +595,26 @@ def run_merge(args, state):
     aligned = hdr.align_planes(planes, st["shifts"])
     clipped = hdr.aligned_clipped_masks(aligned, frames, levels, black, K, read_e, st["shifts"])
     vscale = hdr.resample_variance_factor(st["shifts"])
-    merged = hdr.merge_radiance(aligned, frames, black, levels, clipped, K, read_e, method=MERGE_METHOD,
+    # Exposure times from the frames themselves (review point 3): EXIF's can be off, most at the
+    # shortest shutter times. The merge uses them; EXIF's are kept for labels and 7a.
+    pairs = hdr.exposure_ratios(aligned, frames, black, levels, clipped)
+    times = hdr.effective_exposures(pairs, frames, st["align_ref"])
+    frames_m = frames.assign(exposure_s=times["effective_s"].to_numpy()) if EXPOSURE_TIMES == "measured" else frames
+    merged = hdr.merge_radiance(aligned, frames_m, black, levels, clipped, K, read_e, method=MERGE_METHOD,
                                 var_scale=vscale)
     # The same merges with each frame's noise as recorded (no resampling credit): for comparing
     # with a single frame, which the model also takes as recorded. Resampling a frame averages
     # neighbors, lowering its noise and its resolution together, so that drop is not a merging gain.
-    recorded = hdr.merge_radiance(aligned, frames, black, levels, clipped, K, read_e, method=MERGE_METHOD)
-    plain = hdr.merge_radiance(aligned, frames, black, levels, clipped, K, read_e, method="notebook")
-    consistency = hdr.frame_consistency(aligned, frames, black, levels, merged, clipped, K, read_e,
+    recorded = hdr.merge_radiance(aligned, frames_m, black, levels, clipped, K, read_e, method=MERGE_METHOD)
+    plain = hdr.merge_radiance(aligned, frames_m, black, levels, clipped, K, read_e, method="notebook")
+    consistency = hdr.frame_consistency(aligned, frames_m, black, levels, merged, clipped, K, read_e,
                                         var_scale=vscale)
+    # The same check with EXIF times, to show what measuring them changed.
+    merged_exif = hdr.merge_radiance(aligned, frames, black, levels, clipped, K, read_e, method=MERGE_METHOD,
+                                     var_scale=vscale)
+    consistency_exif = hdr.frame_consistency(aligned, frames, black, levels, merged_exif, clipped, K, read_e,
+                                             var_scale=vscale)
+    del merged_exif
 
     g = (merged["E"][1] + merged["E"][2]) / 2
     ok = merged["ok"] & (g > 0)
@@ -672,10 +687,42 @@ def run_merge(args, state):
                 "model; measured in Section 7.",
         output_path=out / f"{n}_merge_noise.txt", VERBOSE=False, align="lrrrrrr", label="tab:merge_noise")
     hfig.plot_radiance(merged, rgb, frames, out / f"{n}_radiance.png", show=args.show)
+
+    report.banner("CHECK", "6c", "exposure times measured from the frames vs. EXIF")
+    report.table(["pair", "EXIF ratio", "measured [95% CI]", "dev %", "blocks"],
+                 [[f"{hfig.shutter_label(r.t_a)} -> {hfig.shutter_label(r.t_b)}", f"{r.exif_ratio:.3f}",
+                   f"{r.ratio:.4f} [{r.ratio_lo:.4f},{r.ratio_hi:.4f}]" if r.measured else "EXIF used",
+                   fmt(r.dev_pct, 2), r.n_blocks] for r in pairs.itertuples()])
+    ref_name = frames["file"].iloc[st["align_ref"]]
+    report.table(["frame", "shutter", "effective vs. EXIF % [95% CI]", "mean chi, EXIF", "mean chi, measured"],
+                 [[r.file, hfig.shutter_label(r.exif_s),
+                   f"{r.dev_pct:+.2f} [{100 * (r.lo_s / r.exif_s - 1):+.2f},{100 * (r.hi_s / r.exif_s - 1):+.2f}]",
+                   fmt(ce.mean_chi, 2), fmt(cm.mean_chi, 2)]
+                  for r, ce, cm in zip(times.itertuples(), consistency_exif.itertuples(), consistency.itertuples())])
+    report.say(f"Pair ratio: sum of green over sum of green on blocks both frames record linearly (shorter at >= "
+               f"{100 * hdr.RATIO_MIN_FRACTION:g}% of the span, neither clipped nor in its taper; outliers past 4 "
+               f"robust sd dropped), with a tile-bootstrap CI; under {hdr.RATIO_MIN_BLOCKS} blocks the pair keeps "
+               f"EXIF's ratio. Effective times: the ratios chained from {ref_name}, whose EXIF time sets the "
+               "scale. mean chi: how far each frame sits from the merge in its own noise sd, with EXIF and with "
+               f"the measured times. The merge uses {EXPOSURE_TIMES} times (EXPOSURE_TIMES).", indent=2, hang=4)
+    pairs.to_csv(out / f"{n}_exposure_pairs.csv", index=False)
+    times.assign(mean_chi_exif=consistency_exif["mean_chi"].to_numpy(),
+                 mean_chi_measured=consistency["mean_chi"].to_numpy()).to_csv(out / f"{n}_exposure_times.csv", index=False)
+    lf.generate_table(
+        [times["file"].tolist(), [hfig.shutter_label(x) for x in times["exif_s"]],
+         [f"{a:+.2f} [{100 * (lo / e - 1):+.2f}, {100 * (hi / e - 1):+.2f}]"
+          for a, lo, hi, e in zip(times.dev_pct, times.lo_s, times.hi_s, times.exif_s)],
+         [fmt(x, 2) for x in consistency_exif["mean_chi"]], [fmt(x, 2) for x in consistency["mean_chi"]]],
+        ["File", "Shutter (EXIF)", "Effective vs.\\ EXIF (\\%)", "Mean $\\chi$, EXIF", "Mean $\\chi$, measured"],
+        caption=f"Exposure times of the ISO {st['iso']} bracket measured from the frames (neighbor ratios on blocks "
+                f"both record linearly, chained from {ref_name}), 95\\% intervals, and each frame's mean deviation "
+                "from the merge in its own noise sd with EXIF and with the measured times.",
+        output_path=out / f"{n}_exposure_times.txt", VERBOSE=False, align="llccc", label="tab:exposure_times")
     wrote(out, n, [f"radiance.hdr (linear sRGB, {rgb.shape[1]} x {rgb.shape[0]}, lighting '{HDR_LIGHTING}')",
-                   "radiance_planes.npy", "radiance.png", "merge_frames.csv", "merge_noise.csv", "merge_noise.txt"])
+                   "radiance_planes.npy", "radiance.png", "merge_frames.csv", "merge_noise.csv", "merge_noise.txt",
+                   "exposure_pairs.csv", "exposure_times.csv", "exposure_times.txt"])
     return dict(aligned=aligned, clipped_aligned=clipped, merged=merged, merged_recorded=recorded, rgb=rgb,
-                consistency=consistency)
+                consistency=consistency, frames_merge=frames_m, exposure_times=times)
 
 
 # The committed sample: these crops only, every frame, raw DN. No full frame and no figure of the
@@ -921,8 +968,11 @@ def run_noise(args, state):
     # taken on the mean itself, which includes the correlation; the prediction is scaled by 1 + rho.
     var_R = ((D4[1] + D4[2]) / 2) ** 2 / (ref["n"] * (1 / ref["n_even"] + 1 / ref["n_odd"]))
     R = (R4[1] + R4[2]) / 2
-    pred = (merged["E"][1] + merged["E"][2]) / 2 * t_ref
-    var_pred = (merged["var"][1] + merged["var"][2]) / 4 * (1 + G1G2_RHO) * t_ref ** 2
+    # The merge is in light per effective second; the burst shares the bracket frame's shutter setting,
+    # so its effective exposure is that frame's, scaled by any EXIF difference.
+    t_ref_eff = t_ref * float(st["frames_merge"]["exposure_s"].iloc[j_ref]) / t[j_ref] if "frames_merge" in st else t_ref
+    pred = (merged["E"][1] + merged["E"][2]) / 2 * t_ref_eff
+    var_pred = (merged["var"][1] + merged["var"][2]) / 4 * (1 + G1G2_RHO) * t_ref_eff ** 2
     m = 8 + int(np.ceil(max(abs(dx), abs(dy), np.abs(st["shifts"]).max())))
     edge = np.zeros_like(R, bool)
     edge[m:-m, m:-m] = True
@@ -1562,7 +1612,8 @@ def run_compare(args, state):
                            "(Mertens, the baseline), and the radiance map under a global (Reinhard) and a local tone map "
                            "(virtual exposures, fused).", show=args.show)
 
-    _, chi_plane = hdr.frame_consistency(st["aligned"], frames, black, levels, merged, st["clipped_aligned"], K, read_e,
+    _, chi_plane = hdr.frame_consistency(st["aligned"], st.get("frames_merge", frames), black, levels, merged,
+                                         st["clipped_aligned"], K, read_e,
                                          var_scale=hdr.resample_variance_factor(st["shifts"]), return_map=True)
     chi = np.repeat(np.repeat(chi_plane, 2, axis=0), 2, axis=1)[:H, :W]
     g = (merged["E"][1] + merged["E"][2]) / 2
@@ -1665,13 +1716,17 @@ def run_speed(args, state):
         ctx["clipped"] = hdr.ladder_clipped_masks(ctx["planes"], ctx["frames"], levels, black, K, read_e)
 
     def align(ctx):
-        ref = hdr.alignment_reference(ctx["clipped"])
+        ref = ctx["ref"] = hdr.alignment_reference(ctx["clipped"])
         _, ctx["shifts"] = hdr.bracket_shifts(ctx["planes"], ctx["frames"], black, levels, K, ref)
         ctx["aligned"] = hdr.align_planes(ctx["planes"], ctx["shifts"])
 
     def merge(ctx):
         clipped = hdr.aligned_clipped_masks(ctx["aligned"], ctx["frames"], levels, black, K, read_e, ctx["shifts"])
-        merged = hdr.merge_radiance(ctx["aligned"], ctx["frames"], black, levels, clipped, K, read_e,
+        fr = ctx["frames"]
+        if EXPOSURE_TIMES == "measured":
+            pairs = hdr.exposure_ratios(ctx["aligned"], fr, black, levels, clipped)
+            fr = fr.assign(exposure_s=hdr.effective_exposures(pairs, fr, ctx["ref"])["effective_s"].to_numpy())
+        merged = hdr.merge_radiance(ctx["aligned"], fr, black, levels, clipped, K, read_e,
                                     method=MERGE_METHOD, var_scale=hdr.resample_variance_factor(ctx["shifts"]))
         ctx["rgb"] = hdr.radiance_rgb(merged["E"], gains, A)
 

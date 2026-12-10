@@ -731,6 +731,31 @@ cross_correlation_shift, rotation_from_quadrants, bracket_shifts, alignment_refe
 - **Verification (tested, patch 034):** with ±5% per-frame errors, R:G and B:G of the merge are
   exact to 1e-5 (per-plane weights, written out in the test: off by 0.09%); each plane's predicted
   variance matches Σ w² var_c / (Σ w Δt)² to 1e-4; red within 4% of its per-plane minimum.
+- **Decided (patch 035): the merge uses exposure times measured from the frames.** Review point 3:
+  on the reshoot, after patch 032, the 1/10000 s to 1/2000 s frames still read +0.49 to +1.31 noise
+  sd above the merge on average (6a) and the brightest band, which they carry, read +2.8% against
+  the reference (7d); Part 0 had seen responsivity swing 0.88-1.14 at 2-4 ms (its open question:
+  EXIF ExposureTime against the real integration). `hdr.exposure_ratios`: for each neighbor pair,
+  sum of green / sum of green over blocks both frames record linearly (the shorter at >= 5% of
+  the span, neither clipped nor in its taper), outliers beyond 4 robust sd of the log ratio
+  dropped, 95% CI by a tile bootstrap; under 200 blocks the pair keeps EXIF's ratio.
+  `hdr.effective_exposures` chains the ratios from the alignment reference, whose EXIF time sets
+  the radiance scale, with log-variances adding along the chain. Check 6c prints both, and each
+  frame's mean chi under EXIF and measured times. `EXPOSURE_TIMES = "exif"` restores EXIF.
+- **Why a ratio of sums:** the mean of per-block ratios is biased upward (the ratio of two noisy
+  numbers); a ratio of sums is unbiased to first order.
+- **Why blocks are chosen on smoothed levels:** choosing them by their own noisy values (the
+  shorter frame above 5%, the longer below the taper) drops noise at the edges in one direction;
+  simulated, that biased the shortest frame's time +0.06 to +0.25%, its CI missing the truth.
+  Smoothing by 1.5 px before the cut removes it.
+- **What it absorbs:** drift in the light between two frames as well as exposure-time error. Both
+  scale a whole frame, and the merge needs each frame's light x time, whatever the cause; the
+  report should not call every deviation a shutter error.
+- **Verification (tested, patch 035):** frames 4%, 3%, 2% long and one 1% short, smooth scene: the
+  effective times within 0.5% of the truth and every 95% interval covering it; merged with EXIF
+  times those frames read mean chi +0.22 to +0.28 (-0.22 for the short one), with measured times
+  within 0.05 of 0; a bracket too dark to measure keeps EXIF exactly; end to end with no error
+  simulated, every frame within 0.5% of EXIF.
 - **Where every frame clips:** the shortest frame's z / Δt, a lower bound, flagged (notebook A).
 - **Predicted noise:** var(Ê) = Σ w_j² var_j / (Σ w_j Δt_j)², per plane pixel, kept for item 7.
 - **Colour** (`hdr.radiance_rgb`): Project 2's ISP functions, in this order:
@@ -938,6 +963,10 @@ figure `hdr_figures.plot_noise_dr`.
   the corners), at least 0.2 px. 7c prints the tile grid. The reference is still moved by one
   global Fourier shift: warping it by the field would resample (blur) it, the -2.9% bias the
   Fourier shift was chosen to avoid.
+- **Decided (patch 035): 7d scales the merge to the reference's effective exposure.** The merge
+  is in light per effective second; the burst was shot at the same 1/8 s setting as the bracket's
+  1/8 s frame, so its effective exposure is that frame's (6c). With EXIF's 1/8 s, a time error at
+  that setting would show as bias.
 - **Decided (patch 031): check 7f, a control.** The bracket frame nearest the reference exposure
   (1/8 s) alone against the same reference, blocks and bands, with its own per-pixel model. Since
   patch 032 that frame is no longer the alignment reference, so 7f moves the raw frame onto the

@@ -877,6 +877,123 @@ def merge_taper(frame_planes, black, levels, clipped, taper_from=MERGE_TAPER_FRO
     return np.where(clipped, 0, w).astype(np.float32)
 
 
+RATIO_MIN_FRACTION = 0.05  # exposure_ratios: shorter frame's green at >= 5% of the span (black errors negligible)
+RATIO_MIN_BLOCKS = 200     # exposure_ratios: fewer usable blocks, the pair keeps its EXIF ratio
+
+
+def exposure_ratios(aligned, frames, black, levels, clipped, min_fraction=RATIO_MIN_FRACTION,
+                    taper_from=MERGE_TAPER_FROM, min_blocks=RATIO_MIN_BLOCKS, tile=32, n_boot=500, seed=0,
+                    select_sigma=1.5):
+    """Measured exposure ratio of every neighbor pair of an aligned bracket, against EXIF's.
+
+    Why. The merge divides each frame by its Δt, so a frame whose real integration differs from
+    EXIF's ExposureTime reads high or low by that factor everywhere it counts. On the reshoot the
+    1/10000 s to 1/2000 s frames read 0.5-1.3 noise sd above the merge on average (frame_consistency)
+    and the brightest band, which they carry, read +2.8% against the reference; Part 0 had already
+    seen responsivity swing 0.88-1.14 at 2-4 ms. Estimating the exposure ratios from the images
+    themselves is the standard remedy (Mitsunaga and Nayar 1999 estimate them jointly with the
+    response; here the response is linear, Part 1b, so only the ratios are needed).
+
+    Math. In a static, aligned scene each frame's green above black is z_k = E Δt_k^eff, so for
+    neighbors k, k + 1 the ratio Δt_{k+1}^eff / Δt_k^eff = E[z_{k+1}] / E[z_k] on any block both
+    record linearly. It is estimated as a ratio of sums over the usable blocks, sum z_{k+1} /
+    sum z_k: unbiased to first order in the noise, unlike a mean or median of per-block ratios
+    (the ratio of two noisy numbers is biased upward). Usable: neither frame clipped (ladder
+    masks) nor in its taper (block max <= taper_from of the span, where the green pull-down
+    starts), and the shorter frame's green >= min_fraction of the span (a 0.1 DN black error is
+    then under 0.06%). Those levels are judged on each frame smoothed by a Gaussian of `select_sigma`
+    px, not on the block's own value: choosing blocks by their own noisy value drops the noise
+    at the edges in one direction and biases the ratio low (simulated: +0.06% to +0.25% on the
+    shortest frame's time, its CI missing the truth). Blocks whose log ratio sits more than 4 robust sd (1.4826 MAD) from the
+    median are dropped first (residual misalignment at edges, motion). 95% CI by resampling
+    tile x tile blocks (neighbors are not independent). Drift in the light between two frames
+    is included, which is wanted: the merge needs each frame's light x time, whatever its cause.
+
+    Parameters
+    ----------
+    aligned : (N, 4, h, w) DN, aligned, sorted by exposure.  frames : DataFrame (file, exposure_s).
+    black, levels : (4,) DN.  clipped : (N, h, w) bool (aligned_clipped_masks).
+    min_fraction, taper_from : shares of the span.  min_blocks : fewer, the pair is not measured.
+    tile, n_boot, seed : bootstrap.  select_sigma : px, smoothing of the levels blocks are chosen by.
+
+    Returns
+    -------
+    DataFrame, one row per pair: file_a, file_b, t_a, t_b, exif_ratio (t_b / t_a), ratio, ratio_lo,
+    ratio_hi (NaN if not measured), n_blocks, dev_pct (100 (ratio / exif_ratio - 1)), measured.
+    """
+    t = frames["exposure_s"].to_numpy(float)
+    bg = (float(black[1]) + float(black[2])) / 2
+    span_g = float(np.mean(np.asarray(levels, float)[1:3] - np.asarray(black, float)[1:3]))
+    rng = np.random.default_rng(seed)
+    h, w = aligned.shape[2:]
+    tiles = (np.arange(h)[:, None] // tile) * ((w + tile - 1) // tile) + np.arange(w)[None, :] // tile
+    green = lambda f: (f[1].astype(np.float32) + f[2].astype(np.float32)) / 2 - bg
+    bl = np.asarray(black, np.float32).reshape(4, 1, 1)
+    span4 = np.asarray(levels, np.float32).reshape(4, 1, 1) - bl
+    smooth = lambda img: cv2.GaussianBlur(img, (0, 0), select_sigma)
+
+    def top_ok(f, c):
+        """Not clipped and every plane, smoothed, under the taper: judged off the block's own noise."""
+        x = (f.astype(np.float32) - bl) / span4
+        return ~c & (np.max([smooth(p) for p in x], axis=0) <= taper_from)
+
+    full = [top_ok(f, c) for f, c in zip(aligned, clipped)]
+    rows = []
+    for k in range(len(t) - 1):
+        a, b = green(aligned[k]), green(aligned[k + 1])
+        use = full[k] & full[k + 1] & (smooth(a) >= min_fraction * span_g) & (a > 0) & (b > 0)
+        row = dict(file_a=frames["file"].iloc[k], file_b=frames["file"].iloc[k + 1], t_a=t[k], t_b=t[k + 1],
+                   exif_ratio=t[k + 1] / t[k], ratio=np.nan, ratio_lo=np.nan, ratio_hi=np.nan,
+                   n_blocks=int(use.sum()), dev_pct=np.nan, measured=False)
+        if use.sum() >= min_blocks:
+            lr = np.log(b[use] / a[use])
+            med = np.median(lr)
+            mad = 1.4826 * np.median(np.abs(lr - med))
+            keep = np.abs(lr - med) <= 4 * max(mad, 1e-6)
+            av, bv, tv = a[use][keep].astype(np.float64), b[use][keep].astype(np.float64), tiles[use][keep]
+            if keep.sum() >= min_blocks:
+                sa = np.bincount(tv, av)
+                sb = np.bincount(tv, bv)
+                nz = np.bincount(tv) > 0
+                sa, sb = sa[nz], sb[nz]
+                ratio = sb.sum() / sa.sum()
+                idx = rng.integers(0, len(sa), (n_boot, len(sa)))
+                boot = sb[idx].sum(axis=1) / sa[idx].sum(axis=1)
+                lo, hi = np.percentile(boot, [2.5, 97.5])
+                row.update(ratio=float(ratio), ratio_lo=float(lo), ratio_hi=float(hi), n_blocks=int(keep.sum()),
+                           dev_pct=float(100 * (ratio / row["exif_ratio"] - 1)), measured=True)
+        rows.append(row)
+    return pd.DataFrame(rows)
+
+
+def effective_exposures(pairs, frames, ref_index):
+    """Each frame's effective exposure time, by chaining measured neighbor ratios from a reference.
+
+    The reference keeps its EXIF time (it sets the radiance scale); every other frame's time is
+    the product of the pair ratios between it and the reference (exposure_ratios; a pair that was
+    not measured uses its EXIF ratio). In logs the steps add, so with independent pair errors the
+    log-variance of frame k is the sum over its steps of ((ln hi - ln lo) / (2 x 1.96))^2, giving
+    a 95% interval exp(+/- 1.96 sqrt(sum)).
+
+    Returns
+    -------
+    DataFrame, one row per frame: file, exif_s, effective_s, lo_s, hi_s, dev_pct
+    (100 (effective / EXIF - 1)).
+    """
+    t = frames["exposure_s"].to_numpy(float)
+    meas = pairs["measured"].to_numpy(bool)
+    step = np.log(np.where(meas, pairs["ratio"], pairs["exif_ratio"]).astype(float))
+    se2 = np.where(meas, ((np.log(pairs["ratio_hi"]) - np.log(pairs["ratio_lo"])) / (2 * 1.96)) ** 2, 0.0)
+    cum = np.concatenate([[0.0], np.cumsum(step)])
+    cum_se2 = np.concatenate([[0.0], np.cumsum(se2)])
+    log_t = np.log(t[ref_index]) + cum - cum[ref_index]
+    var = np.abs(cum_se2 - cum_se2[ref_index])
+    eff = np.exp(log_t)
+    return pd.DataFrame(dict(file=frames["file"].to_numpy(), exif_s=t, effective_s=eff,
+                             lo_s=np.exp(log_t - 1.96 * np.sqrt(var)), hi_s=np.exp(log_t + 1.96 * np.sqrt(var)),
+                             dev_pct=100 * (eff / t - 1)))
+
+
 def merge_radiance(aligned, frames, black, levels, clipped, K, read_e, method="inverse_variance",
                    taper_from=MERGE_TAPER_FROM, var_scale=None):
     """Weighted merge of an aligned bracket into a radiance map, per Bayer plane, with its noise.

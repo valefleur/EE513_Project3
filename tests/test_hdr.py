@@ -526,6 +526,61 @@ def test_merge_variance_per_plane_uses_shared_weights_and_costs_red_little():
     assert 1.0 <= m["var"][0].mean() / opt_red < 1.04
 
 
+EXPOSURE_ERR = np.array([1.04, 1.03, 1.02, 1.0, 1.0, 0.99, 1.0])   # per frame of TIMES; short frames high
+
+
+def _bracket_with_exposure_errors(seed=1, err=EXPOSURE_ERR):
+    """Smooth scene over 4 decades; frame j integrates t_j err_j while EXIF says t_j."""
+    f = _random_scene(5, 256)
+    f = (f - f.min()) / (f.max() - f.min())
+    L = np.stack([10 ** (-3 + 4 * f)] * 4)
+    rng = np.random.default_rng(seed)
+    planes = np.stack([psu.expose_and_digitize(L, rng, exposure=t * e).astype(np.uint16) for t, e in zip(TIMES, err)])
+    frames = frames_table(TIMES)
+    lv = np.full(4, float(psu.WHITE_LEVEL))
+    clipped = hdr.ladder_clipped_masks(planes, frames, lv, BLACK4, GAIN, psu.READ_NOISE)
+    return planes, frames, lv, clipped
+
+
+def test_exposure_ratios_recover_known_exposure_errors_with_honest_intervals():
+    """Frames 4%, 3%, 2% long and one 1% short: the chained effective times, anchored at the 1 s
+    frame, are within 0.5% of the truth, and every frame's 95% interval covers it."""
+    planes, frames, lv, clipped = _bracket_with_exposure_errors()
+    pairs = hdr.exposure_ratios(planes, frames, BLACK4, lv, clipped)
+    assert pairs["measured"].all()
+    eff = hdr.effective_exposures(pairs, frames, len(TIMES) - 1)
+    truth = np.array(TIMES) * EXPOSURE_ERR
+    assert np.allclose(eff["effective_s"], truth, rtol=5e-3)
+    assert ((eff["lo_s"] <= truth * (1 + 1e-12)) & (truth <= eff["hi_s"] * (1 + 1e-12))).all()
+    assert abs(pairs["dev_pct"].iloc[0] - 100 * (1.03 / 1.04 - 1)) < 0.3
+
+
+def test_merging_with_measured_times_removes_the_short_frames_bias():
+    """With EXIF times the frames that ran long read above the merge and the one that ran short
+    below it (mean chi about +0.25 and -0.22: most of their blocks are dim, where a few percent is
+    small against the noise); with the measured times every frame's mean chi is within 0.08 of 0."""
+    planes, frames, lv, clipped = _bracket_with_exposure_errors(seed=2)
+    pairs = hdr.exposure_ratios(planes, frames, BLACK4, lv, clipped)
+    fm = frames.assign(exposure_s=hdr.effective_exposures(pairs, frames, len(TIMES) - 1)["effective_s"].to_numpy())
+    chi = {}
+    for name, fr in (("exif", frames), ("measured", fm)):
+        m = hdr.merge_radiance(planes, fr, BLACK4, lv, clipped, GAIN, psu.READ_NOISE)
+        chi[name] = hdr.frame_consistency(planes, fr, BLACK4, lv, m, clipped, GAIN, psu.READ_NOISE)["mean_chi"]
+    assert (chi["exif"].iloc[:3] > 0.15).all() and chi["exif"].iloc[5] < -0.15
+    assert (chi["measured"].abs() < 0.08).all()
+
+
+def test_a_pair_with_too_few_usable_blocks_keeps_its_exif_ratio():
+    planes = synthetic_bracket(1e-3 * light_map(seed=3))             # far too dark to measure anything
+    frames = frames_table(TIMES)
+    lv = np.full(4, float(psu.WHITE_LEVEL))
+    clipped = np.zeros((len(TIMES),) + planes.shape[2:], bool)
+    pairs = hdr.exposure_ratios(planes, frames, BLACK4, lv, clipped)
+    assert not pairs["measured"].any() and pairs["ratio"].isna().all()
+    eff = hdr.effective_exposures(pairs, frames, 3)
+    assert np.allclose(eff["effective_s"], TIMES) and np.allclose(eff["dev_pct"], 0)
+
+
 def test_merged_noise_as_recorded_is_merging_alone():
     """Flat light, every frame unclipped: the inverse-variance merge's predicted variance is exactly
     1 / sum dt^2 / (K E dt + c), the best frame's (K E dt_max + c) / dt_max^2; with the resampling
@@ -824,6 +879,8 @@ def test_all_steps_end_to_end_share_one_load_and_stay_within_95_columns(monkeypa
     shifts = pd.read_csv(StepOut(tmp_path, "align") / "alignment_shifts.csv")
     share = pd.read_csv(StepOut(tmp_path, "merge") / "merge_frames.csv")["weight_share"]
     assert (shifts.loc[int(share.idxmax()), ["dx", "dy"]] == 0).all()   # the frame carrying the merge is not resampled
+    times = pd.read_csv(StepOut(tmp_path, "merge") / "exposure_times.csv")   # no exposure error simulated
+    assert (times["dev_pct"].abs() < 0.5).all() and (StepOut(tmp_path, "merge") / "exposure_times.txt").exists()
     noise = pd.read_csv(StepOut(tmp_path, "merge") / "merge_noise.csv")
     assert (noise["resampled_pct"] <= noise["merged_pct"] + 1e-9).all() and (noise["merged_pct"] < noise["single_pct"]).all()
     printed = capsys.readouterr().out.splitlines()
