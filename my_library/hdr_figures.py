@@ -456,3 +456,29 @@ def plot_radiance(merged, rgb, frames, path, factor=4, show=False):
         plt.show()
     plt.close(fig)
     return path
+
+
+def plot_sample_preview(crops, black, white_level, shutter, path):
+    """Each committed sample crop, from one frame, in rough color: exactly what the .npy files hold.
+
+    For checking the content before committing. Saved under output/ (ignored by git).
+
+    Parameters
+    ----------
+    crops : dict name -> (4, h, w) DN, one frame of each crop.  shutter : label of that frame.
+
+    Returns
+    -------
+    path
+    """
+    fig, axes = plt.subplots(1, len(crops), figsize=(6 * len(crops), 5.5), squeeze=False)
+    for ax, (name, f) in zip(axes[0], crops.items()):
+        rgb, _ = rough_rgb(f, black, white_level)
+        ax.imshow(rgb, interpolation="none")
+        ax.set_title(f"{name}: {f.shape[1]} x {f.shape[2]} plane px, {shutter}", fontsize=10)
+        ax.axis("off")
+    fig.suptitle("Everything the committed sample holds (one frame shown; every frame is in the files)", fontsize=11)
+    fig.tight_layout()
+    fig.savefig(path, dpi=110)
+    plt.close(fig)
+    return path

@@ -7,6 +7,7 @@ clip at the white level. On a synthetic bracket built with it, the clipped fract
 median signal of each frame are known in closed form, so the summary is checked against those.
 """
 
+import json
 import warnings
 
 import cv2
@@ -16,6 +17,7 @@ import pytest
 
 import my_library.hdr as hdr
 import my_library.hdr_figures as hfig
+import my_library.sample_data as sd
 import project3
 import psu_imaging as psu
 
@@ -583,6 +585,30 @@ def test_radiance_hdr_file_round_trips_within_rgbe_precision(tmp_path):
                                                                                          atol=0.01 * peak)
 
 
+# ---------------------------------------------------------------- committed sample
+
+def test_export_bracket_crops_cuts_only_the_crop_plus_margin_clamped_at_the_edge():
+    planes = synthetic_bracket(light_map(h=40, w=60, seed=26), seed=27)
+    crops = {"inner": (20, 30, 20, 40), "corner": (0, 0, 10, 10)}
+    out = hdr.export_bracket_crops(planes, frames_table(), crops, margin=3)
+    stack, info = out["inner"]
+    assert stack.dtype == np.uint16 and stack.shape == (len(TIMES), 4, 10 + 6, 20 + 6)
+    assert (stack == planes[:, :, 7:23, 12:38]).all()
+    assert info["plane_origin_row_col"] == [7, 12] and info["exposure_s"] == TIMES
+    corner, cinfo = out["corner"]
+    assert corner.shape[2:] == (5 + 3, 5 + 3) and cinfo["plane_origin_row_col"] == [0, 0]   # clamped
+    json.dumps(info)                                                   # the sidecar must serialize
+
+
+def test_sample_round_trip_gives_back_the_planes_and_frames(tmp_path):
+    planes = synthetic_bracket(light_map(h=20, w=20, seed=28), seed=29)
+    stack, info = hdr.export_bracket_crops(planes, frames_table(), {"a": (4, 4, 20, 20)})["a"]
+    sd.save_burst_sample(stack, info, tmp_path / "x.npy")
+    back, frames, info2 = hdr.load_bracket_sample(tmp_path / "x.npy")
+    assert (back == stack).all() and info2 == info
+    assert frames["exposure_s"].tolist() == TIMES and (frames["iso"] == 200).all()
+
+
 def fake_bracket(monkeypatch, planes, times):
     frames = frames_table(times)
     names = [frames["file"][i] for i in np.random.default_rng(0).permutation(len(times))]
@@ -618,7 +644,7 @@ def test_all_steps_end_to_end_share_one_load_and_stay_within_95_columns(monkeypa
     real_load = hdr.load_bracket
     monkeypatch.setattr(hdr, "load_bracket", lambda paths: loads.append(1) or real_load(paths))
 
-    assert project3.main(["--output", str(tmp_path), "--bracket-dir", "x"]) == 0
+    assert project3.main(["--output", str(tmp_path), "--bracket-dir", "x", "--sample-dir", str(tmp_path / "sample")]) == 0
 
     assert len(loads) == 1
     for name in ("bracket_frames.csv", "bracket_frames.txt", "ceiling.csv", "focus_ratios.csv", "bracket.png",
@@ -637,8 +663,37 @@ def test_all_steps_end_to_end_share_one_load_and_stay_within_95_columns(monkeypa
         assert (tmp_path / "merge" / name).stat().st_size > 0, name
     E = np.load(tmp_path / "merge" / "radiance_planes.npy")
     assert E.shape == (4,) + planes.shape[2:] and np.isfinite(E).all()
+    assert not (tmp_path / "sample").exists()                          # never written unless asked
     assert list(pd.read_csv(tmp_path / "bracket" / "bracket_frames.csv")["file"]) == list(frames["file"])
     assert "\\label{tab:linearity}" in (tmp_path / "linearity" / "linearity_fits.txt").read_text()
     assert np.abs(pd.read_csv(tmp_path / "align" / "alignment_shifts.csv")[["dx", "dy"]].to_numpy()).max() < 0.2
+    printed = capsys.readouterr().out.splitlines()
+    assert max(len(line) for line in printed) <= 95, max(printed, key=len)
+
+
+def test_sample_crops_are_the_ornament_zoom_and_sill_right_and_stay_under_10_mb():
+    """The committed sample (tracker Q25): 15 frames x 4 planes x uint16, crops plus an 8 px margin."""
+    assert project3.SAMPLE_CROPS == {"ornament_zoom": project3.ORNAMENT_ZOOM,
+                                     "sill_right": dict(project3.LINEARITY_PATCHES)["sill right"]}
+    planes = np.zeros((15, 4, 1511, 2015), np.uint16)
+    frames = frames_table([1.0] * 15)
+    crops = hdr.export_bracket_crops(planes, frames, project3.SAMPLE_CROPS, margin=project3.SAMPLE_MARGIN)
+    assert sum(stack.nbytes for stack, _ in crops.values()) / 1e6 < project3.SAMPLE_WARN_MB
+
+
+def test_sample_step_writes_only_the_crops_and_a_preview_outside_the_sample(monkeypatch, tmp_path, capsys):
+    planes, frames = focus_bracket()
+    fake_bracket(monkeypatch, planes, list(frames["exposure_s"]))
+    monkeypatch.setattr(project3, "SAMPLE_CROPS", {"ornament_zoom": (20, 20, 100, 120),
+                                                   "sill_right": (200, 200, 40, 60)})
+    sample = tmp_path / "sample"
+    assert project3.main(["--sample", "--output", str(tmp_path / "out"), "--bracket-dir", "Bracket_X",
+                          "--sample-dir", str(sample)]) == 0
+    assert sorted(p.name for p in sample.iterdir()) == ["Bracket_X_ornament_zoom.json", "Bracket_X_ornament_zoom.npy",
+                                                        "Bracket_X_sill_right.json", "Bracket_X_sill_right.npy"]
+    orn, fr, info = hdr.load_bracket_sample(sample / "Bracket_X_ornament_zoom.npy")
+    assert orn.shape == (len(frames), 4, 50 + 16, 60 + 16) and info["source_set"] == "Bracket_X"
+    assert orn.shape[2] * orn.shape[3] < 0.25 * planes.shape[2] * planes.shape[3]   # far from a full frame
+    assert (tmp_path / "out" / "sample" / "sample_preview.png").stat().st_size > 0
     printed = capsys.readouterr().out.splitlines()
     assert max(len(line) for line in printed) <= 95, max(printed, key=len)

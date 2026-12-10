@@ -1,0 +1,23 @@
+
+=================== sample ===================
+all images from the same camera: ('iPhone 16 Pro Max back camera 6.765mm f/1.78', 6.765, 24, (256, 144))
+  Bracket: images/iPhone16/Lightroom/Project3/Bracket_Dark_ISO200, 15 frames, ISO 200, iPhone
+      16 Pro Max back camera 6.765mm f/1.78
+  Shutter 1/10000 s to 1 s: 13.3 stops; spacing 0.32 to 1.06 stops
+  Planes 1511 x 2015 per Bayer channel; black 527.52, 527.51, 527.51, 527.46 DN (dark frames,
+      ISO 200)
+  K = 0.7897 +/- 0.0032 DN/e- (photon transfer at ISO 200, calibration/); read noise 2.87 e-
+  Electrons below are noise-equivalent (per-pixel SNR); physical counts use K x S = 0.4659
+      DN/e- (S = 0.59).
+
+  CHECK sample -- committed sample files in sample/
+  =================================================
+    file                                   frames x planes x rows x cols   MB  sensor row, col, h, w
+    -------------------------------------  -----------------------------  ---  ---------------------
+    Bracket_Dark_ISO200_ornament_zoom.npy             15 x 4 x 266 x 266  8.5    1150, 675, 500, 500
+    Bracket_Dark_ISO200_sill_right.npy                 15 x 4 x 66 x 106  0.8   2550, 2530, 100, 180
+  Total 9.3 MB, raw DN, unaligned, crops only (plus 8 plane px of margin). Each .npy has a
+      .json sidecar with file names, exposure times, ISO and the crop position; no other EXIF
+      and no other part of the frame.
+  Preview of what the files hold: output/project3/sample/sample_preview.png (not committed).
+      Look at it before committing the sample.

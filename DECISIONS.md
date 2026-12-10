@@ -780,6 +780,51 @@ aligned_clipped_masks, merge_taper, merge_radiance, frame_consistency, radiance_
 
 *(fill in)* At least three failure crops. Where could the merge invent or erase detail (averaging away moving objects, ghosting, color shifts from channels clipping at different exposures), and how did I check?
 
+## Sample data and privacy (patch 016)
+
+**Decided**
+- **Commit crops, not frames.** The repository is public and the scene is my house. The
+  committed sample is the ornament zoom (500 × 500 sensor px, the centre of the ornament crop)
+  and the sill-right crop only, from every frame, as raw
+  DN planes (`sample/<set>_<crop>.npy`). Each has a JSON sidecar with file names, exposure times,
+  ISO, white level and the crop position. No full frame, no thumbnail, no figure of the scene,
+  no other EXIF (no GPS), and none of the `crop_*.png` figures, which show the whole frame.
+  `images/` and `output/` stay in `.gitignore`.
+- **Raw and unaligned**, with 8 plane px of margin: exactly what `load_bracket` gives for that
+  region, so every step can run on the sample unchanged and alignment shifts stay inside real
+  data.
+- **Written only on request** (`--sample`). A run with no step flags never rewrites committed
+  files.
+- **A preview of exactly what the files hold** goes to `output/project3/sample/` (ignored by
+  git), to check before committing.
+
+**Rejected**
+- **Committing the crop figures** (`crop_ornament.png`, `crop_sill_right.png`): their left panel
+  is the whole frame.
+- **A downsampled full frame as the sample:** it would show the house.
+- **The full ornament crop** (1460 × 1100 sensor px): about 51 MB for 15 frames, and git keeps
+  every committed version.
+
+**Open questions**
+- *Settled (Q25):* the full ornament crop would be about 51 MB for all 15 frames, against the
+  assignment's "a few megabytes", so the sample uses the ornament zoom: about 8.5 MB, plus 0.8 MB
+  for the sill, 9.3 MB in all.
+- Note for the write-up: the ornament zoom is still a picture of that part of the scene; privacy
+  here means "no more than the crops".
+
+**Verification** (`tests/test_hdr.py`)
+- The crop equals the source planes exactly, and its margin is clamped at the frame edge.
+- The sidecar serializes to JSON, and save → load gives back identical planes and frames.
+- The sample constants give the ornament zoom and sill right, under 10 MB in all.
+- `--sample` writes only the four sample files, puts the preview in `output/`, and stays under 95
+  columns; a default run writes nothing to `sample/`.
+
+**Code:** `project3.py :: run_sample, SAMPLE_CROPS`; `my_library/hdr.py :: export_bracket_crops,
+load_bracket_sample`; `my_library/hdr_figures.py :: plot_sample_preview`; Project 2
+`sample_data.save_burst_sample`, `load_burst_sample`.
+
+---
+
 ## Verifications performed (index)
 
 One line per check, newest last. Details are in each part above. **Tested** = unit test or synthetic

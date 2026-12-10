@@ -6,6 +6,7 @@
     uv run python project3.py --crops        # only: where each crop is, to adjust them
     uv run python project3.py --align        # only: align the bracket (shifts, rotation)
     uv run python project3.py --merge        # align, then merge into the radiance map
+    uv run python project3.py --sample       # write the committed sample crops (sample/)
     uv run python project3.py --help         # all options
 
 Layout follows EE513_Project1/project1.py and EE513_Project2/project2.py: defaults are named
@@ -25,6 +26,10 @@ Steps:
                (critical path 5), with a phase-correlation cross-check and a rotation check.
     merge      Undo the shifts, rebuild the clip masks on the aligned frames, and merge into a
                color radiance map with its predicted noise (critical path 6).
+    sample     Write the crops in SAMPLE_CROPS (ornament zoom, sill right), every frame, as .npy
+               files to commit (sample/), and a preview of exactly what they hold to output/
+               (not committed). Only run when asked (--sample): a normal run never rewrites
+               committed files.
 
 [Assignment] = Professor James McNames, "Project 3: An Applied Imaging System," EE 513,
 Portland State University, Fall 2026 (Canvas). HDR methods follow his Lecture 14 notebooks
@@ -48,6 +53,7 @@ import my_library.hdr_figures as hfig
 import my_library.image_metadata as meta
 import my_library.latex_formatter as lf
 import my_library.report as report
+import my_library.sample_data as sd
 
 DEFAULT_IMAGES = Path("images/iPhone16/Lightroom")
 PROJECT3_IMAGES = DEFAULT_IMAGES / "Project3"
@@ -611,8 +617,63 @@ def run_merge(args, state):
     return dict(aligned=aligned, clipped_aligned=clipped, merged=merged, rgb=rgb, consistency=consistency)
 
 
+# The committed sample: these crops only, every frame, raw DN. No full frame and no figure of the
+# scene is committed; the preview goes to output/, which git ignores. The ornament zoom, not the
+# full ornament crop, keeps it near 9 MB instead of about 51 MB (tracker Q25).
+SAMPLE_CROPS = {"ornament_zoom": ORNAMENT_ZOOM, "sill_right": dict(LINEARITY_PATCHES)["sill right"]}
+SAMPLE_DIR = Path("sample")
+SAMPLE_MARGIN = 8            # plane px kept around each crop, so alignment shifts stay in real data
+SAMPLE_WARN_MB = 10.0        # the assignment: a sample "is usually a few megabytes"
+
+
+def run_sample(args, state):
+    """Write the committed sample: each crop in SAMPLE_CROPS from every frame, one .npy + .json each.
+
+    hdr.export_bracket_crops cuts each window (plus SAMPLE_MARGIN) out of the raw, unaligned
+    planes; sample_data.save_burst_sample (Project 2) writes <sample-dir>/<set>_<crop>.npy and its
+    JSON sidecar (files, exposure times, ISO, white level, crop position). Nothing else of the
+    frame is written. A preview of exactly what the files hold (each crop in the 1/4 s frame,
+    rough color) goes to <output>/sample/sample_preview.png, which is not committed, so the
+    content can be checked before committing.
+    """
+    st = load_state(args, state, verbose="planes" not in state)
+    planes, frames, black = st["planes"], st["frames"], st["black"]
+    crops = hdr.export_bracket_crops(planes, frames, SAMPLE_CROPS, margin=SAMPLE_MARGIN)
+    args.sample_dir.mkdir(parents=True, exist_ok=True)
+    preview_dir = args.output / "sample"
+    preview_dir.mkdir(parents=True, exist_ok=True)
+    tag = args.bracket_dir.name
+    rows, written = [], []
+    for name, (stack, info) in crops.items():
+        info["source_set"] = tag
+        path = args.sample_dir / f"{tag}_{name}.npy"
+        sd.save_burst_sample(stack, info, path)
+        written.append(path)
+        mb = path.stat().st_size / 1e6
+        rows.append([path.name, " x ".join(str(v) for v in stack.shape), f"{mb:.1f}",
+                     ", ".join(str(v) for v in info["requested_sensor_rect"])])
+    total = sum(p.stat().st_size for p in written) / 1e6
+    report.banner("CHECK", "sample", f"committed sample files in {report.rel(args.sample_dir)}/")
+    report.table(["file", "frames x planes x rows x cols", "MB", "sensor row, col, h, w"], rows)
+    report.say(f"Total {total:.1f} MB, raw DN, unaligned, crops only (plus {SAMPLE_MARGIN} plane px of margin). "
+               "Each .npy has a .json sidecar with file names, exposure times, ISO and the crop position; "
+               "no other EXIF and no other part of the frame.", indent=2, hang=4)
+    if total > SAMPLE_WARN_MB:
+        report.say(f"WARNING: {total:.0f} MB is over {SAMPLE_WARN_MB:g} MB. The assignment asks for a few MB "
+                   "and git keeps every committed version. Consider a smaller crop (e.g. ORNAMENT_ZOOM) or "
+                   "fewer frames in SAMPLE_CROPS before committing.", indent=2, hang=4)
+    ref = int(np.argmin(np.abs(np.log(frames["exposure_s"].to_numpy() / 0.25))))
+    hfig.plot_sample_preview({n: c[0][ref] for n, c in crops.items()}, black, st["white"],
+                             hfig.shutter_label(frames["exposure_s"].iloc[ref]),
+                             preview_dir / "sample_preview.png")
+    report.say(f"Preview of what the files hold: {report.rel(preview_dir)}/sample_preview.png (not committed). "
+               "Look at it before committing the sample.", indent=2, hang=4)
+    return {}
+
+
 PARTS = {"bracket": run_bracket, "linearity": run_linearity, "crops": run_crops, "align": run_align,
-         "merge": run_merge}
+         "merge": run_merge, "sample": run_sample}
+ON_REQUEST = {"sample"}      # steps left out of a run with no step flags
 
 
 def build_parser():
@@ -627,6 +688,9 @@ def build_parser():
                        help="shift of every frame vs. a reference frame (critical path 5)")
     steps.add_argument("--merge", action="store_true",
                        help="align, then merge into a color radiance map (critical path 6)")
+    steps.add_argument("--sample", action="store_true",
+                       help="write the committed sample crops (only when asked)")
+    p.add_argument("--sample-dir", type=Path, default=SAMPLE_DIR, help=f"default {SAMPLE_DIR}")
     steps.add_argument("--crops", action="store_true",
                        help="draw where each crop is, and each crop, to adjust the crop constants")
     p.add_argument("--bracket-dir", type=Path, default=DEFAULT_BRACKET,
@@ -641,7 +705,7 @@ def build_parser():
 def main(argv=None):
     args = build_parser().parse_args(argv)
     args.output.mkdir(parents=True, exist_ok=True)
-    chosen = [name for name in PARTS if getattr(args, name)] or list(PARTS)
+    chosen = [name for name in PARTS if getattr(args, name)] or [n for n in PARTS if n not in ON_REQUEST]
     state = {}
     for name in chosen:
         print(f"\n=================== {name} ===================")

@@ -25,6 +25,7 @@ from skimage.registration import phase_cross_correlation
 import my_library.burst as bu
 import my_library.isp as isp
 import my_library.image_metadata as meta
+import my_library.sample_data as sd
 
 CLIP_MIN_FRACTION = 1e-3   # notebook A: a plateau holding under 0.1% of the pixels is not clipping
 CLIP_FRACTION = 0.99       # at or above 0.99 of the span (black to clip level) counts as clipped
@@ -956,3 +957,59 @@ def radiance_rgb(E_planes, wb_gains, A, demosaic="bilinear"):
     """
     rgb = isp.demosaic_planes(np.asarray(E_planes, np.float32) * isp.wb_gains4(wb_gains), demosaic)
     return np.clip(isp.color_correct(rgb, A), 0, None).astype(np.float32)
+
+
+def export_bracket_crops(planes, frames, crops, margin=8):
+    """Cut the same window out of every frame of a bracket, for a committed sample (no full frame).
+
+    Each crop is cut from the raw (unaligned) Bayer planes, so the sample is exactly what
+    load_bracket would give for that region and every step can run on it unchanged. A `margin`
+    of plane pixels is kept around the requested window (clamped at the frame edge) so that
+    alignment shifts of a pixel or two stay inside real data.
+
+    Only the crops are written: no other part of the frame, no thumbnail, and no EXIF beyond
+    the fields in the sidecar (file names, exposure times, ISO, white level). The sidecar
+    records where each crop came from, so results on the sample can be traced back to the full
+    frame.
+
+    Parameters
+    ----------
+    planes : (N, 4, h, w) uint16 DN, sorted by exposure (load_bracket).
+    frames : DataFrame from load_bracket.
+    crops : dict name -> (row, col, height, width) in sensor pixels.
+    margin : plane pixels added on every side.
+
+    Returns
+    -------
+    dict name -> (stack uint16 (N, 4, h', w'), info dict, JSON-serializable).
+    """
+    H, W = planes.shape[2:]
+    out = {}
+    for name, rect in crops.items():
+        rs, cs = sensor_to_plane(rect)
+        r0, r1 = max(rs.start - margin, 0), min(rs.stop + margin, H)
+        c0, c1 = max(cs.start - margin, 0), min(cs.stop + margin, W)
+        stack = np.ascontiguousarray(planes[:, :, r0:r1, c0:c1]).astype(np.uint16)
+        info = {"crop": name, "requested_sensor_rect": [int(v) for v in rect],
+                "plane_origin_row_col": [int(r0), int(c0)], "plane_shape": [int(r1 - r0), int(c1 - c0)],
+                "margin_plane_px": int(margin), "layout": "(frame, plane R G1 G2 B, row, col), raw DN, unaligned",
+                "full_plane_shape": [int(H), int(W)], "files": frames["file"].tolist(),
+                "exposure_s": [float(t) for t in frames["exposure_s"]], "iso": int(frames["iso"].iloc[0]),
+                "white_level": float(frames["white_level"].iloc[0])}
+        out[name] = (stack, info)
+    return out
+
+
+def load_bracket_sample(path):
+    """Read a committed bracket crop (export_bracket_crops, sample_data.save_burst_sample).
+
+    Returns
+    -------
+    planes : uint16 (N, 4, h, w), raw DN, sorted by exposure.
+    frames : DataFrame like load_bracket's: file, exposure_s, iso, white_level.
+    info : the sidecar dict.
+    """
+    stack, info = sd.load_burst_sample(path)
+    frames = pd.DataFrame(dict(file=info["files"], exposure_s=info["exposure_s"], iso=info["iso"],
+                               white_level=info["white_level"]))
+    return stack, frames, info

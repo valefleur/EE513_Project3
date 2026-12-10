@@ -137,8 +137,8 @@ finished and honestly evaluated beats an ambitious one at 60%.
    constants at the top of `project3.py` can be adjusted (Q18).
 
 5. ✅ **[[Burst alignment|Alignment]]** (patch 014, run Dec 10: tripod moved up to 3.7 sensor px
-   in steps; rotation under the detection floor). `uv run python project3.py
---align` measures each frame's shift relative to a reference frame (the one with the most
+   in steps; rotation under the detection floor).
+   `uv run python project3.py --align` measures each frame's shift relative to a reference frame (the one with the most
    blocks neither clipped nor dim).
    - **Chained neighbours:** each frame is aligned to its one-stop neighbour, and the steps are
      summed outward. Frames many stops apart share almost no validly exposed pixels.
@@ -154,8 +154,8 @@ finished and honestly evaluated beats an ambitious one at 60%.
      `alignment_residuals`).
    - **Output:** checks 5a and 5b, `alignment.png` with a caption, `alignment.txt` (LaTeX) and
      CSVs. The shifts stay in memory for the merge.
-6. 🟡 **Color [[Radiance map|radiance map]]** (patch 015, waiting on a run). `uv run python project3.py
---merge` (runs `--align` first):
+6. 🟡 **Color [[Radiance map|radiance map]]** (patch 015, waiting on a run).
+   `uv run python project3.py --merge` (runs `--align` first):
    - **Align:** undoes the shifts on all four planes (bilinear, uint16), and rebuilds the ladder
      clip masks on the aligned frames, grown 1 px on every resampled frame.
    - **Merge:** per Bayer plane with one set of weights (Q5). Notebook A's Σz / ΣΔt (Prof.
@@ -243,7 +243,7 @@ behind. Overhead mains lights off (Q8).
 | 🟡     | required | `project3.py`: done: `build_parser`, constants, `check_lens`, steps loop sharing one loaded bracket (`load_state`), `--bracket`, `--linearity`. To do: `--data sample/full`                                  | Project 1 `project1.py`, Project 2 `project2.py :: build_parser, resolve_paths, announce`                     |
 | 🟡     | required | `my_library/hdr.py`: done: loading, clip level, masks, K, read noise, summary, ceiling table, focus ratios, linearity input. To do: pyramids, merge, Reinhard, Mertens weights, `fuse`; credit Prof. McNames | Notebook A (`gaussian_pyramid`, `laplacian_pyramid`, `collapse`, `merge`, `contrast`, `well_exposed`, `fuse`) |
 | 🟡     | required | Tests for `hdr.py` against known-good references: 25 so far (Part 1, the linearity step, the review fixes); 256 in the suite; see Verification plan                                                          | Project 2 test layout                                                                                         |
-| ⬜     | required | Committed sample: `.npy` crop of one bracket, under 100 MB total; one command runs on it                                                                                                                     | Project 2 `sample_data.export_burst_crop`, `load_burst_sample`                                                |
+| 🟡     | required | Committed sample (patch 016): `--sample` writes the ornament-zoom and sill-right crops, every frame, raw DN, to `sample/` (+ JSON sidecars), about 9.3 MB, and a preview to `output/`; no full frame or scene figure committed (Q25). To do: run the steps on the sample (`--data sample`) | `hdr.export_bracket_crops`, `load_bracket_sample`; Project 2 `sample_data.save_burst_sample` |
 | 🟡     | required | LaTeX tables to `.txt` under `output/project3/`                                                                                                                                                              | `latex_formatter.generate_table`                                                                              |
 | 🟡     | optional | Tables as CSV via pandas; stdout wrapped at 95 characters (`report.WIDTH` set to 95)                                                                                                                         | `report.say`, `report.table`                                                                                  |
 
@@ -465,6 +465,24 @@ Which looks right in the 1 s frame? It only changes `HDR_LIGHTING` at the top of
 and the colors of `radiance.hdr`; the radiance planes are not affected.
 
 > A:
+
+**Q25. Sample size.** Your ornament crop (1460 × 1100 sensor px) is 730 × 550 per plane. All 15
+frames × 4 planes of uint16, with an 8 px margin, is about **51 MB**; the sill-right crop is about
+0.8 MB. The assignment asks for a sample of "a few megabytes" and the whole repo under 100 MB, and
+git keeps every committed version even after it is replaced. `--sample` prints the real sizes and
+warns above 10 MB. Smaller options:
+
+- `ORNAMENT_ZOOM` (500 × 500 sensor px): about 8 MB for all 15 frames.
+- The ornament crop with fewer frames.
+- A 512 × 512 crop: about 8 MB.
+
+Which? Either way, look at `output/project3/sample/sample_preview.png` before committing. It
+shows exactly what the files hold. The ornament crop renders back into a picture of that part
+of the scene; nothing outside the crops is written.
+
+> A: Use the ornament zoom.
+
+_Done (patch 016): `SAMPLE_CROPS` = ornament zoom + sill right, about 8.5 + 0.8 = 9.3 MB._
 
 ---
 
@@ -738,6 +756,10 @@ share of green within 20 DN of that maximum, in the 3a table. Add it?
   as errors. Waiting on the real-data run.
 - 2026-12-10: Patch 014 run (`misc/proj3_align_output.txt`): tripod moved up to 1.84 plane px
   in three steps; phase correlation within 0.19 px; rotation ≤ 0.030°.
+- 2026-12-10: Patch 016: `--sample` writes the ornament-zoom and sill-right crops (every frame,
+  raw DN, JSON sidecars; about 9.3 MB) to `sample/` for committing, and a preview of what they
+  hold to `output/`. It is left out of the default run so committed files are only rewritten on
+  request. The full ornament crop (about 51 MB) was rejected for size (Q25). 278 tests pass.
 - 2026-12-10: Patch 015: color radiance map (critical path 6), `--merge`. Inverse-variance merge
   of the aligned bracket with resampling-aware noise, clip masks rebuilt on aligned frames,
   per-frame consistency check, `radiance.hdr`. 274 tests pass, warnings as errors. Waiting on
@@ -765,4 +787,5 @@ from the command line. Earlier patches all came out as `0001-...`.
 | 012  | Tracker and DECISIONS.md: Dec 10 runs, patches 008b–011                                                                               | folded into `6f6be24`     |
 | 013  | Clipping from the whole bracket (Q17, Q22); check 3d                                                                                  | `d5c8c24`                 |
 | 014  | Bracket alignment (critical path 5): chained cross-correlation, rotation check                                                        | `7d01a93`                 |
-| 015  | Color radiance map (critical path 6): inverse-variance merge, consistency check, `radiance.hdr`                                       | this patch                |
+| 015  | Color radiance map (critical path 6): inverse-variance merge, consistency check, `radiance.hdr`                                       | `f869c5e`                 |
+| 016  | Committed sample crops (`--sample`), preview kept out of git                                                                          | this patch                |
