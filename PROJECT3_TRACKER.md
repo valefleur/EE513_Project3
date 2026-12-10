@@ -64,9 +64,11 @@ grade or the write-up) · **ambitious** (the 3 ambition points; one solid item i
 
 **Next**
 
-- **You:** apply patch 013 and run `uv run python project3.py --bracket`; check 3d shows how many
-  blocks the ladder adds and whether the bulb is now clipped from 1/2000 s on. Capture logs.
-- **Me:** critical path 5 (alignment), then 6 (the color radiance map, using the ladder masks).
+- **You:** apply patch 014 and run `uv run python project3.py --align`. Look at `alignment.png`:
+  are the shifts outside the grey band (real motion), and is any pair's rotation away from 0?
+  Optionally run `--align --bracket-dir images/iPhone16/Lightroom/Project3/Bracket_Dark_ISO400_Handheld`
+  to see a handheld walk (ISO 400 uses the vendor noise profile).
+- **Me:** critical path 6, the color radiance map, using the shifts and rebuilt ladder masks.
 
 ---
 
@@ -114,11 +116,27 @@ finished and honestly evaluated beats an ambitious one at 60%.
    frame and shows each crop at full resolution, in rough color (`output/project3/crops/`), so the
    constants at the top of `project3.py` can be adjusted (Q18).
 
-5. ⬜ [[Burst alignment|Align]] with Project 2's `burst.align_to_first` (Q10) on exposure-normalized
-   green (z / Δt, clipped and dim pixels masked). The tripod sets shifted a little (Q6), so
-   alignment is needed; report the shifts.
+5. 🟡 **[[Burst alignment|Alignment]]** (patch 014, waiting on a run). `uv run python project3.py
+   --align` measures each frame's shift relative to a reference frame (the one with the most
+   blocks neither clipped nor dim).
+   - **Chained neighbours:** each frame is aligned to its one-stop neighbour, and the steps are
+     summed outward. Frames many stops apart share almost no validly exposed pixels.
+   - **Common light range:** both frames of a pair are clamped to the range both show validly
+     (above 10 e⁻ in the shorter, below clipping in the longer), so clipped and dark areas look
+     alike and move with the scene ([[Common range alignment]]).
+   - **Estimator:** plain [[Cross-correlation|cross-correlation]] (scikit-image, unwhitened).
+     On simulated brackets with known shifts it erred 0.044–0.057 px RMS per pair, against
+     0.072–0.115 px for Project 2's [[Phase correlation|phase correlation]], which stays as the
+     cross-check (Q10, revised).
+   - **Checks per pair:** phase-correlation difference, [[Rotation check|rotation]] from the four
+     quadrants (catches a 0.3° turn), and RMS residual before and after (Project 2's
+     `alignment_residuals`).
+   - **Output:** checks 5a and 5b, `alignment.png` with a caption, `alignment.txt` (LaTeX) and
+     CSVs. The shifts stay in memory for the merge.
 6. ⬜ **[[Radiance map]]** in color (Q5): notebook A `merge` (Prof. McNames) on each Bayer plane
-   with the same weights, black level from the dark frames. Plot (notebook A, part 3). The
+   with the same weights, black level from the dark frames. Undo the shifts from item 5 on all four
+   planes (`burst.undo_shift`) and **rebuild the ladder clip masks on the aligned frames** (they
+   assume pixel-matched frames); set the ladder's `grow` from the measured residual. Plot (notebook A, part 3). The
    short-exposure [[Mains ripple|trust rule]] from Part 0 is not needed: no mains lamp was on, and
    the tree lights showed no flicker at 1/10000 s (Q8).
 7. ⬜ **[[Noise propagation]] and [[Dynamic range]]**: single frame from
@@ -215,8 +233,8 @@ behind. Overhead mains lights off (Q8).
 
 | Status | Label     | Task                                                                                          | Reuse                                                                 |
 | :----- | :-------- | :-------------------------------------------------------------------------------------------- | :-------------------------------------------------------------------- |
-| ⬜     | required  | Align on exposure-normalized green (z / Δt), clipped and dark pixels masked; report shifts    | `burst.align_to_first`, `estimate_shift`, `crosscheck_shifts_skimage` |
-| ⬜     | required  | Check for rotation (residual after translation)                                               | `burst.alignment_residuals`                                           |
+| 🟡     | required  | Align: chained one-stop neighbours on common-range images, plain cross-correlation; shifts vs. the reference (patch 014, waiting on a run) | `hdr.bracket_shifts`, `hdr.common_range_pair`, `hdr.cross_correlation_shift` |
+| 🟡     | required  | Check for rotation: quadrant shifts per pair, and residual before and after | `hdr.rotation_from_quadrants`, `burst.alignment_residuals` |
 | ⬜     | optional  | [[Gaussian pyramid\|Pyramid]] coarse-to-fine alignment (notebook B, part 2), as a cross-check | Notebook B `gaussian_pyramid`, `align`                                |
 | ⬜     | optional  | [[Homography]] alignment for the handheld set if rotation shows up                            | Notebook A `homography`                                               |
 | ⏸      | ambitious | [[Robust merge]] (notebook B, part 4) on a same-exposure handheld burst (G5)                  | Notebook B `robust_merge`                                             |
@@ -288,7 +306,7 @@ Each new core function gets a test against something independent. Record results
 | merged DR                       | Analytic: with no clipping, DR gain = log2(Δt_max / Δt_min) when read noise dominates the dark end                                                                    |
 | Reinhard                        | Closed form: log-average maps to 0.18 / 1.18 before gamma; monotonic                                                                                                  |
 | Mertens `fuse`                  | OpenCV `cv2.createMergeMertens` on the same images (expect close, not equal: different constants)                                                                     |
-| alignment                       | Known synthetic shifts (Project 2 test already does this); add an exposure-scaled copy                                                                                |
+| alignment                       | Known sub-pixel shifts on `psu` brackets (3 scenes): every frame within 0.2 px, RMS under 0.07 px; cross-correlation beats phase correlation; a 0.3° rotation shows in the pairs into and out of the rotated frame (`tests/test_hdr.py`) |
 | focus ratio                     | Course sensor model: equally sharp frames read 0.96–1.00 once edge/noise ≥ 2; a frame blurred by σ = 2 px reads about 3 before and 0.25 after (`test_focus_ratios_*`) |
 | linearity input                 | `linearity_test.py`'s own fits on a `psu` bracket: LINEAR, exponent 1 ± 0.02; the same bracket through a 1/2.2 gamma: NOT LINEAR                                      |
 | clip level                      | Synthetic frame with a known plateau                                                                                                                                  |
@@ -661,6 +679,10 @@ share of green within 20 DN of that maximum, in the 3a table. Add it?
 - 2026-12-10: Q22 answered (the bulb is clipped white at 1 s while its green reads 4018 DN); Q23
   moved to winter break. Patch 013: clipping from the whole bracket (`hdr.ladder_clipped_masks`),
   check 3d, used by check 3b and `bracket.png`. 260 tests pass.
+- 2026-12-10: Patch 014: bracket alignment (critical path 5), `--align`. Plain cross-correlation
+  on common-range neighbour pairs, chained from a reference; phase correlation kept as the
+  cross-check after it erred about twice as much on simulated brackets. 266 tests pass, warnings
+  as errors. Waiting on the real-data run.
 
 ## Patch log
 
@@ -682,4 +704,5 @@ from the command line. Earlier patches all came out as `0001-...`.
 | 010  | Weighted linearity fits; parametric bootstrap-t CIs                                                                                   | `19aafd3`                 |
 | 011  | Intercepts to 2 decimals (3 in the run); weighted results recorded                                                                    | `6f6be24` (was `e8ca440`) |
 | 012  | Tracker and DECISIONS.md: Dec 10 runs, patches 008b–011 | folded into `6f6be24` |
-| 013  | Clipping from the whole bracket (Q17, Q22); check 3d | this patch |
+| 013  | Clipping from the whole bracket (Q17, Q22); check 3d | `d5c8c24` |
+| 014  | Bracket alignment (critical path 5): chained cross-correlation, rotation check | this patch |

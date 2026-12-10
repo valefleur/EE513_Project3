@@ -1,0 +1,61 @@
+
+=================== align ===================
+all images from the same camera: ('iPhone 16 Pro Max back camera 6.765mm f/1.78', 6.765, 24, (256, 144))
+  Bracket: images/iPhone16/Lightroom/Project3/Bracket_Dark_ISO200, 15 frames, ISO 200, iPhone
+      16 Pro Max back camera 6.765mm f/1.78
+  Shutter 1/10000 s to 1 s: 13.3 stops; spacing 0.32 to 1.06 stops
+  Planes 1511 x 2015 per Bayer channel; black 527.52, 527.51, 527.51, 527.46 DN (dark frames,
+      ISO 200)
+  K = 0.7897 +/- 0.0032 DN/e- (photon transfer at ISO 200, calibration/); read noise 2.87 e-
+  Electrons below are noise-equivalent (per-pixel SNR); physical counts use K x S = 0.4659
+      DN/e- (S = 0.59).
+
+  CHECK 5a -- shift of each neighbor pair (plane px; b relative to a)
+  ===================================================================
+    pair                       dx      dy  phase corr. diff  rotation (deg)  RMS before   after
+    ---------------------  ------  ------  ----------------  --------------  ----------  ------
+    1/10000 s -> 1/8000 s  +0.080  -0.120             0.023          +0.002      0.0021  0.0012
+    1/8000 s -> 1/4000 s   +0.040  +0.010             0.037          -0.000      0.0014  0.0013
+    1/4000 s -> 1/2000 s   +0.130  +0.010             0.059          +0.000      0.0052  0.0042
+    1/2000 s -> 1/1000 s   -0.340  -0.040             0.087          -0.006      0.0075  0.0041
+    1/1000 s -> 1/500 s    +0.560  +0.120             0.186          +0.030      0.0250  0.0193
+    1/500 s -> 1/250 s     +0.660  -0.170             0.032          +0.006      0.0176  0.0095
+    1/250 s -> 1/125 s     +0.040  -0.050             0.100          +0.004      0.0117  0.0117
+    1/125 s -> 1/60 s      -0.030  -0.970             0.102          +0.003      0.0458  0.0222
+    1/60 s -> 1/30 s       -0.120  -0.150             0.116          -0.004      0.0359  0.0329
+    1/30 s -> 1/15 s       +0.180  -0.190             0.085          -0.006      0.0398  0.0358
+    1/15 s -> 1/8 s        -0.260  +0.060             0.017          +0.009      0.0553  0.0547
+    1/8 s -> 1/4 s         -0.130  -0.160             0.106          -0.008      0.0419  0.0377
+    1/4 s -> 1/2 s         -0.230  -0.070             0.118          -0.000      0.0260  0.0208
+    1/2 s -> 1 s           -0.430  -0.040             0.076          +0.004      0.0807  0.0740
+  dx right +, dy down +, in Bayer-plane pixels (1 = 2 sensor px). Main estimate: plain cross-
+      correlation on both frames clamped to their common valid light range. Phase corr. diff:
+      largest |difference| from Project 2's phase correlation on the same images (simulated:
+      0.05 px RMS error for the main estimate, about twice that for phase correlation).
+      Rotation: clockwise +, from the four quadrants. RMS: smoothed difference of the pair
+      before and after undoing the shift.
+
+  CHECK 5b -- shift of each frame vs. the reference, 1/4 s (APC_1109.dng)
+  =======================================================================
+    file            shutter      dx      dy  |shift|  +/- (expected)
+    ------------  ---------  ------  ------  -------  --------------
+    APC_1129.dng  1/10000 s  -0.810  +1.650    1.838           0.173
+    APC_1128.dng   1/8000 s  -0.730  +1.530    1.695           0.166
+    APC_1125.dng   1/4000 s  -0.690  +1.540    1.688           0.158
+    APC_1124.dng   1/2000 s  -0.560  +1.550    1.648           0.150
+    APC_1123.dng   1/1000 s  -0.900  +1.510    1.758           0.141
+    APC_1122.dng    1/500 s  -0.340  +1.630    1.665           0.132
+    APC_1121.dng    1/250 s  +0.320  +1.460    1.495           0.122
+    APC_1120.dng    1/125 s  +0.360  +1.410    1.455           0.112
+    APC_1115.dng     1/60 s  +0.330  +0.440    0.550           0.100
+    APC_1114.dng     1/30 s  +0.210  +0.290    0.358           0.087
+    APC_1111.dng     1/15 s  +0.390  +0.100    0.403           0.071
+    APC_1110.dng      1/8 s  +0.130  +0.160    0.206           0.050
+    APC_1109.dng      1/4 s  +0.000  +0.000    0.000           0.000
+    APC_1108.dng      1/2 s  -0.230  -0.070    0.240           0.050
+    APC_1107.dng        1 s  -0.660  -0.110    0.669           0.071
+  Largest shift 1.84 plane px (3.68 sensor px) at 1/10000 s; largest pair rotation +0.030 deg
+      (1/1000 s -> 1/500 s). +/- (expected) = 0.05 px x sqrt(steps from the reference), the
+      chain's simulated error.
+  Wrote output/project3/align/: alignment.png, alignment.txt, alignment_pairs.csv,
+      alignment_shifts.csv

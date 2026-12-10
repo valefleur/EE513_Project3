@@ -387,6 +387,74 @@ def test_focus_noise_term_follows_the_green_to_green_correlation():
 
 # ---------------------------------------------------------------- the steps, end to end
 
+# ---------------------------------------------------------------- alignment
+
+def shifted_bracket(seed, rotate_frame=None, angle=0.3, n=14):
+    """psu bracket, 1/8000 s up in 1-stop steps, every frame shifted by a known sub-pixel amount.
+
+    A dark textured room, four bulbs that clip, and a detailed bright object; the true shifts are a
+    random walk of 0.35 px steps, zero at frame 7. Optionally one frame is also rotated.
+    """
+    rng = np.random.default_rng(seed)
+    h, w = 400, 520
+    yy, xx = np.mgrid[0:h, 0:w]
+    L = cv2.GaussianBlur(0.004 * (1 + xx / w) * (1 + 0.5 * np.sign(np.sin(xx / 6) * np.sin(yy / 9))), (0, 0), 0.8)
+    for cy, cx in [(120, 120), (160, 300), (300, 230), (80, 420)]:
+        L += 40 * np.exp(-((yy - cy) ** 2 + (xx - cx) ** 2) / 30)
+    L += 0.3 * np.exp(-((yy - 200) ** 2 + (xx - 200) ** 2) / 3000) * (1 + np.sin(xx / 2.5) * np.cos(yy / 3.5))
+    times = [1 / 8000 * 2 ** k for k in range(n)]
+    true = np.cumsum(rng.normal(0, 0.35, (n, 2)), axis=0)
+    true -= true[7]
+    out = []
+    for i, t in enumerate(times):
+        M = np.float32([[1, 0, true[i, 0]], [0, 1, true[i, 1]]])
+        if i == rotate_frame:
+            M = cv2.getRotationMatrix2D((w / 2, h / 2), angle, 1.0)
+            M[:, 2] += true[i]
+        Li = cv2.warpAffine(L, M, (w, h), flags=cv2.INTER_CUBIC, borderMode=cv2.BORDER_REFLECT)
+        out.append(psu.expose_and_digitize(np.stack([Li] * 4), rng, exposure=t).astype(np.uint16))
+    return np.stack(out), frames_table(times), true
+
+
+def test_common_range_pair_makes_out_of_range_areas_identical():
+    f = np.full((4, 8, 8), psu.BLACK_LEVEL + 2000, np.uint16)
+    f[:, :2] = psu.WHITE_LEVEL                         # clipped in the long frame
+    g = np.full((4, 8, 8), psu.BLACK_LEVEL + 1000, np.uint16)
+    g[:, :2] = psu.BLACK_LEVEL + 3000                  # the same area, unclipped, in the short frame
+    a, b, (lo, hi) = hdr.common_range_pair(g, f, 0.5, 1.0, BLACK4, np.full(4, float(psu.WHITE_LEVEL)), GAIN)
+    assert np.allclose(a[2:], b[2:])                   # same light in range: same value
+    assert np.allclose(a[:2], np.log(hi)) and np.allclose(b[:2], np.log(hi))   # both flat at hi
+    assert lo == pytest.approx(hdr.DIM_ELECTRONS * GAIN / 0.5)
+
+
+@pytest.mark.parametrize("seed", [0, 1, 2])
+def test_bracket_shifts_recover_known_shifts_and_beat_phase_correlation(seed):
+    """Known sub-pixel shifts on the course sensor model: every frame within 0.2 px, RMS under 0.07 px.
+    The phase-correlation cross-check, on the same images, errs more (why it is not the main estimate)."""
+    planes, frames, true = shifted_bracket(seed)
+    pairs, shifts = hdr.bracket_shifts(planes, frames, BLACK4, np.full(4, float(psu.WHITE_LEVEL)), GAIN, 7)
+    err = shifts - true
+    assert np.abs(err).max() < 0.2 and np.sqrt((err ** 2).mean()) < 0.07
+    step_true = np.diff(true, axis=0)
+    cc = pairs[["dx", "dy"]].to_numpy() - step_true
+    pc = cc + pairs[["pc_ddx", "pc_ddy"]].to_numpy()
+    assert np.sqrt((cc ** 2).mean()) < np.sqrt((pc ** 2).mean())
+    assert (pairs["rms_after"] <= pairs["rms_before"] + 1e-4).mean() >= 0.8
+
+
+def test_rotation_shows_in_the_pairs_into_and_out_of_the_rotated_frame():
+    planes, frames, _ = shifted_bracket(0, rotate_frame=10, angle=0.3)
+    pairs, _ = hdr.bracket_shifts(planes, frames, BLACK4, np.full(4, float(psu.WHITE_LEVEL)), GAIN, 7)
+    rot = pairs["rot_deg"].to_numpy()
+    assert rot[9] < -0.15 and rot[10] > 0.15                     # into frame 10, then out of it
+    assert np.abs(np.delete(rot, [9, 10])).max() < 0.1
+
+
+def test_alignment_reference_is_the_frame_with_the_least_clipped_plus_dim():
+    assert hdr.alignment_reference([0.0, 0.1, 2.0], [90.0, 5.0, 0.0]) == 2
+    assert hdr.alignment_reference([0.0, 0.5, 9.0], [90.0, 1.0, 0.0]) == 1
+
+
 def fake_bracket(monkeypatch, planes, times):
     frames = frames_table(times)
     names = [frames["file"][i] for i in np.random.default_rng(0).permutation(len(times))]
@@ -434,7 +502,10 @@ def test_all_steps_end_to_end_share_one_load_and_stay_within_95_columns(monkeypa
     for name in ("crop_overview.png", "crop_ornament.png", "crop_ornament_zoom.png", "crop_left.png",
                  "crop_right.png", "crop_probe_bulb.png"):
         assert (tmp_path / "crops" / name).stat().st_size > 0, name
+    for name in ("alignment.png", "alignment.txt", "alignment_pairs.csv", "alignment_shifts.csv"):
+        assert (tmp_path / "align" / name).stat().st_size > 0, name
     assert list(pd.read_csv(tmp_path / "bracket" / "bracket_frames.csv")["file"]) == list(frames["file"])
     assert "\\label{tab:linearity}" in (tmp_path / "linearity" / "linearity_fits.txt").read_text()
+    assert np.abs(pd.read_csv(tmp_path / "align" / "alignment_shifts.csv")[["dx", "dy"]].to_numpy()).max() < 0.2
     printed = capsys.readouterr().out.splitlines()
     assert max(len(line) for line in printed) <= 95, max(printed, key=len)

@@ -4,6 +4,7 @@
     uv run python project3.py --bracket      # only: load the bracket, clip levels, focus check
     uv run python project3.py --linearity    # only: linearity on the sill and flat white
     uv run python project3.py --crops        # only: where each crop is, to adjust them
+    uv run python project3.py --align        # only: align the bracket (shifts, rotation)
     uv run python project3.py --help         # all options
 
 Layout follows EE513_Project1/project1.py and EE513_Project2/project2.py: defaults are named
@@ -19,6 +20,8 @@ Steps:
                sides of the branch, and the flat white), with linearity_test.py's fits.
     crops      Every crop outlined on the frame, and each crop at full resolution, to check and
                adjust the crop constants below.
+    align      Shift of every frame relative to a reference frame, by chaining one-stop neighbors
+               (critical path 5), with a phase-correlation cross-check and a rotation check.
 
 [Assignment] = Professor James McNames, "Project 3: An Applied Imaging System," EE 513,
 Portland State University, Fall 2026 (Canvas). HDR methods follow his Lecture 14 notebooks
@@ -430,7 +433,78 @@ def run_crops(args, state):
     return {}
 
 
-PARTS = {"bracket": run_bracket, "linearity": run_linearity, "crops": run_crops}
+ALIGN_STEP_SD = 0.05     # px per neighbor pair: cross_correlation_shift's error on simulated brackets
+
+
+def run_align(args, state):
+    """Critical-path item 5: the shift of every frame relative to a reference frame.
+
+    Reference: the frame with the most blocks neither clipped (ladder masks) nor dim. Each frame
+    is measured against its one-stop neighbor (hdr.bracket_shifts) and the steps are chained out
+    from the reference. Checks: Project 2's phase correlation on the same pair, rotation from the
+    four quadrants, and the residual before and after. The shifts are kept in `state` for the
+    merge, which undoes them with burst.undo_shift on all four planes.
+
+    Writes to <output>/align/: alignment_pairs.csv, alignment_shifts.csv, alignment.txt (LaTeX),
+    alignment.png.
+    """
+    out = args.output / "align"
+    out.mkdir(parents=True, exist_ok=True)
+    st = load_state(args, state, verbose="planes" not in state)
+    planes, frames, black, levels, K = (st[k] for k in ("planes", "frames", "black", "levels", "K"))
+    summary = hdr.bracket_summary(planes, frames, levels, black, K, clipped=st["clipped"])
+    ref = hdr.alignment_reference(summary["clipped_pct"].to_numpy(), summary["dim_pct"].to_numpy())
+    pairs, shifts = hdr.bracket_shifts(planes, frames, black, levels, K, ref)
+    t = frames["exposure_s"].to_numpy()
+    steps = np.abs(np.arange(len(t)) - ref)
+
+    report.banner("CHECK", "5a", "shift of each neighbor pair (plane px; b relative to a)")
+    report.table(["pair", "dx", "dy", "phase corr. diff", "rotation (deg)", "RMS before", "after"],
+                 [[f"{hfig.shutter_label(r.t_a)} -> {hfig.shutter_label(r.t_b)}", f"{r.dx:+.3f}", f"{r.dy:+.3f}",
+                   f"{max(abs(r.pc_ddx), abs(r.pc_ddy)):.3f}", f"{r.rot_deg:+.3f}", f"{r.rms_before:.4f}",
+                   f"{r.rms_after:.4f}"] for r in pairs.itertuples()])
+    report.say("dx right +, dy down +, in Bayer-plane pixels (1 = 2 sensor px). Main estimate: plain "
+               "cross-correlation on both frames clamped to their common valid light range. Phase corr. "
+               "diff: largest |difference| from Project 2's phase correlation on the same images "
+               f"(simulated: {ALIGN_STEP_SD:g} px RMS error for the main estimate, about twice that for phase "
+               "correlation). Rotation: clockwise +, from the four quadrants. RMS: smoothed difference of "
+               "the pair before and after undoing the shift.", indent=2, hang=4)
+
+    report.banner("CHECK", "5b", f"shift of each frame vs. the reference, {hfig.shutter_label(t[ref])} "
+                  f"({frames['file'].iloc[ref]})")
+    report.table(["file", "shutter", "dx", "dy", "|shift|", "+/- (expected)"],
+                 [[f, hfig.shutter_label(ti), f"{dx:+.3f}", f"{dy:+.3f}", f"{np.hypot(dx, dy):.3f}",
+                   f"{ALIGN_STEP_SD * np.sqrt(n):.3f}"]
+                  for f, ti, (dx, dy), n in zip(frames["file"], t, shifts, steps)])
+    mag = np.hypot(shifts[:, 0], shifts[:, 1])
+    worst = int(np.argmax(np.abs(pairs["rot_deg"])))
+    report.say(f"Largest shift {mag.max():.2f} plane px ({2 * mag.max():.2f} sensor px) at "
+               f"{hfig.shutter_label(t[int(np.argmax(mag))])}; largest pair rotation "
+               f"{pairs['rot_deg'].iloc[worst]:+.3f} deg "
+               f"({hfig.shutter_label(pairs['t_a'].iloc[worst])} -> {hfig.shutter_label(pairs['t_b'].iloc[worst])}). "
+               f"+/- (expected) = {ALIGN_STEP_SD:g} px x sqrt(steps from the reference), the chain's "
+               "simulated error.", indent=2, hang=4)
+
+    pairs.to_csv(out / "alignment_pairs.csv", index=False)
+    pd.DataFrame(dict(file=frames["file"], exposure_s=t, dx=shifts[:, 0], dy=shifts[:, 1],
+                      expected_sd=ALIGN_STEP_SD * np.sqrt(steps))).to_csv(out / "alignment_shifts.csv", index=False)
+    lf.generate_table(
+        [frames["file"].tolist(), [hfig.shutter_label(x) for x in t],
+         [f"{dx:+.3f}" for dx in shifts[:, 0]], [f"{dy:+.3f}" for dy in shifts[:, 1]],
+         [f"{ALIGN_STEP_SD * np.sqrt(n):.3f}" for n in steps]],
+        ["File", "Shutter", "$dx$ (px)", "$dy$ (px)", "Expected error (px)"],
+        caption=f"Shift of each frame of the ISO {st['iso']} bracket relative to {frames['file'].iloc[ref]} "
+                f"({hfig.shutter_label(t[ref])}), in Bayer-plane pixels (2 sensor pixels), from neighbor pairs "
+                "chained outward. Expected error: the simulated per-pair error times the square root of "
+                "the number of pairs from the reference.",
+        output_path=out / "alignment.txt", VERBOSE=False, align="lrrrr", label="tab:alignment")
+    hfig.plot_alignment(pairs, shifts, frames, ref, out / "alignment.png", step_sd=ALIGN_STEP_SD, show=args.show)
+    report.say(f"Wrote {report.rel(out)}/: alignment.png, alignment.txt, alignment_pairs.csv, "
+               "alignment_shifts.csv", indent=2, hang=4)
+    return dict(shifts=shifts, align_ref=ref, align_pairs=pairs)
+
+
+PARTS = {"bracket": run_bracket, "linearity": run_linearity, "crops": run_crops, "align": run_align}
 
 
 def build_parser():
@@ -441,6 +515,8 @@ def build_parser():
                        help="load the bracket, clip levels, per-frame summary, bracket and focus figures")
     steps.add_argument("--linearity", action="store_true",
                        help="signal vs. exposure time on the sill and flat white patches")
+    steps.add_argument("--align", action="store_true",
+                       help="shift of every frame vs. a reference frame (critical path 5)")
     steps.add_argument("--crops", action="store_true",
                        help="draw where each crop is, and each crop, to adjust the crop constants")
     p.add_argument("--bracket-dir", type=Path, default=DEFAULT_BRACKET,

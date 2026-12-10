@@ -335,3 +335,60 @@ def plot_linearity(levels_df, res, names, n_pixels, K, read_e, out_dir, min_dn=2
             plt.show()
         plt.close(fig)
     return paths
+
+
+def plot_alignment(pairs, shifts, frames, ref, path, step_sd=0.05, show=False):
+    """Three panels for the bracket alignment, with a caption.
+
+    (a) Each frame's shift relative to the reference frame (dx, dy), with a band of
+        +/- step_sd sqrt(steps from the reference): the chain's expected error, from the
+        simulated per-pair error of cross_correlation_shift.
+    (b) Per neighbor pair, the smoothed RMS difference of the pair's common-range images before
+        and after undoing the measured shift (burst.alignment_residuals): lower after = the shift
+        explains real misregistration.
+    (c) Per neighbor pair, the rotation from the four quadrants, degrees.
+
+    Returns
+    -------
+    path
+    """
+    t = frames["exposure_s"].to_numpy()
+    x = np.arange(len(t))
+    labels = [shutter_label(v) for v in t]
+    fig, ax = plt.subplots(1, 3, figsize=(15, 4.8))
+    band = step_sd * np.sqrt(np.abs(x - ref))
+    ax[0].fill_between(x, -band, band, color="0.88", label=f"±{step_sd:g} px × √steps (expected error)")
+    ax[0].plot(x, shifts[:, 0], "o-", color=psu.PSU_BLUE, label="dx (right +)")
+    ax[0].plot(x, shifts[:, 1], "s-", color=psu.PSU_WARM, label="dy (down +)")
+    ax[0].axvline(ref, color="k", lw=0.8, ls=":")
+    ax[0].set(title=f"(a) shift of each frame vs. the reference ({labels[ref]})", ylabel="px (plane pixels = 2 sensor px)")
+    xp = np.arange(len(pairs)) + 0.5
+    pl = [f"{shutter_label(a)}→{shutter_label(b)}" for a, b in zip(pairs["t_a"], pairs["t_b"])]
+    ax[1].plot(xp, pairs["rms_before"], "o-", color="0.5", label="before")
+    ax[1].plot(xp, pairs["rms_after"], "o-", color=psu.PSU_BLUE, label="after undoing the shift")
+    ax[1].set(title="(b) misregistration of each neighbor pair", ylabel="RMS difference (log light, smoothed)")
+    ax[2].bar(xp, pairs["rot_deg"], color=psu.PSU_BLUE, width=0.6)
+    ax[2].axhline(0, color="k", lw=0.8)
+    ax[2].set(title="(c) rotation of each pair (clockwise +)", ylabel="degrees")
+    for a in ax:
+        a.title.set_fontsize(10)
+    ax[0].set_xticks(x, labels, rotation=60, fontsize=7)
+    for a in ax[1:]:
+        a.set_xticks(xp, pl, rotation=60, fontsize=6, ha="right")
+    ax[0].legend(fontsize=7)
+    ax[1].legend(fontsize=7)
+    _caption(fig, "Each frame is aligned to its one-stop neighbor on images clamped to the light range both "
+                  "frames show validly (common_range_pair), by plain cross-correlation; the pair shifts are "
+                  "summed outward from the reference, the frame with the most pixels neither clipped nor dim. "
+                  "(a) The band is the measurement's expected error: shifts outside it are real motion of the "
+                  "camera between frames; inside it, they cannot be told from zero. (b) Each pair's "
+                  "residual before and after: after should be lower wherever a real shift was measured; a pair "
+                  "that stays high holds motion a shift cannot undo (rotation, or something moving). "
+                  "(c) Quadrant shifts give the rotation; a tripod should read near 0 (the estimate is low by "
+                  "up to about 25% on simulated data).")
+    fig.tight_layout(rect=(0, 0.12, 1, 1))
+    fig.savefig(path, dpi=130)
+    if show:
+        plt.show()
+    plt.close(fig)
+    return path

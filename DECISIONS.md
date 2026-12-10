@@ -20,6 +20,7 @@ holds what was decided, what was verified and what I am still unsure about.
 - Claude Opus 5.5 (Anthropic, Claude Code): synced the Project 2 library (patches 002–003); after the real run, found that the focus check covered only 4 of 15 frames (Part 1, failure mode 3) and that the 4077 DN ceiling did not hold per pixel; resynced the tracker (patch 005).
 - Claude Opus 5.5 (Anthropic, Claude Code): redesigned the focus check, tested five sharpness metrics on simulated brackets (four failed; Part 1, failure modes 4–7), added the ceiling table and the bracket linearity step (patch 006).
 - Claude Opus 5.5 (Anthropic, Claude Code): read the patch 006 run (green clipping spread, focus-ratio lean, flat-white curvature), added crop-location figures and split the linearity figure (patch 007).
+- Claude Opus 5.5 (Anthropic, Claude Code): wrote the bracket alignment (patch 014), and switched the main estimator to plain cross-correlation after comparing it with phase correlation on simulated brackets.
 - *(add tools and what they did for later parts)*
 
 **Credit.** Course material and code adapted from Professor James McNames' EE 513 notebooks and `psu_imaging.py` are credited in the source files where used.
@@ -312,7 +313,8 @@ Limit of the test, stated as in the write-up: a value near 0 would have said no 
 - **No short-exposure trust rule (Q8):** no mains lamp was on, and the tree lights showed no
   flicker or banding at 1/10000 and 1/8000 s.
 - **Alignment (Q10):** Project 2's phase correlation first; notebook B's pyramid only as a
-  cross-check.
+  cross-check. *Revised in Part 2: plain cross-correlation is the main estimator, and phase
+  correlation is the cross-check.*
 - **Ambition (Q12):** robust merge on a same-exposure burst with movement; fallback, a second ISO.
 - **Deadline (Q1):** Thu Dec 10, 5:00 pm, with a few hours of margin.
 - **stdout width:** `report.WIDTH` set to 95 (it was 100 in Projects 1 and 2), per the project
@@ -589,14 +591,68 @@ cutoff. Check `linearity_error.png`, sill left G1, longest exposures.
 **Code:** `project3.py :: run_linearity, short_verdict`; `my_library/hdr.py ::
 bracket_patch_levels, sensor_to_plane`; `linearity_test.py` (Part 0).
 
-## Part 2: Alignment (Project 2 burst alignment reuse)
+## Part 2: Alignment (critical path 5, patch 014)
 
-*(fill in)*
+The tripod brackets shifted slightly between frames (Q6), so every frame is aligned before the
+merge. A bracket is harder than Project 2's burst: neighbouring frames differ by a stop, the short
+frames are mostly noise and the long ones mostly clipped.
 
-- **Decided / Rejected:** *(note whether Project 2 alignment was finished, or whether tripod brackets and an OpenCV stopgap were used)*
-- **Verification:**
-- **Open questions:**
-- **Code:**
+**Decided**
+- **Chain neighbours.** Each frame k+1 is measured against frame k (one stop apart), and the steps
+  are summed outward from a reference frame. Frames many stops apart share almost no validly
+  exposed pixels, so direct alignment to one frame fails at the ends. Cost: per-pair errors add up,
+  growing like √(steps).
+- **Reference frame:** the one with the most blocks neither clipped (ladder masks) nor dim
+  (`hdr.alignment_reference`).
+- **Common-range images** (`hdr.common_range_pair`): both frames of a pair in light per second
+  (mean green above black / Δt), 3 × 3 median (hot pixels out), clamped to [10 e⁻ in the shorter
+  frame, the clip threshold of the longer], then log. Inside that range both frames measure the
+  same light; outside it both are flat at the same value, so clipped and dark areas look alike and
+  move with the scene.
+- **Estimator: plain cross-correlation** (`hdr.cross_correlation_shift`): Hann window, mean
+  removed, scikit-image `phase_cross_correlation(normalization=None)`, 1/100 px refinement.
+- **Cross-check: Project 2's phase correlation** (`burst.estimate_shift`, method per Prof.
+  McNames' HW7) on the same images, reported per pair.
+- **Rotation check** (`hdr.rotation_from_quadrants`): shifts of the four quadrants; a rotation by
+  θ moves (x, y) by (−θy, θx). Translation only is undone. If a pair shows rotation, notebook A's
+  `homography` is the fallback.
+- **Undoing the shifts** happens in the merge (Part 3), with `burst.undo_shift` on all four planes.
+  The ladder clip masks must then be rebuilt on the aligned frames, since they assume
+  pixel-matched frames.
+
+**Rejected**
+- **Phase correlation as the main estimator** (Q10's plan). It divides the cross-power spectrum by
+  its magnitude, which gives noise frequencies as much weight as the scene. On simulated brackets
+  (five scenes, 13 one-stop pairs each, known sub-pixel shifts) it erred 0.072–0.115 px RMS per
+  pair, against 0.044–0.057 px for plain cross-correlation. Smoothing before phase correlation
+  (σ = 1 or 2 px) did not close the gap (0.082–0.098 px).
+- **Masking clipped and dark pixels to zero** instead of clamping: the mask edges are the same in
+  both images and do not move with the scene, so they pull the measured shift toward zero.
+- **Aligning every frame directly to the reference:** no common valid range between frames many
+  stops apart.
+
+**Verification** (`tests/test_hdr.py`)
+- Known sub-pixel shifts on `psu` brackets: 14 frames, 1/8000 s to 1 s, a random walk of 0.35 px
+  steps, bulbs that clip and a dark textured room, three scenes. Every frame is recovered within
+  0.2 px, RMS under 0.07 px (measured 0.044 px RMS, 0.084 px max on scene 0).
+- On the same pairs, cross-correlation's error is below phase correlation's in every scene tested.
+- A 0.3° rotation of one frame reads −0.22° and +0.29° in the pairs into and out of it (about 25%
+  low); other pairs read under 0.07°.
+- The common-range images are identical outside the range and equal inside it, on hand-built frames.
+- Residual RMS after undoing the shift is no larger than before in at least 80% of pairs.
+
+**Results:** *(waiting on the real run)*
+
+**Open questions**
+- The chain's error at the short end: the shortest frames show only the bulbs, so their pairs
+  have the least to align on (simulated error largest there, up to about 0.25 px before the
+  estimator change, 0.08 px after).
+- Whether the handheld set needs rotation as well as translation.
+
+**Code:** `project3.py :: run_align`; `my_library/hdr.py :: common_range_pair,
+cross_correlation_shift, rotation_from_quadrants, bracket_shifts, alignment_reference`;
+`my_library/hdr_figures.py :: plot_alignment`; Project 2 `burst.estimate_shift`,
+`alignment_residuals`, `undo_shift`.
 
 ## Part 3: Weighted merge to a radiance map
 
@@ -677,6 +733,8 @@ done yet.
 | ✅ | measured | Weighted linearity on the real bracket, moved patches | Noise model (K, read, S, patch size) | All 6 curves LINEAR, exponents 1.001–1.002, intercepts +0.02 to +0.08 DN; scatter beyond noise 0.36–1.30% | Part 1b |
 | ✅ | measured | Bulb probe and focus after the clip and ρ fixes | Previous run | Probe on the bulb; its green falls 4095 → 4018 DN as exposure grows (Q17); focus 0.92–1.48, one pair flagged, no focus-slip pattern | Part 1 |
 | ✅ | tested | Clipping from the whole bracket (ladder) | `psu` bracket with a 77 DN pull-down of saturated pixels in the long frames; truth L t >= 1 | All blocks >= 5% past saturation caught (direct mask: < 5%); 0.4% false at 90-97%; monotone; warm pixels not clipped; 2 px growth covers a 1 px shift; hot pixel not grown | `tests/test_hdr.py` |
+| ✅ | tested | Bracket alignment: known sub-pixel shifts and a rotation on simulated brackets | `psu` brackets with known shifts; Project 2 phase correlation | Within 0.2 px per frame, RMS < 0.07 px; cross-correlation beats phase correlation; 0.3° rotation detected | Part 2 |
+| ⬜ | measured | Alignment of the real ISO 200 bracket | Phase correlation; residual before and after | | Part 2 |
 | ⬜ | planned | Laplacian pyramid rebuild | Exact to float rounding | | `tests/test_hdr.py` |
 | ⬜ | planned | Radiance merge | Synthetic bracket with known E | | `tests/test_hdr.py` |
 | ⬜ | planned | Merged noise propagation | Monte Carlo over simulated brackets | | `tests/test_hdr.py` |

@@ -14,11 +14,13 @@ Attribution: clip_level and the clipped / dim marking are adapted from Professor
 clip_level and marked, extended here to the four Bayer planes and to per-frame reporting.
 Written with help from Claude Opus 5.5 (Anthropic).
 """
+import warnings
 from pathlib import Path
 
 import cv2
 import numpy as np
 import pandas as pd
+from skimage.registration import phase_cross_correlation
 
 import my_library.burst as bu
 import my_library.image_metadata as meta
@@ -571,3 +573,160 @@ def focus_ratios(planes, frames, black, levels, K, read_e, rect, min_e=DIM_ELECT
         rows.append(dict(file_a=frames["file"].iloc[k], t_a=t[k], file_b=frames["file"].iloc[k + 1],
                          t_b=t[k + 1], n_pairs=n, snr_a=snr_a, snr_b=snr_b, ratio=ratio, flag=flag))
     return pd.DataFrame(rows)
+
+
+def common_range_pair(f_a, f_b, t_a, t_b, black, levels, K, min_e=DIM_ELECTRONS, fraction=CLIP_FRACTION):
+    """Two frames of a bracket as images of the same scene, for measuring the shift between them.
+
+    Each frame is turned into light per second (mean green above black, / Δt), 3 x 3 median
+    filtered (isolated hot pixels out), and clamped to the range both frames show validly:
+        lo = min_e electrons in the SHORTER frame, as light per second  (below: noise)
+        hi = the clip threshold of the LONGER frame, as light per second (above: clipped)
+    then log. Inside [lo, hi] both frames measure the same light; outside, both are flat at the
+    same value. So clipped and dark areas look alike in both and move with the scene. Masking
+    them out instead (zeros) would leave the mask edges fixed in both images and pull the
+    measured shift toward zero.
+
+    Parameters
+    ----------
+    f_a, f_b : (4, h, w) DN.
+    t_a, t_b : exposure times, s.
+    black, levels : (4,) DN.
+    K : DN per electron.
+    min_e : electrons.
+    fraction : clip threshold share of the span.
+
+    Returns
+    -------
+    (img_a, img_b, (lo, hi)) : float32 log images, and the range in DN per second.
+    """
+    t_short, t_long = min(t_a, t_b), max(t_a, t_b)
+    thr = clip_threshold(levels, black, fraction)
+    lo = min_e * K / t_short
+    hi = (min(thr[1], thr[2]) - (black[1] + black[2]) / 2) / t_long
+    out = []
+    for f, t in ((f_a, t_a), (f_b, t_b)):
+        r = cv2.medianBlur(green_rate(f, black, t).astype(np.float32), 3)
+        out.append(np.log(np.clip(r, lo, hi)).astype(np.float32))
+    return out[0], out[1], (lo, hi)
+
+
+def cross_correlation_shift(img_a, img_b, upsample=100):
+    """Sub-pixel translation of img_b relative to img_a by plain (unwhitened) cross-correlation.
+
+    The peak of the cross-correlation (img_a ⋆ img_b) sits at the shift. Each image has its mean
+    removed and a Hann window applied (no false edge from the FFT's wrap-around), and the peak is
+    refined to 1/upsample px by scikit-image's matrix-multiply DFT (phase_cross_correlation with
+    normalization=None). Phase correlation (burst.estimate_shift, Project 2) divides the
+    cross-power spectrum by its magnitude, which gives every frequency equal weight, noise
+    included. On simulated brackets (5 scenes, 13 one-stop pairs each, known sub-pixel shifts)
+    plain cross-correlation erred 0.044-0.057 px RMS per pair, phase correlation 0.072-0.115 px, so
+    this is the main estimator and phase correlation the cross-check.
+
+    Returns
+    -------
+    (dx, dy) : how far img_b's content sits right (+dx) and down (+dy) of img_a's, in pixels
+    (the same convention as burst.estimate_shift; undo with burst.undo_shift).
+    """
+    win = np.outer(np.hanning(img_a.shape[0]), np.hanning(img_a.shape[1])).astype(np.float32)
+    a = (img_a - img_a.mean()) * win
+    b = (img_b - img_b.mean()) * win
+    with warnings.catch_warnings():
+        # skimage's optional RMS-error estimate (discarded here) is undefined for mean-removed
+        # images and warns; the shift is unaffected.
+        warnings.filterwarnings("ignore", message="Could not determine RMS error")
+        sk, _, _ = phase_cross_correlation(a, b, upsample_factor=upsample, normalization=None)
+    return float(-sk[1]), float(-sk[0])                 # skimage: (row, col) that moves b onto a
+
+
+def rotation_from_quadrants(img_a, img_b):
+    """Rotation of img_b relative to img_a (degrees), from the translation of each quadrant.
+
+    A small rotation by theta about the centre moves a point at (x, y) by (-theta y, theta x), so
+    the four quadrants shift differently: theta ≈ (dy_right - dy_left) / (x_right - x_left) and
+    theta ≈ -(dx_bottom - dx_top) / (y_bottom - y_top), averaged. Quadrant centres are W/2 and
+    H/2 apart. Each quadrant shift is cross_correlation_shift.
+
+    Sign: positive = clockwise as displayed (image rows run down). On a simulated bracket a
+    0.3 degree rotation of one frame read 0.22-0.29 degrees (it underestimates by up to about 25%),
+    with opposite signs in the pair into and the pair out of that frame; other pairs read under
+    0.07 degrees.
+
+    Returns
+    -------
+    (theta_deg, spread_px) : rotation, and the largest quadrant-to-quadrant shift difference.
+    """
+    h, w = img_a.shape
+    q = {}
+    for name, (rs, cs) in {"tl": (slice(0, h // 2), slice(0, w // 2)), "tr": (slice(0, h // 2), slice(w // 2, w)),
+                           "bl": (slice(h // 2, h), slice(0, w // 2)), "br": (slice(h // 2, h), slice(w // 2, w))}.items():
+        q[name] = np.array(cross_correlation_shift(img_a[rs, cs], img_b[rs, cs]))
+    theta_y = ((q["tr"][1] + q["br"][1]) - (q["tl"][1] + q["bl"][1])) / 2 / (w / 2)
+    theta_x = -((q["bl"][0] + q["br"][0]) - (q["tl"][0] + q["tr"][0])) / 2 / (h / 2)
+    shifts = np.array(list(q.values()))
+    return float(np.degrees((theta_x + theta_y) / 2)), float(np.ptp(shifts, axis=0).max())
+
+
+def bracket_shifts(planes, frames, black, levels, K, ref_index):
+    """Translation of every frame of a bracket relative to a reference frame, by chaining neighbors.
+
+    Frames many stops apart share almost no validly exposed pixels, so each frame k+1 is measured
+    against its neighbor k (one stop apart here) on common_range_pair images, with
+    cross_correlation_shift. The pair shifts are summed outward from
+    `ref_index`, so each frame's shift is the sum of the steps between it and the reference;
+    independent per-step errors grow like sqrt(number of steps).
+
+    Checks per pair: Project 2's burst.estimate_shift (Hann-windowed phase correlation, a
+    different estimator and implementation; method per Prof. McNames' HW7), rotation from the
+    four quadrants (rotation_from_quadrants),
+    and the RMS difference of the pair's images before and after undoing the shift
+    (burst.alignment_residuals: smoothed, so it scores the outcome, not the noise).
+
+    Parameters
+    ----------
+    planes : (N, 4, h, w) DN, sorted by exposure.  frames : DataFrame (file, exposure_s).
+    black, levels : (4,) DN.  K : DN per electron.  ref_index : frame the others are aligned to.
+
+    Returns
+    -------
+    pairs : DataFrame, one row per neighbor pair: file_a, t_a, file_b, t_b, dx, dy (b relative to
+        a, px), pc_ddx, pc_ddy (phase correlation minus dx, dy), rot_deg, quad_spread_px,
+        rms_before, rms_after.
+    shifts : (N, 2) array of (dx, dy) of each frame relative to the reference; row ref = (0, 0).
+        Undo with burst.undo_shift(plane, dx, dy) on every plane of the frame.
+    """
+    t = frames["exposure_s"].to_numpy()
+    rows, steps = [], []
+    for k in range(len(planes) - 1):
+        a, b, _ = common_range_pair(planes[k], planes[k + 1], t[k], t[k + 1], black, levels, K)
+        dx, dy = cross_correlation_shift(a, b)
+        pc_dx, pc_dy, _ = bu.estimate_shift(a, b)
+        rot, spread = rotation_from_quadrants(a, b)
+        pair = np.stack([a, b])
+        before = bu.alignment_residuals(pair, np.zeros((2, 2)))[1]
+        after = bu.alignment_residuals(pair, np.array([[0.0, 0.0], [dx, dy]]))[1]
+        rows.append(dict(file_a=frames["file"].iloc[k], t_a=t[k], file_b=frames["file"].iloc[k + 1], t_b=t[k + 1],
+                         dx=dx, dy=dy, pc_ddx=pc_dx - dx, pc_ddy=pc_dy - dy, rot_deg=rot,
+                         quad_spread_px=spread, rms_before=before, rms_after=after))
+        steps.append((dx, dy))
+    steps = np.array(steps).reshape(-1, 2)
+    cum = np.vstack([np.zeros((1, 2)), np.cumsum(steps, axis=0)])     # frame k relative to frame 0
+    return pd.DataFrame(rows), cum - cum[ref_index]
+
+
+def alignment_reference(clipped, dim):
+    """Index of the frame with the most blocks neither clipped nor dim: the alignment reference.
+
+    Parameters
+    ----------
+    clipped, dim : (N, h, w) bool or (N,) shares.
+
+    Returns
+    -------
+    int
+    """
+    c = np.asarray(clipped, float)
+    d = np.asarray(dim, float)
+    if c.ndim > 1:
+        c, d = c.reshape(len(c), -1).mean(axis=1), d.reshape(len(d), -1).mean(axis=1)
+    return int(np.argmin(c + d))
