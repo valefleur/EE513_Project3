@@ -181,3 +181,84 @@ def test_constant_responsivity_skips_the_ratio_correlations_without_a_warning(
     assert "vs capture order" not in out and "vs exposure time" not in out
     assert "nan" not in out.lower()
     assert ("cannot be told apart" in out) is (not shuffled)
+
+
+# ---------------------------------------------------------------- weighted fits (noise model)
+
+from scipy.optimize import curve_fit   # noqa: E402  (test-only reference implementation)
+
+K_TEST, READ_TEST, NPIX = 0.79, 2.87, 6000
+BRACKET = 2.0 ** np.arange(-9, 1)               # 1/512 s ... 1 s, doubling, like a bracket
+
+
+def test_wls_line_matches_scipy_curve_fit_with_absolute_sigma():
+    rng = np.random.default_rng(41)
+    x = BRACKET
+    sd = 0.01 + 0.05 * x
+    y = 2.0 * x + 0.03 + rng.normal(0, sd)
+    a, b, va, vb = lt.wls_line(x, y, 1 / sd ** 2)
+    p, cov = curve_fit(lambda x, a, b: a * x + b, x, y, sigma=sd, absolute_sigma=True)
+    assert (a, b) == pytest.approx(tuple(p), rel=1e-6)                      # curve_fit's tolerance
+    assert (va, vb) == pytest.approx((cov[0, 0], cov[1, 1]), rel=1e-6)
+
+
+def test_point_sd_matches_a_simulated_patch_mean():
+    """Poisson electrons through gain K plus read noise: sd of a 40 x 40 patch mean over 4000
+    simulated frames equals point_sd (S = 1, independent pixels)."""
+    rng = np.random.default_rng(42)
+    span, n = 3567.0, 40 * 40
+    for mean_e in (30.0, 2000.0):
+        dn = K_TEST * (rng.poisson(mean_e, (4000, n)) + rng.normal(0, READ_TEST, (4000, n)))
+        expect = lt.point_sd(K_TEST * mean_e / span, span, n, K_TEST, READ_TEST) * span
+        assert dn.mean(axis=1).std() == pytest.approx(expect, rel=0.05)
+
+
+def bracket_signals(rng, f=0.0, rate=0.85, intercept=0.0, npix=NPIX, corr=0.59):
+    s_true = rate * BRACKET / BRACKET.max() + intercept
+    sd_n = lt.point_sd(s_true, 3567, npix, K_TEST, READ_TEST, corr)
+    return s_true * (1 + rng.normal(0, f, BRACKET.size)) + rng.normal(0, sd_n), sd_n
+
+
+def test_fit_scatter_recovers_known_frame_to_frame_scatter():
+    rng = np.random.default_rng(43)
+    est = [lt.fit_scatter(BRACKET, *bracket_signals(rng, f=0.005)) for _ in range(300)]
+    assert np.median(est) == pytest.approx(0.005, rel=0.2)
+    zero = [lt.fit_scatter(BRACKET, *bracket_signals(rng, f=0.0)) for _ in range(300)]
+    assert np.mean(np.array(zero) == 0) > 0.4       # noise alone: chi2 <= dof about half the time
+
+
+def test_weighting_shrinks_the_intercept_error_on_doubling_exposures():
+    """Unweighted least squares sets the intercept from the longest exposures; weighting by
+    noise plus scatter uses the dim ones, where the intercept is visible."""
+    rng = np.random.default_rng(44)
+    err_w, err_u = [], []
+    for _ in range(300):
+        s, sd_n = bracket_signals(rng, f=0.004, intercept=2 / 3567)
+        f = lt.fit_scatter(BRACKET, s, sd_n)
+        err_w.append(lt.fit_linearity(BRACKET, s, sd=np.sqrt(sd_n ** 2 + (f * s) ** 2))["intercept"] - 2 / 3567)
+        err_u.append(lt.fit_linearity(BRACKET, s)["intercept"] - 2 / 3567)
+    assert np.sqrt(np.mean(np.square(err_w))) < 0.2 * np.sqrt(np.mean(np.square(err_u)))
+
+
+def test_parametric_ci_covers_the_true_slope_and_intercept_about_95_percent():
+    rng = np.random.default_rng(45)
+    rate, b = 0.85 / BRACKET.max(), 2 / 3567
+    hit_a = hit_b = 0
+    n = 120
+    for i in range(n):
+        s, sd_n = bracket_signals(rng, f=0.004, intercept=b)
+        ci = lt.parametric_fit_ci(BRACKET, s, sd_n, n_boot=200, seed=i)
+        hit_a += ci["slope"][0] <= rate <= ci["slope"][1]
+        hit_b += ci["intercept"][0] <= b <= ci["intercept"][1]
+    assert 0.88 <= hit_a / n <= 1.0 and 0.88 <= hit_b / n <= 1.0
+
+
+def test_analyze_curves_with_a_noise_model_reports_scatter_and_chi2():
+    rng = np.random.default_rng(46)
+    s, _ = bracket_signals(rng, f=0.01)
+    c = dict(curve(s, t=BRACKET), n_frames=np.ones(BRACKET.size))
+    noise = dict(K=K_TEST, read_e=READ_TEST, corr_sum=0.59, n_pix=[NPIX])
+    row = lt.analyze_curves([c], n_boot=300, noise=noise).iloc[0]
+    assert row["verdict"] == "LINEAR" and row["chi2_p"] < 1e-3 and 0.4 < row["scatter_pct"] < 2
+    assert row["slope_lo"] <= 0.85 / BRACKET.max() <= row["slope_hi"]
+    assert np.isfinite(row["slope0"]) and row["chi2_dof"] == BRACKET.size - 2

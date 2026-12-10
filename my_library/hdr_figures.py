@@ -236,7 +236,8 @@ def plot_linearity(levels_df, res, names, n_pixels, K, read_e, out_dir, min_dn=2
     """Two figures for the bracket linearity check, one panel per patch.
 
     linearity_loglog.png: signal above black vs. exposure time on log-log axes. A linear sensor is
-    a straight line of slope 1 (the dashed line is the best line through the origin, k t).
+    a straight line of slope 1 (the dashed line is the fit's line through the origin, k t, from
+    res["slope0"]: weighted if analyze_curves was given a noise model).
     Filled points were fitted; hollow points were fitted but are under 1% of the span, so the
     exponent ignores them; crosses were excluded (over 0.9 of the span or clipped pixels).
 
@@ -268,7 +269,10 @@ def plot_linearity(levels_df, res, names, n_pixels, K, read_e, out_dir, min_dn=2
             span = float(d["saturation_dn"].iloc[0] - d["black_dn"].iloc[0])
             t, s = d["exposure_s"].to_numpy(), d["level"].to_numpy() * span
             used = (d["level"] <= 0.9).to_numpy() & (d["clip_frac"] <= 1e-3).to_numpy()
-            k = float(s[used] @ t[used] / (t[used] @ t[used])) if used.any() else np.nan
+            # The fit's own (weighted) through-origin slope, so the plot shows what was fitted.
+            rr = res[(res["patch"] == p) & (res["green"] == green)]
+            k0 = float(rr["slope0"].iloc[0]) * span if "slope0" in rr and len(rr) else np.nan
+            k = k0 if np.isfinite(k0) else (float(s[used] @ t[used] / (t[used] @ t[used])) if used.any() else np.nan)
             col = colors[green]
             bright = used & (s > 0.01 * span)
             lab = f"G{green + 1}"

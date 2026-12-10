@@ -32,6 +32,11 @@ lamp or the metadata rather than the file:
   6. dark-end check  the relative error (not % of full scale) at the dim points, which
                      the residual in item 2 hides.
 
+analyze_curves(noise=...) (used by project3.py on the bracket) weights each exposure by its
+expected noise (photon transfer model, point_sd) plus a fitted frame-to-frame scatter
+(fit_scatter), and gives CIs by a parametric bootstrap (parametric_fit_ci). Without it the
+fits are unweighted with CIs from resampling exposure levels, as Part 0 was run.
+
 The folder should hold DNGs of a flat, evenly lit white sheet at doubling shutter
 times, ISO locked. Repeat frames at the same shutter time are allowed and are used
 to check for light flicker.
@@ -52,7 +57,8 @@ import numpy as np
 import exifread
 import pandas as pd
 import rawpy
-from scipy.stats import spearmanr
+from scipy.optimize import brentq
+from scipy.stats import chi2 as chi2_dist, spearmanr
 
 import psu_imaging as psu   # Written by Professor James McNames
 from my_library.camera_specs import IPHONE_16_PRO_MAX
@@ -60,6 +66,7 @@ from my_library.image_metadata import assert_one_camera, get_image_paths, raw_me
 from my_library.linear_light import green_plane_from_raw
 
 STAT_KEYS = ("slope", "intercept", "exponent", "rms_resid", "max_resid", "line_resid")
+STUDENTIZED = ("slope", "intercept", "exponent")   # parametric_fit_ci: bootstrap-t for these
 
 
 # ---------------------------------------------------------------------------
@@ -150,10 +157,54 @@ def collect_levels(paths, saturation, black_level=None, size=128, grid=1, clip_l
 # Numerics (no file access, so they can be tested with synthetic data)
 # ---------------------------------------------------------------------------
 
-def fit_linearity(t, s, loglog_min=0.01):
+def wls_line(x, y, w):
+    """Weighted least-squares line y = slope x + intercept, weights w = 1 / sd^2.
+
+    The math. Minimizing sum w (y - a x - b)^2 gives, with weighted means
+    x_bar = sum w x / sum w and y_bar likewise and Sxx = sum w (x - x_bar)^2,
+        a = sum w (x - x_bar)(y - y_bar) / Sxx,   b = y_bar - a x_bar,
+    and, when sd is the true standard deviation of each y, var(a) = 1 / Sxx and
+    var(b) = 1 / sum w + x_bar^2 / Sxx. With w = 1 this is ordinary least squares
+    (np.polyfit).
+
+    Returns
+    -------
+    (slope, intercept, var_slope, var_intercept) : floats.
+    """
+    x, y, w = (np.asarray(v, float) for v in (x, y, w))
+    W = w.sum()
+    xm, ym = (w * x).sum() / W, (w * y).sum() / W
+    sxx = (w * (x - xm) ** 2).sum()
+    a = (w * (x - xm) * (y - ym)).sum() / sxx
+    return float(a), float(ym - a * xm), float(1 / sxx), float(1 / W + xm ** 2 / sxx)
+
+
+def point_sd(s, span, n_pix, K, read_e, corr_sum=1.0, n_frames=1):
+    """Standard deviation of a patch-mean signal (fraction of the span) from the noise model.
+
+    The math. Per pixel, var(DN) = K DN + (K read_e)^2 + 1/12 (shot, read, quantization;
+    K in DN per electron from the photon transfer curve). The mean of n_pix pixels whose
+    noise is spatially correlated has variance var(DN) S / n_pix, S = corr_sum the share of
+    variance that survives averaging (noise_measurement.correlation_sum; 1 if independent),
+    and the mean of n_frames repeat frames divides it by n_frames. Divided by the span to
+    match s. Temporal noise only: fixed-pattern noise is the same in every frame and scales
+    with the signal, so it cannot bend the line.
+
+    Returns
+    -------
+    array like s.
+    """
+    dn = np.clip(np.asarray(s, float) * span, 0, None)
+    var = (K * dn + (K * read_e) ** 2 + 1 / 12) * corr_sum / (n_pix * np.asarray(n_frames, float))
+    return np.sqrt(var) / span
+
+
+def fit_linearity(t, s, loglog_min=0.01, sd=None):
     """Linearity statistics for signal s (0 at black, 1 at saturation) vs exposure t.
 
-    slope, intercept   least squares s = slope * t + intercept
+    slope, intercept   least squares s = slope * t + intercept (wls_line)
+    slope0             least squares slope of the line THROUGH THE ORIGIN,
+                       sum w t s / sum w t^2
     exponent           slope of log s vs log t, over points with s > loglog_min
                        (log of a tiny, noisy signal is biased, so those are skipped)
     rms_resid, max_resid
@@ -162,20 +213,71 @@ def fit_linearity(t, s, loglog_min=0.01):
     line_resid         the same for the best line WITH a free intercept. Small here but
                        large above means a straight line that misses the origin (wrong
                        black level); large in both means a curve (a tone curve).
+    chi2_line          sum ((s - line) / sd)^2 for the free-intercept line (NaN without sd)
+    slope_se, intercept_se, exponent_se
+                       standard errors from wls_line, valid when sd is each point's true sd
+                       (NaN without sd)
+
+    Weights. Without `sd` every point counts equally (ordinary least squares). Exposures
+    doubling in time make that a fit to the two or three longest exposures, with the
+    intercept set by extrapolation. With `sd` (per-point standard deviation, e.g. point_sd
+    plus fit_scatter) each point gets weight 1 / sd^2, and the log-log fit weight
+    (s / sd)^2, since sd(log s) = sd / s to first order.
     """
     t, s = np.asarray(t, float), np.asarray(s, float)
-    slope, intercept = np.polyfit(t, s, 1)
-    slope0 = float(t @ s / (t @ t))
+    w = np.ones_like(s) if sd is None else 1.0 / np.asarray(sd, float) ** 2
+    slope, intercept, var_a, var_b = wls_line(t, s, w)
+    slope0 = float((w * t * s).sum() / (w * t * t).sum())
     pred = slope0 * t
     resid = (s - pred) / pred.max()
     line = slope * t + intercept
     line_resid = float(np.max(np.abs(s - line)) / line.max())
     keep = s > loglog_min
-    exponent = (np.polyfit(np.log(t[keep]), np.log(s[keep]), 1)[0]
-                if keep.sum() >= 3 and np.unique(t[keep]).size >= 2 else np.nan)
-    return dict(slope=float(slope), intercept=float(intercept), exponent=float(exponent),
+    w_log = np.ones_like(s) if sd is None else w * s ** 2          # sd(log s) = sd / s
+    exponent, var_n = ((wls_line(np.log(t[keep]), np.log(s[keep]), w_log[keep])[::2])
+                       if keep.sum() >= 3 and np.unique(t[keep]).size >= 2 else (np.nan, np.nan))
+    chi2 = float(((s - line) ** 2 * w).sum()) if sd is not None else np.nan
+    se = (lambda v: float(np.sqrt(v)) if sd is not None else np.nan)
+    return dict(slope=float(slope), intercept=float(intercept), slope0=slope0, exponent=float(exponent),
                 rms_resid=float(np.sqrt(np.mean(resid ** 2))),
-                max_resid=float(np.max(np.abs(resid))), line_resid=line_resid)
+                max_resid=float(np.max(np.abs(resid))), line_resid=line_resid, chi2_line=chi2,
+                slope_se=se(var_a), intercept_se=se(var_b), exponent_se=se(var_n))
+
+
+def fit_scatter(t, s, sd_noise, f_max=1.0):
+    """Frame-to-frame scatter beyond the noise model, as a fraction f of the signal.
+
+    The math. Light drift, flicker and exposure-time error change a whole frame by a factor,
+    so they add a term proportional to the signal: sd_i^2 = sd_noise_i^2 + (f s_i)^2. f is
+    chosen so the free-intercept line fits with chi^2 equal to its degrees of freedom
+    (n - 2), the usual "intrinsic scatter" estimate; f = 0 if the noise model alone already
+    explains the residuals. chi^2(f) falls as f grows, so the root is found by bisection
+    (brentq). A curved response also raises f; the verdict, not f, says which it is.
+
+    Parameters
+    ----------
+    t, s : exposures and signals.  sd_noise : point_sd for each point.
+    f_max : float, upper end of the search (returned if even it is not enough).
+
+    Returns
+    -------
+    float, f.
+    """
+    t, s, sd_noise = (np.asarray(v, float) for v in (t, s, sd_noise))
+    dof = len(t) - 2
+    if dof < 1:
+        return 0.0
+
+    def excess(f):
+        sd = np.sqrt(sd_noise ** 2 + (f * s) ** 2)
+        a, b, _, _ = wls_line(t, s, 1 / sd ** 2)
+        return float((((s - a * t - b) / sd) ** 2).sum()) - dof
+
+    if excess(0.0) <= 0:
+        return 0.0
+    if excess(f_max) > 0:
+        return float(f_max)
+    return float(brentq(excess, 0.0, f_max, xtol=1e-7))
 
 
 def bootstrap_fit_ci(t, s, n_boot=2000, level=95, loglog_min=0.01, seed=0):
@@ -199,6 +301,64 @@ def bootstrap_fit_ci(t, s, n_boot=2000, level=95, loglog_min=0.01, seed=0):
     a = (100 - level) / 2
     return {k: ((float(np.nanpercentile(v, a)), float(np.nanpercentile(v, 100 - a)))
                 if len(v) >= 20 else (np.nan, np.nan)) for k, v in draws.items()}
+
+
+def parametric_fit_ci(t, s, sd_noise, n_boot=2000, level=95, loglog_min=0.01, seed=0):
+    """Percentile CI of every fit_linearity statistic by a parametric bootstrap.
+
+    The math. Fit the weighted line (fit_scatter, then fit_linearity with
+    sd = sqrt(sd_noise^2 + (f s)^2)). Each replicate draws new signals from that line,
+    s* = a t + b + N(0, sd_noise^2 + (f m)^2) with m = a t + b, re-estimates f* and refits.
+    The spread of each statistic over the replicates is its sampling distribution under the
+    model. Slope, intercept and exponent use the bootstrap-t (studentized) interval:
+    T* = (theta* - theta) / se*, with se* from each replicate's own f*, and the CI is
+    (theta - T*_hi se, theta - T*_lo se). With 5-15 points f is uncertain by about
+    1 / sqrt(2 (n - 2)) (25% at n = 10), and a plain percentile interval built on one f
+    under-covers (87% for a nominal 95% in a test); the studentized one does not. The residual
+    statistics have no standard error and use the percentile interval. Preferred over
+    resampling exposure levels when there are only 5-15 of them with very unequal leverage
+    (bootstrap_fit_ci), where a resample that drops the longest exposure changes the fit
+    more than any noise would.
+
+    Parameters
+    ----------
+    t, s : exposures and signals.  sd_noise : point_sd for each point.
+    n_boot, level, loglog_min, seed : as bootstrap_fit_ci.
+
+    Returns
+    -------
+    {stat: (lo, hi)} for STAT_KEYS.
+    """
+    t, s, sd_noise = (np.asarray(v, float) for v in (t, s, sd_noise))
+    f0 = fit_scatter(t, s, sd_noise)
+    fit = fit_linearity(t, s, loglog_min, np.sqrt(sd_noise ** 2 + (f0 * s) ** 2))
+    m = fit["slope"] * t + fit["intercept"]
+    sd_sim = np.sqrt(sd_noise ** 2 + (f0 * m) ** 2)
+    rng = np.random.default_rng(seed)
+    draws = {k: [] for k in STAT_KEYS}
+    draws_se = {k: [] for k in STUDENTIZED}
+    for _ in range(n_boot):
+        s_b = m + rng.normal(0.0, sd_sim)
+        f_b = fit_scatter(t, s_b, sd_noise)
+        fb = fit_linearity(t, s_b, loglog_min, np.sqrt(sd_noise ** 2 + (f_b * s_b) ** 2))
+        for k in STAT_KEYS:
+            draws[k].append(fb[k])
+        for k in STUDENTIZED:
+            draws_se[k].append(fb[f"{k}_se"])
+    a = (100 - level) / 2
+    out = {}
+    for k, v in draws.items():
+        v = np.asarray(v, float)
+        if k in STUDENTIZED:
+            v = (v - fit[k]) / np.asarray(draws_se[k], float)
+        if np.isfinite(v).sum() < 20:          # undefined in nearly every replicate (no exponent when dim)
+            out[k] = (np.nan, np.nan)
+        elif k in STUDENTIZED:
+            lo, hi = np.nanpercentile(v, a), np.nanpercentile(v, 100 - a)
+            out[k] = (float(fit[k] - hi * fit[f"{k}_se"]), float(fit[k] - lo * fit[f"{k}_se"]))
+        else:
+            out[k] = (float(np.nanpercentile(v, a)), float(np.nanpercentile(v, 100 - a)))
+    return out
 
 
 def bootstrap_patch_ci(values, n_boot=2000, level=95, seed=0):
@@ -233,6 +393,7 @@ def build_curves(levels, max_level=0.9, max_clip_frac=1e-3):
                            t=tab.loc[ok, "exposure_s"].to_numpy(),
                            s=tab.loc[ok, "s"].to_numpy(),
                            excluded=tab.loc[~ok, "exposure_s"].to_numpy(),
+                           n_frames=tab.loc[ok, "n"].to_numpy(),
                            spread=tab.loc[ok, "spread"].to_numpy(),
                            black_dn=float(g["black_dn"].iloc[0]),
                            saturation_dn=float(g["saturation_dn"].iloc[0])))
@@ -240,12 +401,19 @@ def build_curves(levels, max_level=0.9, max_clip_frac=1e-3):
 
 
 def analyze_curves(curves, n_boot=2000, loglog_min=0.01, tol_exp=0.02, tol_resid=0.01,
-                   min_points=5, seed=0, min_dn=20.0):
+                   min_points=5, seed=0, min_dn=20.0, noise=None):
     """Fit every curve, attach CIs and a verdict. Returns a DataFrame, one row per curve.
 
     `intercept_dn` and `black_est_dn` convert the intercept to digital numbers:
     signal = (D - B)/span, so a wrong black level B shifts the line by (B' - B)/span.
     The verdict thresholds (tol_exp, tol_resid) are defaults to adjust, not standards.
+
+    `noise`: None (unweighted fits, CIs by resampling exposure levels; Part 0 as run), or a
+    dict with K (DN/e-), read_e (e-), corr_sum (S, default 1) and n_pix (pixels per patch,
+    indexed by patch). Then each point has sd = point_sd, the fits are weighted with the
+    frame-to-frame scatter from fit_scatter added, CIs come from parametric_fit_ci, and the
+    row adds scatter_pct (100 f), chi2_noise / chi2_dof / chi2_p (the free line against the
+    noise model alone: a small p means scatter beyond noise, e.g. drift).
     """
     rows = []
     for c in curves:
@@ -256,8 +424,19 @@ def analyze_curves(curves, n_boot=2000, loglog_min=0.01, tol_exp=0.02, tol_resid
             rows.append(row)
             continue
         span = c["saturation_dn"] - c["black_dn"]
-        f = fit_linearity(c["t"], c["s"], loglog_min)
-        ci = bootstrap_fit_ci(c["t"], c["s"], n_boot, loglog_min=loglog_min, seed=seed)
+        if noise is None:
+            f = fit_linearity(c["t"], c["s"], loglog_min)
+            ci = bootstrap_fit_ci(c["t"], c["s"], n_boot, loglog_min=loglog_min, seed=seed)
+        else:
+            sd_n = point_sd(c["s"], span, noise["n_pix"][c["patch"]], noise["K"], noise["read_e"],
+                            noise.get("corr_sum", 1.0), c.get("n_frames", 1))
+            scatter = fit_scatter(c["t"], c["s"], sd_n)
+            f = fit_linearity(c["t"], c["s"], loglog_min, np.sqrt(sd_n ** 2 + (scatter * c["s"]) ** 2))
+            ci = parametric_fit_ci(c["t"], c["s"], sd_n, n_boot, loglog_min=loglog_min, seed=seed)
+            chi2_noise = fit_linearity(c["t"], c["s"], loglog_min, sd_n)["chi2_line"]
+            dof = len(c["t"]) - 2
+            row.update(scatter_pct=100 * scatter, chi2_noise=chi2_noise, chi2_dof=dof,
+                       chi2_p=float(chi2_dist.sf(chi2_noise, dof)))
         row.update(f)
         for k in STAT_KEYS:
             row[f"{k}_lo"], row[f"{k}_hi"] = ci[k]
@@ -267,7 +446,7 @@ def analyze_curves(curves, n_boot=2000, loglog_min=0.01, tol_exp=0.02, tol_resid
         row["max_level_used"] = float(c["s"].max())
         # Relative error of each point from the through-origin line, dim points included
         # down to min_dn above black. The residual above is a % of full scale and hides these.
-        k0 = float(c["s"] @ c["t"] / (c["t"] @ c["t"]))
+        k0 = f["slope0"]
         dim = c["s"] * span >= min_dn
         if dim.any():
             rel = (c["s"][dim] - k0 * c["t"][dim]) / (k0 * c["t"][dim])
@@ -364,7 +543,7 @@ def frame_ratios(levels, curves, res, min_dn=20.0):
     for c, (_, r) in zip(curves, res.iterrows()):
         if c["patch"] != 0 or not np.isfinite(r.get("slope", np.nan)):
             continue
-        k = float(c["s"] @ c["t"] / (c["t"] @ c["t"]))
+        k = float(r["slope0"]) if np.isfinite(r.get("slope0", np.nan)) else float(c["s"] @ c["t"] / (c["t"] @ c["t"]))
         span = c["saturation_dn"] - c["black_dn"]
         g = levels[(levels["green"] == c["green"]) & (levels["patch"] == 0)
                    & levels["exposure_s"].isin(c["t"]) & (levels["level"] * span >= min_dn)]

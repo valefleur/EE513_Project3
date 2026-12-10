@@ -275,9 +275,10 @@ def short_verdict(verdict):
 def run_linearity(args, state):
     """Critical-path item 4: is signal proportional to exposure time on patches that never clip?
 
-    Reuses linearity_test.py (Part 0) unchanged: build_curves drops exposures above 0.9 of the
-    span or with clipped pixels, analyze_curves fits each (green plane, patch) curve with a
-    bootstrap 95% CI over exposure levels and gives a verdict, frame_ratios gives each frame's
+    Reuses linearity_test.py (Part 0): build_curves drops exposures above 0.9 of the span or with
+    clipped pixels, analyze_curves fits each (green plane, patch) curve, weighted by the photon
+    transfer noise model (K, read noise, NOISE_CORR_SUM, patch size) plus a fitted frame-to-frame
+    scatter, with parametric-bootstrap 95% CIs and a verdict, frame_ratios gives each frame's
     responsivity signal / (k t). Only the input table (hdr.bracket_patch_levels) and the figures
     (hfig.plot_linearity) are new.
 
@@ -292,11 +293,13 @@ def run_linearity(args, state):
     st = load_state(args, state, verbose="planes" not in state)
     levels_df = hdr.bracket_patch_levels(st["planes"], st["frames"], LINEARITY_PATCHES, st["black"], st["levels"])
     curves = lt.build_curves(levels_df)
-    res = lt.analyze_curves(curves, n_boot=LINEARITY_BOOT)
+    n_pixels = [int(np.prod([sl.stop - sl.start for sl in hdr.sensor_to_plane(rect)])) for _, rect in LINEARITY_PATCHES]
+    noise = dict(K=st["K"], read_e=st["read_e"], corr_sum=NOISE_CORR_SUM, n_pix=n_pixels)
+    res = lt.analyze_curves(curves, n_boot=LINEARITY_BOOT, noise=noise)
     fr = lt.frame_ratios(levels_df, curves, res)
     names = [n for n, _ in LINEARITY_PATCHES]
 
-    report.banner("CHECK", "4a", "linearity per patch and green plane (95% bootstrap CI over exposures)")
+    report.banner("CHECK", "4a", "linearity per patch and green plane (weighted fits, 95% CIs)")
     rows = []
     for r in res.itertuples():
         if np.isfinite(getattr(r, "slope", np.nan)) and not np.isfinite(r.exponent):
@@ -316,7 +319,19 @@ def run_linearity(args, state):
                "log signal vs. log time over points above 1% of the span (1 = linear). Intercept: "
                "black-level error in DN. max res %: largest miss of the best line through the origin, "
                "as % of the top of the range. '- (dim)' / 'no exp.': under 3 points above 1% of the "
-               "span, so no exponent and no verdict.", indent=2, hang=4)
+               "span, so no exponent and no verdict. Fits weighted by each exposure's expected noise "
+               "plus the scatter in 4c; CIs by parametric bootstrap.", indent=2, hang=4)
+
+    report.banner("CHECK", "4c", "scatter beyond the noise model (straight line, free intercept)")
+    report.table(["patch", "plane", "n", "chi2 / dof", "p", "scatter %"],
+                 [[names[r.patch], f"G{r.green + 1}", r.n_points, f"{r.chi2_noise:.1f} / {r.chi2_dof}",
+                   f"{r.chi2_p:.2g}", f"{r.scatter_pct:.2f}"]
+                  for r in res.itertuples() if np.isfinite(getattr(r, "chi2_noise", np.nan))])
+    report.say("chi2 / dof: the line against temporal noise alone (K, read noise, S = "
+               f"{NOISE_CORR_SUM:g}, patch size). Small p: the frames scatter more than noise allows "
+               "(drift, flicker, exposure-time error, or curvature). scatter %: the extra relative "
+               "scatter per frame that makes chi2 = dof; it is added to each point's weight.",
+               indent=2, hang=4)
 
     report.banner("CHECK", "4b", "dim end: worst relative error from the through-origin line")
     report.table(["patch", "plane", "worst %", "at", "DN above black", "points"],
@@ -349,11 +364,11 @@ def run_linearity(args, state):
          [short_verdict(v) if np.isfinite(e) else "no exponent" for v, e in zip(fit["verdict"], fit["exponent"])]],
         ["Patch", "Plane", "$n$", "Exponent [95\\% CI]", "Intercept, DN [95\\% CI]", "Max residual (\\%)",
          "Verdict"],
-        caption=f"Linearity of the ISO {st['iso']} bracket on patches that never clip. CIs: bootstrap over "
-                f"exposure levels ({LINEARITY_BOOT} resamples). Residual: largest miss of the best line "
-                "through the origin, as a percentage of the top of the fitted range.",
+        caption=f"Linearity of the ISO {st['iso']} bracket on patches that never clip. Fits weighted by "
+                "each exposure's expected noise (photon transfer model) plus a fitted frame-to-frame "
+                f"scatter; CIs: parametric bootstrap ({LINEARITY_BOOT} replicates). Residual: largest miss "
+                "of the best line through the origin, as a percentage of the top of the fitted range.",
         output_path=out / "linearity_fits.txt", VERBOSE=False, align="llrcccl", label="tab:linearity")
-    n_pixels = [int(np.prod([sl.stop - sl.start for sl in hdr.sensor_to_plane(rect)])) for _, rect in LINEARITY_PATCHES]
     hfig.plot_linearity(levels_df, res, names, n_pixels, st["K"], st["read_e"], out, corr_sum=NOISE_CORR_SUM,
                         show=args.show)
     report.say(f"Wrote {report.rel(out)}/: linearity_loglog.png, linearity_error.png, linearity_fits.csv, "

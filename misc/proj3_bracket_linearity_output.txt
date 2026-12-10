@@ -105,50 +105,50 @@ all images from the same camera: ('iPhone 16 Pro Max back camera 6.765mm f/1.78'
 
 =================== linearity ===================
 
-  CHECK 4a -- linearity per patch and green plane (95% bootstrap CI over exposures)
-  =================================================================================
+  CHECK 4a -- linearity per patch and green plane (weighted fits, 95% CIs)
+  ========================================================================
     patch       plane   n              exponent     intercept (DN)  max res %  verdict
     ----------  -----  --  --------------------  -----------------  ---------  -------
-    sill left      G1  15  1.001 [0.998, 1.007]  -0.0 [-0.2, +0.1]       0.09   linear
-    sill right     G1  15  1.002 [0.995, 1.006]  -0.1 [-0.2, +0.1]       0.10   linear
-    flat white     G1  15  1.002 [0.999, 1.006]  -0.0 [-0.1, +0.1]       0.16   linear
-    sill left      G2  15  1.001 [0.998, 1.006]  -0.0 [-0.2, +0.1]       0.09   linear
-    sill right     G2  15  1.002 [0.995, 1.006]  -0.1 [-0.2, +0.1]       0.09   linear
-    flat white     G2  15  1.002 [0.999, 1.006]  -0.1 [-0.3, +0.1]       0.23   linear
+    sill left      G1  15  1.001 [0.990, 1.014]  +0.0 [+0.0, +0.0]       0.24   linear
+    sill right     G1  15  1.002 [1.001, 1.010]  +0.0 [+0.0, +0.0]       0.24   linear
+    flat white     G1  15  1.002 [0.996, 1.014]  +0.1 [+0.1, +0.1]       0.94   linear
+    sill left      G2  15  1.001 [0.997, 1.008]  +0.0 [+0.0, +0.0]       0.10   linear
+    sill right     G2  15  1.002 [1.001, 1.009]  +0.0 [+0.0, +0.0]       0.24   linear
+    flat white     G2  15  1.002 [0.999, 1.013]  +0.1 [+0.1, +0.1]       0.55   linear
   n = exposures used (signal under 0.9 of the span, no clipped pixels). Exponent: slope of log
       signal vs. log time over points above 1% of the span (1 = linear). Intercept: black-level
       error in DN. max res %: largest miss of the best line through the origin, as % of the top
       of the range. '- (dim)' / 'no exp.': under 3 points above 1% of the span, so no exponent
-      and no verdict.
+      and no verdict. Fits weighted by each exposure's expected noise plus the scatter in 4c;
+      CIs by parametric bootstrap.
+
+  CHECK 4c -- scatter beyond the noise model (straight line, free intercept)
+  ==========================================================================
+    patch       plane   n  chi2 / dof        p  scatter %
+    ----------  -----  --  ----------  -------  ---------
+    sill left      G1  15  109.4 / 13  2.5e-17       1.30
+    sill right     G1  15  103.2 / 13    4e-16       0.36
+    flat white     G1  15  279.3 / 13    5e-52       0.98
+    sill left      G2  15  103.4 / 13  3.6e-16       0.57
+    sill right     G2  15  101.1 / 13    1e-15       0.39
+    flat white     G2  15  471.5 / 13  1.7e-92       0.72
+  chi2 / dof: the line against temporal noise alone (K, read noise, S = 0.59, patch size).
+      Small p: the frames scatter more than noise allows (drift, flicker, exposure-time error,
+      or curvature). scatter %: the extra relative scatter per frame that makes chi2 = dof; it
+      is added to each point's weight.
 
   CHECK 4b -- dim end: worst relative error from the through-origin line
   ======================================================================
     patch       plane  worst %      at  DN above black  points
     ----------  -----  -------  ------  --------------  ------
-    sill left      G1     -0.7   1/8 s             118       6
-    sill right     G1     -0.9  1/30 s              28       6
-    flat white     G1     -0.6  1/15 s              53       6
-    sill left      G2     -0.7   1/8 s             118       6
-    sill right     G2     -0.9  1/30 s              28       6
-    flat white     G2     -0.8  1/15 s              53       6
+    sill left      G1     -0.9   1/8 s             118       6
+    sill right     G1     -0.7  1/30 s              28       6
+    flat white     G1     -1.6  1/15 s              53       6
+    sill left      G2     -0.8   1/8 s             118       6
+    sill right     G2     -0.7  1/30 s              28       6
+    flat white     G2     -1.4  1/15 s              53       6
   Responsivity, sill left, G1, 6 frames at least 20 DN above black: scatter 0.33% (std),
       Spearman rho vs. exposure +0.31. Capture order vs. exposure: rho -1.00, so drift and an
       exposure-dependent error cannot be told apart here.
   Wrote output/project3/linearity/: linearity_loglog.png, linearity_error.png,
       linearity_fits.csv, linearity_fits.txt, linearity_levels.csv, linearity_responsivity.csv
-
-=================== crops ===================
-
-  CHECK crops -- crop locations (sensor px) and the frame shown for each
-  ======================================================================
-    crop                  row, col  height x width  shown at  clipped %  median e-
-    ------------------  ----------  --------------  --------  ---------  ---------
-    ornament              560, 450     1460 x 1100     1/8 s        0.9         78
-    ornament zoom        1150, 675       500 x 500    1/15 s        0.7         52
-    sill left           2475, 2298       118 x 200       1 s        0.0       1135
-    sill right          2550, 2530       100 x 180       1 s        0.0       1028
-    flat white          1060, 3690       254 x 230       1 s        0.0        945
-    probe bulb_340_506    594, 784         34 x 34  1/8000 s        0.3        107
-  Wrote output/project3/crops/: crop_overview.png and crop_<name>.png for each crop (overview:
-      1/4 s). Adjust ORNAMENT_CROP, ORNAMENT_ZOOM, LINEARITY_PATCHES and BULB_PROBES at the top
-      of project3.py.

@@ -434,6 +434,29 @@ is NOT LINEAR.
 - Capture order is the reverse of exposure order (Spearman ρ = −1.00), so drift and an
   exposure-dependent error cannot be separated in this bracket.
 
+**Decided (patch 010): weighted fits and parametric CIs.** *(The results table above is from the
+unweighted fits; rerun to update it.)*
+- **Weights.** Doubling exposures put almost all the leverage of an unweighted fit on the two or
+  three longest frames, so the intercept was an extrapolation. Each exposure now has
+  sd^2 = (K DN + (K read)^2 + 1/12) S / N_pix (`linearity_test.point_sd`; S = 0.590 from Part 0,
+  patch size N_pix) plus a frame-to-frame term (f s)^2, with f set so chi2 = dof
+  (`fit_scatter`; drift, flicker and exposure-time error all scale with the signal). Check 4c
+  prints chi2 against noise alone, its p, and f.
+- **CIs.** Parametric bootstrap from the fitted line and that noise model
+  (`parametric_fit_ci`), bootstrap-t for slope, intercept and exponent. Resampling 5-15 exposure
+  levels was dominated by whether the longest exposure was drawn. A percentile interval on one f
+  covered the true slope 87% of the time for a nominal 95% on simulated brackets; bootstrap-t
+  gave 94% (intercept 92-93%), over 300 brackets.
+- **Unchanged:** the verdict thresholds (practical tolerances, not significance), and Part 0's own
+  run (`analyze_curves` without `noise` is the old unweighted fit).
+- **Not fixed (needs data):** dark frames exist only at 0.1 s, so dark current at the 1 s end of
+  the bracket cannot be separated from a black-level error; the free intercept absorbs both.
+  Fixing it needs dark frames at the bracket's longest exposures.
+- **Tests** (`tests/test_linearity_test.py`): `wls_line` matches `scipy.optimize.curve_fit`
+  (absolute sigma), `point_sd` matches a simulated Poisson-plus-read patch mean, `fit_scatter`
+  recovers a known 0.5% scatter, weighting cuts the intercept RMS error by over 5x, CI coverage,
+  and `analyze_curves` with a noise model.
+
 **Decided (patch 007)**
 - **Two figures with captions instead of `linearity_test.plot_results`.** Its six panels include
   responsivity vs. capture order (identical to responsivity vs. exposure here, since the order is

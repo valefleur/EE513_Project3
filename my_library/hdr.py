@@ -198,7 +198,7 @@ def dim_mask(frame_planes, black, K, clipped, threshold_e=DIM_ELECTRONS):
     """Unclipped blocks with under `threshold_e` electrons per pixel (notebook A's blue pixels).
 
     At 10 e- with about 2.9 e- read noise (ISO 200, Project 2 PTC), SNR = 10 / sqrt(10 + 2.9^2)
-    ≈ 2.4, so these blocks add little to the merge.
+    ≈ 2.3, so these blocks add little to the merge.
 
     Returns
     -------
