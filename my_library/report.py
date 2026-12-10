@@ -9,7 +9,7 @@ import sys
 import textwrap
 from pathlib import Path
 
-WIDTH = 100
+WIDTH = 95
 REPO_ROOT = Path(__file__).resolve().parents[1]
 PM = "\u00b1"
 

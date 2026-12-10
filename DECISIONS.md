@@ -2,7 +2,7 @@
 
 Track A, bracketed-exposure HDR pipeline. Working document: update it as work happens, and use it as the source for the decisions-and-verification statement and the report.
 
-Last updated: 2026-12-09
+Last updated: 2026-12-09 (Part 1)
 
 Plan, photo shoots and open questions (Q1–Q13) are in [`PROJECT3_TRACKER.md`](PROJECT3_TRACKER.md). This file
 holds what was decided, what was verified and what I am still unsure about.
@@ -16,6 +16,7 @@ holds what was decided, what was verified and what I am still unsure about.
 **AI tools used (running list, for the statement)**
 - Claude (Anthropic chat interface): drafted the proposal; explained exposure bracketing, Mertens fusion, and bootstrap confidence intervals; wrote `linearity_test.py` and `tests/test_linearity_test.py`, building on my Project 2 `my_library`. I ran the script on my own captures and decided what to change next.
 - Claude (Anthropic, Claude Code): built `PROJECT3_TRACKER.md` from the `project3.py` To Do, the assignment and the proposal, including the gap and dependency review (G1–G12).
+- Claude (Anthropic, Claude Code): wrote critical-path item 3 (`hdr.py`, `hdr_figures.py`, `run_bracket`, `tests/test_hdr.py`) as a patch; its own tests caught the false clip level (Part 1, failure mode 1).
 - *(add tools and what they did for later parts)*
 
 **Credit.** Course material and code adapted from Professor James McNames' EE 513 notebooks and `psu_imaging.py` are credited in the source files where used.
@@ -219,15 +220,63 @@ Limit of the test, stated as in the write-up: a value near 0 would have said no 
 
 ---
 
-## Part 1: Capture (main bracket, flat fields, handheld, darks)
-
-*(fill in)*
+## Part 1: Capture and loading the bracket
 
 - **Capture log location:** *(TODO)*
-- **Decided / Rejected:**
-- **Verification:** first and last frame zoomed in for focus; metadata `ExposureTime` read from each file; frame count per bracket.
-- **Open questions:**
-- **Code:**
+- **Capture order:** frames are sorted by EXIF `ExposureTime` (`hdr.load_bracket`), not by file
+  name. A test checks this with names deliberately out of order.
+
+**Decided**
+- **First bracket: `Bracket_Dark_ISO200`** (Q3, Q11). Project 2 measured its PTC (K = 0.790 DN/e⁻)
+  and dark frames at ISO 200, and the Lightroom raw settings match (Q11 answer).
+- **Black level:** Project 2's dark frames at ISO 200, per Bayer channel (Q13), through
+  `calibration.black_levels`.
+- **K:** the measured PTC at exactly the bracket's ISO; with none, the DNG `NoiseProfile`
+  (K = S (white − black), as in Prof. McNames' `read_dng`), labelled as the vendor's model
+  (`hdr.conversion_gain`). No nearest-ISO substitute, because K scales with analog gain.
+- **Clip level:** found per frame and per Bayer plane (`hdr.clip_level`,
+  `hdr.bracket_clip_levels`). The bracket uses the median over the frames that clipped, and falls
+  back to the declared white level if none clipped. A block counts as clipped if any of its four
+  planes is within 8 DN of that plane's level (notebook A).
+- **Dim:** under 10 e⁻ per pixel (notebook A); at ISO 200, SNR ≈ 2.4 there.
+- **Focus check:** each end frame's most detailed unclipped window (`hfig.focus_check_window`),
+  shown in light per second next to a reference frame, with their difference. The reference is the
+  frame farthest from the end frame in exposure that still has no clipped block and at least
+  100 e⁻ per pixel in that window (`hfig.focus_reference_frame`). A focus change shows as edges
+  in the difference; noise alone is featureless.
+- **Bracket figure in gray (green planes), not color.** It is a diagnostic of clipped and dim
+  pixels; color starts at the merge (Q5).
+- **stdout width:** `report.WIDTH` set to 95 (it was 100 in Projects 1 and 2), per the project
+  instructions.
+
+**Rejected**
+- **Comparing each end frame with the middle frame for focus.** In the window where an end frame
+  is best, the middle frame is clipped (bright areas) or pure noise (dark areas), so the
+  comparison shows nothing. Found by rendering the figure on a synthetic bracket.
+- **Trusting the declared white level (4095)** as the clip level (Part 0 failure mode 1).
+
+**Verification:** see the index below (`tests/test_hdr.py`).
+
+**Failure modes found**
+1. **A false clip level on frames that never clipped.** Notebook A's rule takes the most common
+   value among the brightest 10% if it holds 0.1% of the pixels. On a dim, unclipped synthetic
+   frame (1/64 s, 96 × 128 per plane), dim integer values repeat often enough to pass, and it
+   reported 503 DN for the blue plane. Fixed: the plateau must also lie in the frame's top 0.1%
+   (at or above the 0.999 quantile). A real plateau always does. The quantile, not the maximum,
+   is used so a few sharpened pixels above the plateau don't hide it. Found by
+   `test_bracket_clip_levels_use_the_frames_that_clip_and_fall_back_to_white`.
+2. **Focus window off the frame.** `burst.find_detail_crop` returns a corner off the frame when
+   every window holds a clipped pixel. Fixed with a fallback to the most detailed window,
+   clipping allowed (`hfig.focus_check_window`), with a test.
+
+**Open questions**
+- The real bracket's clip level per plane: does it sit at 4077 DN in every channel, as Part 0
+  found for green?
+
+**Code:** `project3.py :: run_bracket, check_lens`; `my_library/hdr.py :: load_bracket,
+clip_level, bracket_clip_levels, clipped_mask, electrons_per_pixel, dim_mask, conversion_gain,
+bracket_summary`; `my_library/hdr_figures.py :: plot_bracket, focus_check_window,
+focus_reference_frame, plot_focus_check`.
 
 ## Part 2: Alignment (Project 2 burst alignment reuse)
 
@@ -296,6 +345,12 @@ done yet.
 | ✅ | measured | Spatial processing of the noise | Pure-noise band; Set A vs. Set B | ≈ −0.08 in both sets, 5× the band | Part 0 |
 | ✅ | measured | Vendor `NoiseProfile` tag read | Project 1 / 2 PTC (comparison still open) | K 0.920 DN/e⁻, read 3.13 e⁻ (vendor model) | Part 0 |
 | ✅ | tested | Project 2 library synced into this repo; `noise_measurement.py` differences reviewed line by line | Project 2's own test suite (8 files, minus 11 tests tied to `project2.py`, COCO or a figure script) | 219 pass, including the Part 0 tests | `tests/` |
+| ✅ | tested | Clip level found on the course sensor model: at the white level, at a lower 4077 DN ceiling, NaN when nothing clips | `psu_imaging.expose_and_digitize` (Prof. McNames) | Exact | `tests/test_hdr.py` |
+| ✅ | tested | Clipped share, median signal and stops per frame | Closed form on a `psu` bracket over 4 decades of light | Within 0.5 points (clipped) and 3% (median) at every exposure | `tests/test_hdr.py` |
+| ✅ | tested | Frames sorted by exposure, mixed ISO refused, K from PTC then NoiseProfile | Fake files with known metadata | Exact | `tests/test_hdr.py` |
+| ✅ | tested | Focus window avoids clipped areas; reference frame choice | Synthetic scenes with known light | Exact (1/4 s reference, worked by hand in the test) | `tests/test_hdr.py` |
+| ✅ | tested | `run_bracket` end to end: outputs written, every printed line ≤ 95 characters | Synthetic 7-frame bracket | Pass | `tests/test_hdr.py` |
+| ⬜ | measured | The real ISO 200 bracket: clip levels, clipped and dim shares, focus at both ends | My captures | | Part 1 |
 | ⬜ | planned | Laplacian pyramid rebuild | Exact to float rounding | | `tests/test_hdr.py` |
 | ⬜ | planned | Radiance merge | Synthetic bracket with known E | | `tests/test_hdr.py` |
 | ⬜ | planned | Merged noise propagation | Monte Carlo over simulated brackets | | `tests/test_hdr.py` |

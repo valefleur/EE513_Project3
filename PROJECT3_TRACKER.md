@@ -32,13 +32,16 @@ finished and honestly evaluated beats an ambitious one at 60%.
    The one behaviour change is that `report.table` now warns on stderr instead of raising when a
    table is wider than 95 characters. Tests: 8 files from Project 2, minus the 11 tests that need
    `project2.py`, the COCO list or `make_figures_07.py`; 219 pass.
-2. ❓ **Pick the first set** (Q2, Q3). Recommendation: `Burst_Dark_ISO200`, because Project 2 already
-   has a [[Photon transfer curve|PTC]] at ISO 200 (K = 0.790 DN/e⁻, read noise 2.87 e⁻) and
-   [[Dark frames|dark frames]] at 64, 80, 200, 1000 and 2000. The To Do starts with ISO 400, for
-   which neither exists.
-3. ⬜ Load the bracket, read `ExposureTime` from EXIF, sort by it, zoom the first and last frames for
-   focus, and find the [[Clipping|clip level]] per frame (Part 0 found the ceiling near 4077 DN, not
-   4095). Plot the bracket (notebook A, part 2).
+2. ✅ **First set: `Bracket_Dark_ISO200`** (Q3, Q11). Project 2 has its [[Photon transfer curve|PTC]]
+   (K = 0.790 DN/e⁻, read noise 2.87 e⁻) and [[Dark frames|dark frames]] at ISO 200.
+3. 🟡 **Bracket loaded and checked** (code and tests done Dec 9; **your turn:** run it on the real
+   bracket). `uv run python project3.py --bracket` loads `--bracket-dir` (default
+   `Bracket_Dark_ISO200`), sorts by EXIF `ExposureTime`, finds the [[Clipping|clip level]] per frame
+   and Bayer plane, and prints the clipped and dim share per frame. It writes the bracket figure
+   (notebook A, part 2) and a [[Focus check|focus check]] for each end of the bracket to
+   `output/project3/bracket/`. **Look at `focus_first.png` and `focus_last.png`:** edges in the
+   difference panel mean the focus moved. Paste the output into
+   `misc/project3_bracket_output.txt`.
 4. ⬜ [[Linearity test]] on a never-clipping patch (window sill), reusing `linearity_test.py`.
 5. ⬜ [[Burst alignment|Align]] with Project 2's `burst.align_to_first` on exposure-normalized green
    (z / Δt, clipped pixels masked). Tripod sets should need about 0 px; report it.
@@ -104,26 +107,26 @@ of order:
 | Status | Label    | Task                                                                                                          | Reuse                                                                                                                       |
 | :----- | :------- | :------------------------------------------------------------------------------------------------------------ | :-------------------------------------------------------------------------------------------------------------------------- |
 | ✅     | required | Sync Project 2 `my_library` and tests (critical path 1)                                                       | Project 2 repo, `my_library/` and `tests/`                                                                                  |
-| ⬜     | required | `project3.py`: `build_parser`, `resolve_paths`, `--data sample/full`, constants at top, one command           | Project 1 `project1.py`, Project 2 `project2.py :: build_parser, resolve_paths, announce`                                   |
-| ⬜     | required | New `my_library/hdr.py`: pyramids, merge, clip level, Reinhard, Mertens weights, `fuse`; credit Prof. McNames | Notebook A (`gaussian_pyramid`, `laplacian_pyramid`, `collapse`, `merge`, `contrast`, `well_exposed`, `fuse`, `clip_level`) |
-| ⬜     | required | Tests for `hdr.py` against known-good references (see Verification plan)                                      | Project 2 test layout                                                                                                       |
+| 🟡     | required | `project3.py`: `build_parser`, `resolve_paths`, `--data sample/full`, constants at top, one command           | Project 1 `project1.py`, Project 2 `project2.py :: build_parser, resolve_paths, announce`                                   |
+| 🟡     | required | New `my_library/hdr.py`: pyramids, merge, clip level, Reinhard, Mertens weights, `fuse`; credit Prof. McNames | Notebook A (`gaussian_pyramid`, `laplacian_pyramid`, `collapse`, `merge`, `contrast`, `well_exposed`, `fuse`, `clip_level`) |
+| 🟡     | required | Tests for `hdr.py` against known-good references (see Verification plan)                                      | Project 2 test layout                                                                                                       |
 | ⬜     | required | Committed sample: `.npy` crop of one bracket, under 100 MB total; one command runs on it                      | Project 2 `sample_data.export_burst_crop`, `load_burst_sample`                                                              |
-| ⬜     | required | LaTeX tables to `.txt` under `output/project3/`                                                               | `latex_formatter.generate_table`                                                                                            |
-| ⬜     | optional | Tables as CSV via pandas; stdout wrapped at 95 characters                                                     | `report.say`, `report.table`                                                                                                |
+| 🟡     | required | LaTeX tables to `.txt` under `output/project3/`                                                               | `latex_formatter.generate_table`                                                                                            |
+| 🟡     | optional | Tables as CSV via pandas; stdout wrapped at 95 characters (`report.WIDTH` set to 95)                                                     | `report.say`, `report.table`                                                                                                |
 
 ### Data and calibration
 
 | Status | Label    | Task                                                                                                                                     | Reuse                                                                                |
 | :----- | :------- | :--------------------------------------------------------------------------------------------------------------------------------------- | :----------------------------------------------------------------------------------- |
-| ❓     | required | Choose the set and the ISO (Q2, Q3)                                                                                                      |                                                                                      |
-| ⬜     | required | Load the bracket as RGGB planes or green in DN; sort by EXIF `ExposureTime`                                                              | `burst.load_rggb_planes_dn`, `image_metadata.raw_metadata`                           |
-| ⬜     | required | Focus check: first and last frame, full zoom                                                                                             | `burst_figures.plot_crop_panels`                                                     |
-| ⬜     | required | Black level and noise model at the bracket ISO                                                                                           | Project 2 `calibration.load_calibration`, `black_levels`, `read_noise_floor`         |
-| ⬜     | required | Clip level per frame (ceiling near 4077 DN, not 4095)                                                                                    | Notebook A `clip_level`; Part 0 `collect_levels(clip_level=0.99)`                    |
+| ✅     | required | Choose the set and the ISO (Q2, Q3)                                                                                                      |                                                                                      |
+| 🟡     | required | Load the bracket as RGGB planes or green in DN; sort by EXIF `ExposureTime`                                                              | `burst.load_rggb_planes_dn`, `image_metadata.raw_metadata`                           |
+| 🟡     | required | Focus check: first and last frame, full zoom                                                                                             | `burst_figures.plot_crop_panels`                                                     |
+| 🟡     | required | Black level and noise model at the bracket ISO                                                                                           | Project 2 `calibration.load_calibration`, `black_levels`, `read_noise_floor`         |
+| 🟡     | required | Clip level per frame (ceiling near 4077 DN, not 4095)                                                                                    | Notebook A `clip_level`; Part 0 `collect_levels(clip_level=0.99)`                    |
 | ⬜     | required | Crops: ornament (r 738, c 525, 1020²), flat white (r 668, c 3684, 254 × 240), sill (r 2094, c 2298, 119 × 435, both sides of the branch) | `linearity_test.patch_slices`                                                        |
 | ⬜     | required | Linearity on the sill patch; the exposure where it stops being linear; is the set usable                                                 | `linearity_test.fit_linearity`, `bootstrap_fit_ci`, `analyze_curves`, `plot_results` |
 | ⬜     | required | Capture log per set                                                                                                                      | `misc/shutter_speed_log_linearity_set.txt` format                                    |
-| ⬜     | required | Plot the bracket with clipped and dark pixels marked (notebook A, part 2)                                                                | Notebook A `marked`                                                                  |
+| 🟡     | required | Plot the bracket with clipped and dark pixels marked (notebook A, part 2)                                                                | Notebook A `marked`                                                                  |
 
 ### Alignment
 
@@ -349,4 +352,7 @@ declared 528? Measured is what Projects 1 and 2 used.
 
 - 2026-12-09: Tracker created from the `project3.py` To Do, the assignment and the proposal.
 - 2026-12-09: Project 2 library, calibration files and library tests synced; 219 tests pass.
+- 2026-12-09: Critical path 3 written: `project3.py --bracket`, `my_library/hdr.py`,
+  `my_library/hdr_figures.py`, `tests/test_hdr.py` (16 tests); 235 tests pass. Waiting on the
+  real-data run.
 - 2026-12-09: Decided: no `results.json` for Project 3 (not asked for by the assignment); `results.py` removed. Numbers go to CSV and LaTeX `.txt` instead.

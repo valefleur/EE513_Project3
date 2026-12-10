@@ -1,0 +1,58 @@
+
+=================== bracket ===================
+all images from the same camera: ('iPhone 16 Pro Max back camera 6.765mm f/1.78', 6.765, 24, (256, 144))
+  Bracket: images/iPhone16/Lightroom/Project3/Bracket_Dark_ISO200, 15 frames, ISO 200, iPhone
+      16 Pro Max back camera 6.765mm f/1.78
+  Shutter 1/10000 s to 1 s: 13.3 stops; spacing 0.32 to 1.06 stops
+  Planes 1511 x 2015 per Bayer channel; black 527.52, 527.51, 527.51, 527.46 DN (dark frames,
+      ISO 200)
+  K = 0.7897 +/- 0.0032 DN/e- (photon transfer at ISO 200, calibration/)
+
+  CHECK 3a -- clip level per frame and Bayer plane (DN; '-' = did not clip)
+  =========================================================================
+    shutter       R    G1    G2     B
+    ---------  ----  ----  ----  ----
+    1/10000 s     -     -     -     -
+    1/8000 s      -     -     -     -
+    1/4000 s      -     -     -     -
+    1/2000 s      -     -     -     -
+    1/1000 s      -     -     -     -
+    1/500 s       -     -     -     -
+    1/250 s       -     -     -     -
+    1/125 s       -     -     -     -
+    1/60 s        -     -     -     -
+    1/30 s        -     -     -     -
+    1/15 s        -     -     -     -
+    1/8 s         -     -     -     -
+    1/4 s         -     -     -  4095
+    1/2 s         -     -     -  4095
+    1 s        4095     -     -  4095
+    ---------  ----  ----  ----  ----
+    bracket    4095  4095  4095  4095
+  Declared white level 4095 DN. The bracket's clip levels sit 0 to 0 DN below it; pixels within
+      8 DN of a plane's level count as clipped.
+
+  CHECK 3b -- per frame: clipped, dim (under 10 e- per pixel), median signal
+  ==========================================================================
+    file            shutter   stops  clipped %  dim %  median e-
+    ------------  ---------  ------  ---------  -----  ---------
+    APC_1129.dng  1/10000 s  -13.29        0.0   99.9        0.3
+    APC_1128.dng   1/8000 s  -12.97        0.0   99.9        0.3
+    APC_1125.dng   1/4000 s  -11.97        0.0   99.8        0.3
+    APC_1124.dng   1/2000 s  -10.97        0.0   99.6        0.6
+    APC_1123.dng   1/1000 s   -9.97        0.0   99.0        0.6
+    APC_1122.dng    1/500 s   -8.97        0.0   97.9        0.9
+    APC_1121.dng    1/250 s   -7.97        0.0   95.0        1.9
+    APC_1120.dng    1/125 s   -6.97        0.0   88.5        3.5
+    APC_1115.dng     1/60 s   -5.91        0.1   70.4        6.6
+    APC_1114.dng     1/30 s   -4.91        0.1   34.1       13.3
+    APC_1111.dng     1/15 s   -3.91        0.1    8.2       26.0
+    APC_1110.dng      1/8 s   -3.00        0.2    1.3       48.8
+    APC_1109.dng      1/4 s   -2.00        0.2    0.0       98.1
+    APC_1108.dng      1/2 s   -1.00        0.4    0.0      196.0
+    APC_1107.dng        1 s    0.00        1.6    0.0      391.0
+  Focus check (look at these before trusting the bracket): first frame vs. APC_1128.dng (1/8000
+      s), window at sensor row 1228, col 716; last frame vs. APC_1110.dng (1/8 s), window at
+      sensor row 1830, col 3492
+  Wrote output/project3/bracket/: bracket_frames.csv, bracket_frames.txt, bracket.png,
+      focus_first.png, focus_last.png
