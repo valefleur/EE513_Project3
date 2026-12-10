@@ -392,3 +392,67 @@ def plot_alignment(pairs, shifts, frames, ref, path, step_sd=0.05, show=False):
         plt.show()
     plt.close(fig)
     return path
+
+
+def plot_radiance(merged, rgb, frames, path, factor=4, show=False):
+    """Four panels for the radiance map (notebook A, part 3, extended), with a caption.
+
+    (a) Ê (mean green) on a log scale, 0.1 to 99.9 percentile. (b) the longest exposure used at
+    each block (weight > 0): the frame holding the most electrons there. (c) a quick color look:
+    the linear sRGB radiance with its luminance mapped to a log scale and its chromaticity kept,
+    NOT the tone map (critical path 8). (d) predicted noise of the merge, sd / Ê in percent, log
+    color scale.
+
+    Parameters
+    ----------
+    merged : dict from hdr.merge_radiance.  rgb : (2h, 2w, 3) linear sRGB from hdr.radiance_rgb.
+    factor : shrink factor for display (plane pixels per figure pixel).
+
+    Returns
+    -------
+    path
+    """
+    t = frames["exposure_s"].to_numpy()
+    g = (merged["E"][1] + merged["E"][2]) / 2
+    g_small = block_reduce(np.clip(g, 1e-9, None), factor)
+    lo, hi = np.percentile(g_small[np.isfinite(g_small)], [0.1, 99.9])
+    logE = np.clip((np.log2(np.clip(g_small, lo, None)) - np.log2(lo)) / np.log2(hi / lo), 0, 1)
+    longest = merged["longest"][::factor, ::factor][:g_small.shape[0], :g_small.shape[1]]
+    rgb_s = np.stack([block_reduce(rgb[..., c], 2 * factor) for c in range(3)], axis=-1)
+    Y = np.clip(rgb_s @ np.array([0.2126, 0.7152, 0.0722], np.float32), 1e-9, None)
+    ylo, yhi = np.percentile(Y, [0.5, 99.9])
+    Yd = np.clip((np.log2(np.clip(Y, ylo, None)) - np.log2(ylo)) / np.log2(yhi / ylo), 0, 1)
+    look = np.clip(rgb_s / Y[..., None] * Yd[..., None], 0, 1) ** (1 / GAMMA)
+    rel = 100 * np.sqrt(block_reduce(np.nan_to_num(merged["var"][1], nan=0), factor)) / np.clip(g_small, 1e-9, None)
+
+    fig, ax = plt.subplots(2, 2, figsize=(13, 10.5))
+    ax[0, 0].imshow(logE, cmap="gray", interpolation="none")
+    ax[0, 0].set_title(f"(a) Ê (green) on a log scale: {np.log2(hi / lo):.1f} stops, 0.1-99.9 percentile",
+                       fontsize=10)
+    cmap = plt.get_cmap("viridis", len(t) + 1)
+    im = ax[0, 1].imshow(longest, cmap=cmap, vmin=-1.5, vmax=len(t) - 0.5, interpolation="none")
+    cb = fig.colorbar(im, ax=ax[0, 1], ticks=range(-1, len(t)), fraction=0.035)
+    cb.ax.set_yticklabels(["none"] + [shutter_label(x) for x in t], fontsize=7)
+    ax[0, 1].set_title("(b) longest exposure used (not clipped)", fontsize=10)
+    ax[1, 0].imshow(look, interpolation="none")
+    ax[1, 0].set_title("(c) quick look: log luminance, colors kept (not the tone map)", fontsize=10)
+    im = ax[1, 1].imshow(np.clip(rel, 0.1, 100), cmap="magma_r", interpolation="none",
+                         norm=plt.matplotlib.colors.LogNorm(vmin=0.1, vmax=100))
+    fig.colorbar(im, ax=ax[1, 1], fraction=0.035).set_label("% (sd / Ê)", fontsize=8)
+    ax[1, 1].set_title("(d) predicted noise of the merge, per plane pixel", fontsize=10)
+    for a in ax.ravel():
+        a.set_xticks([])
+        a.set_yticks([])
+    _caption(fig, "The radiance map Ê: light per second at every pixel, from every exposure that did not clip "
+                  "there, weighted by the inverse of its predicted noise (merge_radiance). (a) Its range on a log "
+                  "scale. (b) Which exposure each area mainly comes from: short exposures for the bulbs, long ones "
+                  "for the room. (c) Color check only: luminance squeezed onto a log scale so every area shows, "
+                  "hue and saturation kept; tone mapping is a later step. (d) The noise the photon transfer model "
+                  "predicts for the merge, sd / Ê per plane pixel: lowest where several exposures overlap "
+                  "with plenty of light, highest in the darkest corners.")
+    fig.tight_layout(rect=(0, 0.07, 1, 1))
+    fig.savefig(path, dpi=110)
+    if show:
+        plt.show()
+    plt.close(fig)
+    return path

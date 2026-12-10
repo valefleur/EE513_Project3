@@ -455,6 +455,134 @@ def test_alignment_reference_is_the_frame_with_the_least_clipped_plus_dim():
     assert hdr.alignment_reference([0.0, 0.5, 9.0], [90.0, 1.0, 0.0]) == 1
 
 
+# ---------------------------------------------------------------- merge
+
+MERGE_TIMES = [1 / 8000 * 2 ** k for k in range(14)]
+MERGE_L = np.array([0.0005, 0.005, 0.05, 0.5, 5, 50])          # full wells per second
+
+
+def merge_strip(rng):
+    """One psu bracket of an 8 x 48 strip: six light levels over five decades, 8 columns each."""
+    L = np.repeat(MERGE_L, 8)[None, :].repeat(8, 0)
+    return np.stack([psu.expose_and_digitize(np.stack([L] * 4), rng, exposure=t).astype(np.uint16)
+                     for t in MERGE_TIMES]), L
+
+
+def test_merge_is_unbiased_and_its_predicted_noise_matches_monte_carlo():
+    """Known light on the course sensor model, 120 brackets: the merge recovers it, the predicted
+    sd matches the measured spread, and inverse-variance weights are quieter in the dark."""
+    rng = np.random.default_rng(20)
+    frames = frames_table(MERGE_TIMES)
+    levels = np.full(4, float(psu.WHITE_LEVEL))
+    E = {m: [] for m in ("notebook", "inverse_variance")}
+    V = {m: [] for m in E}
+    for _ in range(120):
+        planes, L = merge_strip(rng)
+        clipped = np.stack([hdr.clipped_mask(f, levels, BLACK4) for f in planes])
+        for m in E:
+            out = hdr.merge_radiance(planes, frames, BLACK4, levels, clipped, GAIN, psu.READ_NOISE, method=m)
+            E[m].append(out["E"][1])
+            V[m].append(out["var"][1])
+    truth = MERGE_L * psu.FULL_WELL * GAIN
+    sd = {}
+    for m in E:
+        e, v = np.array(E[m]), np.array(V[m])
+        for k, tr in enumerate(truth):
+            col = np.s_[:, :, 8 * k:8 * k + 8]
+            measured, predicted = e[col].std(), np.sqrt(v[col].mean())
+            assert predicted == pytest.approx(measured, rel=0.1), (m, k)
+            if k >= 1:
+                assert abs(e[col].mean() / tr - 1) < 3 * measured / tr / np.sqrt(e[col].size) + 0.002, (m, k)
+        sd[m] = [e[:, :, 8 * k:8 * k + 8].std() for k in range(len(truth))]
+    assert sd["inverse_variance"][0] < 0.7 * sd["notebook"][0]           # darkest: much quieter
+    assert np.allclose(sd["inverse_variance"][3:], sd["notebook"][3:], rtol=0.02)   # bright: the same
+
+
+def test_resample_variance_factor_matches_bilinear_noise_on_white_noise():
+    """Whole pixels: 1; half a pixel on both axes: 0.25; checked against bilinear-shifted white noise."""
+    f = hdr.resample_variance_factor(np.array([[0.0, 0.0], [2.0, -3.0], [0.5, 0.5], [0.5, 0.0], [0.3, -1.25]]))
+    assert np.allclose(f[:4], [1, 1, 0.25, 0.5])
+    noise = np.random.default_rng(25).normal(0, 10, (400, 400)).astype(np.float32)
+    shifted = cv2.warpAffine(noise, np.float32([[1, 0, -0.3], [0, 1, 1.25]]), (400, 400), flags=cv2.INTER_LINEAR)
+    assert shifted[10:-10, 10:-10].var() / noise.var() == pytest.approx(f[4], rel=0.03)
+
+
+def test_merge_taper_is_one_below_0_9_zero_at_the_threshold_and_zero_where_clipped():
+    span = psu.WHITE_LEVEL - psu.BLACK_LEVEL
+    x = np.array([0.5, 0.9, 0.945, 0.99, 1.0])
+    f = np.stack([np.round(psu.BLACK_LEVEL + x * span)[None, :]] * 4).astype(np.uint16)
+    clipped = np.array([[False, False, False, False, False]])
+    w = hdr.merge_taper(f, BLACK4, np.full(4, float(psu.WHITE_LEVEL)), clipped)[0]
+    assert w[0] == 1 and w[1] == pytest.approx(1, abs=1e-3) and w[2] == pytest.approx(0.5, abs=0.01)
+    assert w[3] == pytest.approx(0, abs=1e-3) and w[4] == 0
+    assert hdr.merge_taper(f, BLACK4, np.full(4, float(psu.WHITE_LEVEL)), ~clipped).max() == 0
+
+
+def test_align_planes_undoes_a_known_shift_on_every_plane():
+    yy, xx = np.mgrid[0:64, 0:64]
+    img = (1000 + 800 * np.sin(xx / 5) * np.cos(yy / 7)).astype(np.float32)
+    moved = cv2.warpAffine(img, np.float32([[1, 0, 1.5], [0, 1, -0.75]]), (64, 64), flags=cv2.INTER_CUBIC,
+                           borderMode=cv2.BORDER_REFLECT)
+    planes = np.stack([np.stack([img] * 4), np.stack([moved] * 4)]).round().astype(np.uint16)
+    out = hdr.align_planes(planes, np.array([[0.0, 0.0], [1.5, -0.75]]))
+    assert out.dtype == np.uint16 and (out[0] == planes[0]).all()
+    inner = np.s_[:, 6:-6, 6:-6]
+    assert np.abs(out[1][inner].astype(float) - planes[0][inner]).max() < 25          # bilinear vs cubic
+    assert np.abs(out[1][inner].astype(float) - planes[0][inner]).mean() < 4
+
+
+def test_aligned_masks_grow_only_on_resampled_frames():
+    planes = synthetic_bracket(light_map(h=40, w=40, seed=21), seed=22)
+    shifts = np.zeros((len(planes), 2))
+    shifts[1:] = 0.3
+    base = hdr.ladder_clipped_masks(planes, frames_table(), np.full(4, float(psu.WHITE_LEVEL)), BLACK4,
+                                    GAIN, psu.READ_NOISE, grow=1)
+    grown = hdr.aligned_clipped_masks(planes, frames_table(), np.full(4, float(psu.WHITE_LEVEL)), BLACK4,
+                                      GAIN, psu.READ_NOISE, shifts)
+    assert (grown[0] == base[0]).all()
+    assert (grown[1:] >= base[1:]).all() and grown[-1].sum() > base[-1].sum()
+
+
+def test_frame_consistency_is_about_one_and_catches_a_frame_that_reads_high():
+    rng = np.random.default_rng(23)
+    planes, _ = merge_strip(rng)
+    frames = frames_table(MERGE_TIMES)
+    levels = np.full(4, float(psu.WHITE_LEVEL))
+    clipped = np.stack([hdr.clipped_mask(f, levels, BLACK4) for f in planes])
+    merged = hdr.merge_radiance(planes, frames, BLACK4, levels, clipped, GAIN, psu.READ_NOISE)
+    c = hdr.frame_consistency(planes, frames, BLACK4, levels, merged, clipped, GAIN, psu.READ_NOISE)
+    used = c[c["n_blocks"] >= 50]
+    assert len(used) >= 8 and used["rms_chi"].between(0.6, 1.2).all() and used["mean_chi"].abs().max() < 0.4
+    high = planes.copy()
+    high[9] = np.clip(BLACK4[0] + (high[9].astype(float) - BLACK4[0]) * 1.05, 0, psu.WHITE_LEVEL).astype(np.uint16)
+    merged = hdr.merge_radiance(high, frames, BLACK4, levels, clipped, GAIN, psu.READ_NOISE)
+    c = hdr.frame_consistency(high, frames, BLACK4, levels, merged, clipped, GAIN, psu.READ_NOISE)
+    others = c.drop(index=9)
+    assert c.loc[9, "mean_chi"] > 0.6 and c.loc[9, "mean_chi"] > 2.5 * others["mean_chi"].abs().max()
+    assert c.loc[9, "rms_chi"] > 1.4 and others["rms_chi"].max() < 1.2
+
+
+def test_radiance_rgb_keeps_neutral_gray_neutral_and_never_negative():
+    gains = np.array([2.0, 1.0, 1.5])
+    planes = np.stack([np.full((6, 6), 100 / 2.0), np.full((6, 6), 100.0), np.full((6, 6), 100.0),
+                       np.full((6, 6), 100 / 1.5)]).astype(np.float32)
+    rgb = hdr.radiance_rgb(planes, gains, np.eye(3))
+    assert rgb.shape == (12, 12, 3) and np.allclose(rgb[3:-3, 3:-3], 100, rtol=1e-4)
+    A = np.array([[1.6, -0.5, -0.1], [-0.2, 1.4, -0.2], [0.0, -0.6, 1.6]])
+    planes[0, 2:4, 2:4] = 1e5                                          # a saturated red bulb, HDR
+    assert hdr.radiance_rgb(planes, gains, A).min() >= 0
+
+
+def test_radiance_hdr_file_round_trips_within_rgbe_precision(tmp_path):
+    rgb = np.exp(np.random.default_rng(24).uniform(-5, 12, (8, 8, 3))).astype(np.float32)   # 17 decades of e
+    path = tmp_path / "r.hdr"
+    assert cv2.imwrite(str(path), rgb[..., ::-1])
+    back = cv2.imread(str(path), cv2.IMREAD_UNCHANGED)[..., ::-1]
+    peak = rgb.max(axis=-1, keepdims=True)
+    assert np.abs(back - rgb).max(axis=-1).max() <= 0.01 * peak.max() and np.allclose(back, rgb, rtol=0.01,
+                                                                                         atol=0.01 * peak)
+
+
 def fake_bracket(monkeypatch, planes, times):
     frames = frames_table(times)
     names = [frames["file"][i] for i in np.random.default_rng(0).permutation(len(times))]
@@ -504,6 +632,11 @@ def test_all_steps_end_to_end_share_one_load_and_stay_within_95_columns(monkeypa
         assert (tmp_path / "crops" / name).stat().st_size > 0, name
     for name in ("alignment.png", "alignment.txt", "alignment_pairs.csv", "alignment_shifts.csv"):
         assert (tmp_path / "align" / name).stat().st_size > 0, name
+    for name in ("radiance.hdr", "radiance_planes.npy", "radiance.png", "merge_frames.csv", "merge_noise.csv",
+                 "merge_noise.txt"):
+        assert (tmp_path / "merge" / name).stat().st_size > 0, name
+    E = np.load(tmp_path / "merge" / "radiance_planes.npy")
+    assert E.shape == (4,) + planes.shape[2:] and np.isfinite(E).all()
     assert list(pd.read_csv(tmp_path / "bracket" / "bracket_frames.csv")["file"]) == list(frames["file"])
     assert "\\label{tab:linearity}" in (tmp_path / "linearity" / "linearity_fits.txt").read_text()
     assert np.abs(pd.read_csv(tmp_path / "align" / "alignment_shifts.csv")[["dx", "dy"]].to_numpy()).max() < 0.2

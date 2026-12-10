@@ -23,6 +23,7 @@ import pandas as pd
 from skimage.registration import phase_cross_correlation
 
 import my_library.burst as bu
+import my_library.isp as isp
 import my_library.image_metadata as meta
 
 CLIP_MIN_FRACTION = 1e-3   # notebook A: a plateau holding under 0.1% of the pixels is not clipping
@@ -730,3 +731,228 @@ def alignment_reference(clipped, dim):
     if c.ndim > 1:
         c, d = c.reshape(len(c), -1).mean(axis=1), d.reshape(len(d), -1).mean(axis=1)
     return int(np.argmin(c + d))
+
+
+MERGE_TAPER_FROM = 0.90   # merge weight 1 up to 0.9 of the span, falling to 0 at the clip threshold
+
+
+def align_planes(planes, shifts):
+    """Undo each frame's shift on all four Bayer planes (burst.undo_shift, bilinear), as uint16.
+
+    A frame whose shift is (0, 0) (the reference) is copied untouched. Bilinear resampling is a
+    convex combination (no overshoot past black or the clip level, unlike cubic), rounded back
+    to integer DN (rounding adds 1/12 DN^2, negligible next to the noise). It low-passes each
+    shifted frame a little (burst.undo_shift's note); for the merge that only lowers noise.
+
+    Parameters
+    ----------
+    planes : (N, 4, h, w) uint16 DN.  shifts : (N, 2) (dx, dy) from bracket_shifts.
+
+    Returns
+    -------
+    uint16 (N, 4, h, w).
+    """
+    out = np.empty_like(planes)
+    for k, (f, (dx, dy)) in enumerate(zip(planes, shifts)):
+        out[k] = f if dx == 0 and dy == 0 else np.stack([bu.undo_shift(p, dx, dy) for p in f])
+    return out
+
+
+def resample_variance_factor(shifts):
+    """How much bilinear resampling (align_planes) scales each frame's per-pixel noise variance.
+
+    Undoing a shift with fractional parts (fx, fy) makes each output pixel the weighted mean of
+    four inputs, weights (1-fx, fx) x (1-fy, fy), so independent noise variance is scaled by
+    ((1-fx)^2 + fx^2)((1-fy)^2 + fy^2): 1 for a whole-pixel shift, 0.25 at half a pixel on both
+    axes, 4/9 on average (burst.undo_shift's note). Neighboring pixels become correlated, so this
+    is the per-pixel variance only, which is what the merge's weights and its per-pixel noise
+    use. Without it, on a simulated bracket with sub-pixel shifts, frames read RMS chi 0.53-0.87
+    instead of about 1 (frame_consistency).
+
+    Returns
+    -------
+    (N,) float.
+    """
+    f = np.abs(np.asarray(shifts, float)) % 1.0
+    return np.prod((1 - f) ** 2 + f ** 2, axis=1)
+
+
+def aligned_clipped_masks(aligned, frames, levels, black, K, read_e, shifts, grow=1):
+    """Ladder clip masks rebuilt on aligned frames, grown 1 px on every frame that was resampled.
+
+    ladder_clipped_masks assumes the frames match pixel for pixel, so after alignment it is run
+    again on the aligned planes, with its carried/predicted growth set to `grow` (the chain's
+    residual error is about 0.1-0.2 px). Resampling also mixes a clipped pixel into its
+    neighbors: a bilinear blend of a clipped 4095 DN and an unclipped neighbor reads below the
+    threshold but is wrong (the clipped value was only a lower bound). So the whole mask of a
+    shifted frame is dilated by `grow` px; the reference frame (not resampled) is left as is.
+
+    Returns
+    -------
+    bool (N, h, w).
+    """
+    masks = ladder_clipped_masks(aligned, frames, levels, black, K, read_e, grow=grow)
+    kernel = np.ones((2 * grow + 1, 2 * grow + 1), np.uint8)
+    for k, (dx, dy) in enumerate(shifts):
+        if dx != 0 or dy != 0:
+            masks[k] = cv2.dilate(masks[k].astype(np.uint8), kernel).astype(bool)
+    return masks
+
+
+def merge_taper(frame_planes, black, levels, clipped, taper_from=MERGE_TAPER_FROM, fraction=CLIP_FRACTION):
+    """Per-block weight of one frame in the merge: 1 below `taper_from` of the span, 0 at clipping.
+
+    x = the largest of the block's four planes as a share of its span. The weight is 1 for
+    x <= taper_from, falls linearly to 0 at x = fraction (the clip threshold), and is 0 where
+    `clipped` is set. Notebook A uses 1 or 0; the taper keeps the top of the range, where these
+    files misbehave (green reads up to 2% low near saturation, tracker Q22), from counting fully.
+
+    Returns
+    -------
+    float32 (h, w) in [0, 1].
+    """
+    b = np.asarray(black, np.float32).reshape(4, 1, 1)
+    span = (np.asarray(levels, np.float32).reshape(4, 1, 1) - b)
+    x = ((np.asarray(frame_planes, np.float32) - b) / span).max(axis=0)
+    w = np.clip((fraction - x) / (fraction - taper_from), 0, 1)
+    return np.where(clipped, 0, w).astype(np.float32)
+
+
+def merge_radiance(aligned, frames, black, levels, clipped, K, read_e, method="inverse_variance",
+                   taper_from=MERGE_TAPER_FROM, var_scale=None):
+    """Weighted merge of an aligned bracket into a radiance map, per Bayer plane, with its noise.
+
+    Every frame estimates the same light, E_j = z_j / Δt_j (z = DN above black), so a weighted
+    mean of the frames is (Prof. McNames, Lecture 14 and notebook A, part 3)
+        Ê = sum_j w_j z_j / sum_j w_j Δt_j,
+    over the frames where the block is not clipped (w_j = 0 there). Two weightings:
+      "notebook"          w_j = taper_j: notebook A's sum z / sum Δt, with merge_taper at the top.
+      "inverse_variance"  w_j = taper_j Δt_j / var_j, var_j = K Ê0 Δt_j + (K read_e)^2 + 1/12:
+                          each frame's estimate z_j / Δt_j weighted by 1 / its variance
+                          (Δt_j^2 / var_j), the minimum-variance unbiased combination. With shot
+                          noise alone var_j is proportional to Δt_j and this IS the notebook
+                          weighting; read noise makes short frames count less in the dark, where
+                          they add read noise but almost no light. Ê0 is the notebook pass, so
+                          the weights do not depend on each frame's own noisy value (which would
+                          bias the result low).
+    The same weights are used for all four planes of a block, so the color does not shift
+    between frames (tracker Q5). Variance of the merge, per plane:
+        var(Ê) = sum_j w_j^2 var_j / (sum_j w_j Δt_j)^2,   var_j from that plane's own Ê0.
+    Where every frame is clipped (or has weight 0), Ê is the shortest frame's z / Δt, a lower
+    bound (notebook A), and `ok` is False.
+
+    Parameters
+    ----------
+    aligned : (N, 4, h, w) DN, aligned and sorted by exposure.  frames : DataFrame (exposure_s).
+    black, levels : (4,) DN.  clipped : (N, h, w) bool (aligned_clipped_masks).
+    K : DN per electron (per-pixel, PTC).  read_e : electrons.  method : as above.
+    var_scale : (N,) factor on each frame's variance, resample_variance_factor(shifts) for
+        aligned frames (default 1: frames used as recorded).
+
+    Returns
+    -------
+    dict: E (4, h, w) float32, DN per second above black; var (4, h, w) float32, (DN/s)^2;
+    ok (h, w) bool; longest (h, w) int16, index of the longest frame with weight > 0 (-1: none);
+    n_used (h, w) int16; weight_share (N,) each frame's share of the total weight on green.
+    """
+    t = frames["exposure_s"].to_numpy(float)
+    b = np.asarray(black, np.float32).reshape(4, 1, 1)
+    h, w = aligned.shape[2:]
+    tapers = [merge_taper(f, black, levels, c, taper_from) for f, c in zip(aligned, clipped)]
+
+    def accumulate(weight_of):
+        num = np.zeros((4, h, w), np.float64)
+        den = np.zeros((4, h, w), np.float64)
+        for j, f in enumerate(aligned):
+            z = f.astype(np.float32) - b
+            wj = weight_of(j, z)
+            num += wj * z
+            den += wj * t[j]
+        return num, den
+
+    num, den = accumulate(lambda j, z: tapers[j][None])
+    fallback = (aligned[0].astype(np.float32) - b) / t[0]
+    E0 = np.where(den > 0, num / np.maximum(den, 1e-300), fallback)
+    read2 = (K * read_e) ** 2 + 1 / 12
+    scale = np.ones(len(t)) if var_scale is None else np.asarray(var_scale, float)
+
+    def frame_var(j):
+        return scale[j] * (K * np.clip(E0, 0, None) * t[j] + read2)
+
+    if method == "inverse_variance":
+        weight = lambda j, z: tapers[j][None] * t[j] / frame_var(j)
+    elif method == "notebook":
+        weight = lambda j, z: tapers[j][None] * np.ones((4, 1, 1))
+    else:
+        raise ValueError(f"unknown merge method {method!r}")
+    num, den = accumulate(weight)
+    var_num = np.zeros((4, h, w), np.float64)
+    longest = np.full((h, w), -1, np.int16)
+    n_used = np.zeros((h, w), np.int16)
+    share = np.zeros(len(t))
+    for j in range(len(t)):
+        wj = weight(j, None) * np.ones((4, 1, 1))
+        var_num += wj ** 2 * frame_var(j)
+        used = tapers[j] > 0
+        longest[used] = j
+        n_used += used
+        share[j] = float((wj[1] * t[j]).sum())
+    ok = den[1] > 0
+    E = np.where(den > 0, num / np.maximum(den, 1e-300), fallback).astype(np.float32)
+    var = np.where(den > 0, var_num / np.maximum(den, 1e-300) ** 2, np.nan).astype(np.float32)
+    return dict(E=E, var=var, ok=ok, longest=longest, n_used=n_used, weight_share=share / max(share.sum(), 1e-300))
+
+
+def frame_consistency(aligned, frames, black, levels, merged, clipped, K, read_e, taper_from=MERGE_TAPER_FROM,
+                      var_scale=None):
+    """How far each frame departs from the merge, in units of its own noise (green planes).
+
+    chi = (z_j - Ê Δt_j) / sqrt(var_j) on the blocks where frame j is used (taper 1, at least
+    DIM_ELECTRONS), var_j = var_scale_j (K Ê Δt_j + (K read_e)^2 + 1/12). For a frame that agrees with the
+    merge up to noise, RMS chi is about 1 (a little less, because Ê includes frame j itself).
+    Misalignment shows as large chi at edges, motion as large chi on the moving object, and a
+    frame that reads low or high (exposure-time error, the green pull-down near saturation) as
+    a mean chi away from 0. On a simulated bracket, a frame made to read 5% high had mean chi 0.95
+    and RMS 1.61, against |mean| <= 0.30 and RMS <= 1.09 for the others. The frame carrying most
+    of the light reads RMS well under 1 (0.68 there), because the merge is mostly that frame.
+
+    Returns
+    -------
+    DataFrame, one row per frame: file, exposure_s, n_blocks, mean_chi, rms_chi, p99_abs_chi.
+    """
+    t = frames["exposure_s"].to_numpy(float)
+    scale = np.ones(len(t)) if var_scale is None else np.asarray(var_scale, float)
+    rows = []
+    for j, f in enumerate(aligned):
+        use = (merge_taper(f, black, levels, clipped[j], taper_from) >= 1) & merged["ok"]
+        use &= electrons_per_pixel(f, black, K) >= DIM_ELECTRONS
+        chis = []
+        for c in (1, 2):
+            pred = merged["E"][c] * t[j]
+            z = f[c].astype(np.float32) - black[c]
+            sd = np.sqrt(scale[j] * (K * np.clip(pred, 0, None) + (K * read_e) ** 2 + 1 / 12))
+            chis.append(((z - pred) / sd)[use])
+        chi = np.concatenate(chis)
+        rows.append(dict(file=frames["file"].iloc[j], exposure_s=t[j], n_blocks=int(use.sum()),
+                         mean_chi=float(chi.mean()) if chi.size else np.nan,
+                         rms_chi=float(np.sqrt((chi ** 2).mean())) if chi.size else np.nan,
+                         p99_abs_chi=float(np.percentile(np.abs(chi), 99)) if chi.size else np.nan))
+    return pd.DataFrame(rows)
+
+
+def radiance_rgb(E_planes, wb_gains, A, demosaic="bilinear"):
+    """The merged Bayer planes as one linear sRGB radiance image (no clipping, no tone curve).
+
+    White balance gains on the planes (no cap: an HDR value is not clipped at 1), demosaic, then
+    the camera -> linear sRGB matrix A (Project 1 color step), via Project 2's ISP functions
+    (isp.wb_gains4, demosaic_planes, color_correct). Bilinear demosaicing by default: it is a
+    positive combination of neighbors, so a 10^4:1 edge at a bulb cannot overshoot below 0, as
+    MHC's gradient correction does. Negative values from the matrix (out-of-gamut colors) are
+    set to 0.
+
+    Returns
+    -------
+    float32 (2h, 2w, 3), linear sRGB, in DN per second (green scale).
+    """
+    rgb = isp.demosaic_planes(np.asarray(E_planes, np.float32) * isp.wb_gains4(wb_gains), demosaic)
+    return np.clip(isp.color_correct(rgb, A), 0, None).astype(np.float32)

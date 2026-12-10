@@ -21,6 +21,7 @@ holds what was decided, what was verified and what I am still unsure about.
 - Claude Opus 5.5 (Anthropic, Claude Code): redesigned the focus check, tested five sharpness metrics on simulated brackets (four failed; Part 1, failure modes 4–7), added the ceiling table and the bracket linearity step (patch 006).
 - Claude Opus 5.5 (Anthropic, Claude Code): read the patch 006 run (green clipping spread, focus-ratio lean, flat-white curvature), added crop-location figures and split the linearity figure (patch 007).
 - Claude Opus 5.5 (Anthropic, Claude Code): wrote the bracket alignment (patch 014), and switched the main estimator to plain cross-correlation after comparing it with phase correlation on simulated brackets.
+- Claude Opus 5.5 (Anthropic, Claude Code): wrote the color radiance map (patch 015), including the inverse-variance merge and the resampling-aware noise model, both checked by Monte Carlo on the course sensor model.
 - *(add tools and what they did for later parts)*
 
 **Credit.** Course material and code adapted from Professor James McNames' EE 513 notebooks and `psu_imaging.py` are credited in the source files where used.
@@ -641,7 +642,23 @@ frames are mostly noise and the long ones mostly clipped.
 - The common-range images are identical outside the range and equal inside it, on hand-built frames.
 - Residual RMS after undoing the shift is no larger than before in at least 80% of pairs.
 
-**Results:** *(waiting on the real run)*
+**Results** (`misc/proj3_align_output.txt`, ISO 200 bracket, reference 1/4 s)
+- **The tripod moved**, up to 1.84 plane px (3.68 sensor px) at 1/10000 s, against an expected
+  chain error of ±0.17 px there. It moved in three steps rather than a drift:
+  - 1/1000 → 1/500 s: dx +0.56
+  - 1/500 → 1/250 s: dx +0.66
+  - 1/125 → 1/60 s: dy −0.97
+
+  The steps fall where the shutter time was changed on screen; the assignment warns that touching
+  the screen moves the phone.
+- **Phase correlation agrees** within 0.02–0.19 px per pair. The worst is 1/1000 → 1/500 s, one of
+  the steps.
+- **Rotation** is at most 0.030° per pair, under the 0.07° the estimator reads on unrotated
+  simulated pairs, so no rotation is measurable; translation alone is undone.
+- **Residual** before → after: it drops on the pairs with real steps (1/125 → 1/60 s: 0.046 →
+  0.022). The longest pairs stay high (1/15 → 1/8 s: 0.055 → 0.055; 1/2 → 1 s: 0.081 → 0.074).
+  A shift does not reduce it, so it is a brightness mismatch, not misregistration; most likely
+  the green pull-down near saturation (Q22).
 
 **Open questions**
 - The chain's error at the short end: the shortest frames show only the bulbs, so their pairs
@@ -654,14 +671,80 @@ cross_correlation_shift, rotation_from_quadrants, bracket_shifts, alignment_refe
 `my_library/hdr_figures.py :: plot_alignment`; Project 2 `burst.estimate_shift`,
 `alignment_residuals`, `undo_shift`.
 
-## Part 3: Weighted merge to a radiance map
+## Part 3: Weighted merge to a radiance map (critical path 6, patch 015)
 
-*(fill in)*
+**Decided**
+- **Align, then rebuild the clip masks.** Each frame's shift (Part 2) is undone on all four Bayer
+  planes, bilinear, kept as uint16 (`hdr.align_planes`). The ladder clip masks are rebuilt on the
+  aligned frames, since they assume frames match pixel for pixel. Every resampled frame's mask is
+  dilated 1 px, because bilinear blends a clipped value into its neighbors
+  (`hdr.aligned_clipped_masks`).
+- **Estimator:** Ê = Σ w_j z_j / Σ w_j Δt_j per Bayer plane (Prof. McNames, Lecture 14 and notebook
+  A), with **inverse-variance weights**, w_j = taper_j Δt_j / var_j. This is the
+  minimum-variance combination of the per-frame estimates z_j / Δt_j. Under pure shot noise it
+  reduces to notebook A's Σz / ΣΔt; with read noise it discounts short frames in the dark.
+  - **Two passes:** var_j = K Ê0 Δt_j + (K read)² + 1/12, with Ê0 from a first, notebook-weighted
+    pass. Taking var_j from each frame's own noisy value would correlate weights with noise and
+    bias Ê low.
+- **The same weights for all four planes** of a block (Q5), so frames cannot shift the color.
+- **Taper:** weight 1 up to 0.9 of the span, linear to 0 at the clip threshold (0.99), 0 where
+  clipped. This limits the green pull-down near saturation (Q22) and the ladder's misses (about
+  2% low), which notebook A's 0-or-1 weights would count in full.
+- **Resampling-aware noise.** A frame shifted by fractional (fx, fy) has its per-pixel variance
+  scaled by ((1−fx)² + fx²)((1−fy)² + fy²) (`hdr.resample_variance_factor`), in both the weights
+  and the predicted noise.
+- **Where every frame clips:** the shortest frame's z / Δt, a lower bound, flagged (notebook A).
+- **Predicted noise:** var(Ê) = Σ w_j² var_j / (Σ w_j Δt_j)², per plane pixel, kept for item 7.
+- **Colour** (`hdr.radiance_rgb`): Project 2's ISP functions, in this order:
+  - white balance gains on the planes, with no cap, since an HDR value is not clipped at 1;
+  - bilinear demosaic;
+  - the camera → linear sRGB matrix, with negatives set to 0.
 
-- **Decided / Rejected:** weighting scheme, how clipped and dark pixels are handled, black level source (declared 528, dark-frame measured, or Part 0 estimate).
-- **Verification:** merged radiance vs tripod many-frame average; propagated PTC noise model vs measured noise.
-- **Open questions:**
-- **Code:**
+  Project 1's `led` calibration is used (tracker Q24). The result is saved as `radiance.hdr`
+  (Radiance RGBE, linear sRGB) and the planes as `radiance_planes.npy` (DN per second above
+  black).
+- **Black level:** Project 2's dark frames at ISO 200, per channel, as in every step.
+
+**Rejected**
+- **Notebook A's Σz / ΣΔt as the main merge.** It adds the read noise of every short frame for
+  almost no light. On a simulated full-size bracket, the darkest quarter's median noise was:
+  24.8% for Σz / ΣΔt, 27.7% for the best single frame, 20.1% for the inverse-variance merge.
+  Kept as a comparison column in check 6b.
+- **MHC demosaicing for the radiance image.** Its gradient correction overshoots at 10⁴:1 edges
+  (bulbs) and can go negative; bilinear is a positive combination of neighbors.
+- **Ignoring resampling in the noise model.** Without it, frames read RMS chi 0.53–0.87 instead
+  of about 1 on a simulated bracket with sub-pixel shifts, which hides real inconsistencies.
+
+**Verification** (`tests/test_hdr.py`)
+- Monte Carlo on the course sensor model: 120 brackets of 14 frames, six light levels over five
+  decades.
+  - Predicted sd within 10% of measured at every level, for both weightings; the exploration run
+    of 300 brackets gave 1–2%.
+  - Unbiased within 3 standard errors plus 0.2%. The darkest level, at SNR about 1.5, reads +1.8%
+    with inverse-variance weights.
+  - In the darkest column the inverse-variance sd is under 0.7× the notebook's (66% vs. 122%
+    relative); in bright columns the two are equal.
+- Consistency check: frames that agree read RMS chi 0.85–1.09 and |mean| ≤ 0.30. A frame made to
+  read 5% high reads mean chi 0.95 and RMS 1.61.
+- The resampling factor matches the variance of bilinear-shifted white noise within 3%.
+- Known shift undone (bilinear vs. cubic truth, mean error < 4 DN); masks grow on resampled frames
+  only; taper values; neutral gray stays neutral and no negatives at a 10⁵ bulb; `.hdr` round
+  trip within 1%.
+- Full-size dry run, simulated, 15 frames of 1512 × 2016 planes: about 30 s and 2.9 GB peak.
+  Resampled frames read RMS chi 0.99–1.07.
+
+**Results:** *(waiting on the real run)*
+
+**Open questions**
+- Which lighting calibration renders the scene right (tracker Q24).
+- Whether the long frames read high or low against the merge on real data (check 6a): the
+  alignment residual suggests the green pull-down.
+
+**Code:** `project3.py :: run_merge`; `my_library/hdr.py :: align_planes, resample_variance_factor,
+aligned_clipped_masks, merge_taper, merge_radiance, frame_consistency, radiance_rgb`;
+`my_library/hdr_figures.py :: plot_radiance`; Project 2 `burst.undo_shift`, `isp.wb_gains4`,
+`demosaic_planes`, `color_correct`; `calibration.white_balance_gains`, `color_matrix`,
+`camera_to_srgb`.
 
 ## Part 4: Tone mapping (global and local)
 
@@ -734,7 +817,9 @@ done yet.
 | ✅ | measured | Bulb probe and focus after the clip and ρ fixes | Previous run | Probe on the bulb; its green falls 4095 → 4018 DN as exposure grows (Q17); focus 0.92–1.48, one pair flagged, no focus-slip pattern | Part 1 |
 | ✅ | tested | Clipping from the whole bracket (ladder) | `psu` bracket with a 77 DN pull-down of saturated pixels in the long frames; truth L t >= 1 | All blocks >= 5% past saturation caught (direct mask: < 5%); 0.4% false at 90-97%; monotone; warm pixels not clipped; 2 px growth covers a 1 px shift; hot pixel not grown | `tests/test_hdr.py` |
 | ✅ | tested | Bracket alignment: known sub-pixel shifts and a rotation on simulated brackets | `psu` brackets with known shifts; Project 2 phase correlation | Within 0.2 px per frame, RMS < 0.07 px; cross-correlation beats phase correlation; 0.3° rotation detected | Part 2 |
-| ⬜ | measured | Alignment of the real ISO 200 bracket | Phase correlation; residual before and after | | Part 2 |
+| ✅ | measured | Alignment of the real ISO 200 bracket | Phase correlation; residual before and after | Up to 1.84 plane px, in three steps; phase correlation within 0.19 px; rotation ≤ 0.030° (below the floor) | Part 2 |
+| ✅ | tested | Merge: bias, predicted noise, inverse-variance gain, consistency check, resampling factor | Monte Carlo on `psu`; bilinear-shifted white noise | Predicted sd within 10%; unbiased; dark sd < 0.7× notebook; a 5%-high frame stands out | Part 3 |
+| ⬜ | measured | Merge of the real ISO 200 bracket: frame consistency, noise by band | Each frame vs. the merge; the reference burst (item 7) | | Part 3 |
 | ⬜ | planned | Laplacian pyramid rebuild | Exact to float rounding | | `tests/test_hdr.py` |
 | ⬜ | planned | Radiance merge | Synthetic bracket with known E | | `tests/test_hdr.py` |
 | ⬜ | planned | Merged noise propagation | Monte Carlo over simulated brackets | | `tests/test_hdr.py` |

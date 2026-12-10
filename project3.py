@@ -5,6 +5,7 @@
     uv run python project3.py --linearity    # only: linearity on the sill and flat white
     uv run python project3.py --crops        # only: where each crop is, to adjust them
     uv run python project3.py --align        # only: align the bracket (shifts, rotation)
+    uv run python project3.py --merge        # align, then merge into the radiance map
     uv run python project3.py --help         # all options
 
 Layout follows EE513_Project1/project1.py and EE513_Project2/project2.py: defaults are named
@@ -22,6 +23,8 @@ Steps:
                adjust the crop constants below.
     align      Shift of every frame relative to a reference frame, by chaining one-stop neighbors
                (critical path 5), with a phase-correlation cross-check and a rotation check.
+    merge      Undo the shifts, rebuild the clip masks on the aligned frames, and merge into a
+               color radiance map with its predicted noise (critical path 6).
 
 [Assignment] = Professor James McNames, "Project 3: An Applied Imaging System," EE 513,
 Portland State University, Fall 2026 (Canvas). HDR methods follow his Lecture 14 notebooks
@@ -32,6 +35,7 @@ import argparse
 import sys
 from pathlib import Path
 
+import cv2
 import numpy as np
 import pandas as pd
 from scipy.stats import spearmanr
@@ -504,7 +508,111 @@ def run_align(args, state):
     return dict(shifts=shifts, align_ref=ref, align_pairs=pairs)
 
 
-PARTS = {"bracket": run_bracket, "linearity": run_linearity, "crops": run_crops, "align": run_align}
+# White balance and color matrix: Project 1's per-lighting calibration (calibration.white_balance_gains,
+# color_matrix). The bracket is lit by tree lights and an outdoor porch light (tracker Q24).
+HDR_LIGHTING = "led"
+MERGE_METHOD = "inverse_variance"
+
+
+def run_merge(args, state):
+    """Critical-path item 6: undo the shifts, rebuild the clip masks, merge into a color radiance map.
+
+    Runs --align first if it has not run. Undo each frame's shift on all four planes
+    (hdr.align_planes; each frame's noise variance scaled by hdr.resample_variance_factor), rebuild the ladder clip masks on the aligned frames (grown 1 px:
+    hdr.aligned_clipped_masks), merge per Bayer plane with one set of weights
+    (hdr.merge_radiance; the notebook weighting is run too, for comparison), check each frame
+    against the merge (hdr.frame_consistency), and render linear sRGB (hdr.radiance_rgb).
+
+    Writes to <output>/merge/: radiance.hdr (linear sRGB, Radiance RGBE), radiance_planes.npy
+    (float32 (4, h, w), DN per second above black), radiance.png, merge_frames.csv,
+    merge_noise.csv, merge_noise.txt (LaTeX).
+    """
+    if "shifts" not in state:
+        state.update(run_align(args, state))
+    out = args.output / "merge"
+    out.mkdir(parents=True, exist_ok=True)
+    st = state
+    planes, frames, black, levels, K, read_e = (st[k] for k in ("planes", "frames", "black", "levels", "K", "read_e"))
+    aligned = hdr.align_planes(planes, st["shifts"])
+    clipped = hdr.aligned_clipped_masks(aligned, frames, levels, black, K, read_e, st["shifts"])
+    vscale = hdr.resample_variance_factor(st["shifts"])
+    merged = hdr.merge_radiance(aligned, frames, black, levels, clipped, K, read_e, method=MERGE_METHOD,
+                                var_scale=vscale)
+    plain = hdr.merge_radiance(aligned, frames, black, levels, clipped, K, read_e, method="notebook",
+                               var_scale=vscale)
+    consistency = hdr.frame_consistency(aligned, frames, black, levels, merged, clipped, K, read_e,
+                                        var_scale=vscale)
+
+    g = (merged["E"][1] + merged["E"][2]) / 2
+    ok = merged["ok"] & (g > 0)
+    lo, hi = np.percentile(g[ok], [0.1, 99.9])
+    report.banner("CHECK", "6a", "radiance map: range, and where it comes from")
+    report.say(f"Ê (mean green) spans {np.log2(hi / lo):.1f} stops between its 0.1 and 99.9 percentiles: "
+               f"{lo / K:,.0f} to {hi / K:,.0f} electrons per second per pixel (K = {K:.4f} DN/e-). "
+               f"Clipped in every frame: {100 * (~merged['ok']).mean():.3f}% of blocks (shortest frame used, "
+               f"a lower bound). Weights: {MERGE_METHOD.replace('_', ' ')}; clip masks rebuilt on the aligned "
+               "frames and grown 1 px.", indent=2, hang=4)
+    report.table(["frame", "shutter", "share of light", "longest used at", "mean chi", "RMS chi", "99% |chi|"],
+                 [[r.file, hfig.shutter_label(r.exposure_s), f"{100 * s:.1f}%",
+                   f"{100 * (merged['longest'] == j).mean():.1f}%", fmt(r.mean_chi, 2), fmt(r.rms_chi, 2),
+                   fmt(r.p99_abs_chi, 1)]
+                  for j, (r, s) in enumerate(zip(consistency.itertuples(), merged["weight_share"]))])
+    report.say("share of light: the frame's share of sum w dt on green. longest used at: blocks where it is "
+               "the longest unclipped exposure. chi: (frame - merge) / the frame's predicted noise on the "
+               "blocks it fully counts in; a frame that agrees has mean about 0 and RMS about 1. A mean "
+               "away from 0 = the frame reads high or low; a large 99% |chi| = edges that do not line up "
+               "(misalignment) or something that moved.", indent=2, hang=4)
+
+    # noise by brightness band: merged (both weightings) vs. the best single frame
+    rel = np.sqrt(merged["var"][1]) / np.where(merged["E"][1] > 0, merged["E"][1], np.nan)
+    rel_nb = np.sqrt(plain["var"][1]) / np.where(plain["E"][1] > 0, plain["E"][1], np.nan)
+    j = np.clip(merged["longest"], 0, None)
+    z_best = np.take_along_axis(aligned[:, 1], j[None], 0)[0].astype(np.float32) - black[1]
+    rel_single = np.sqrt(K * np.clip(z_best, 0, None) + (K * read_e) ** 2 + 1 / 12) / np.clip(z_best, 1e-6, None)
+    edges = np.percentile(np.log2(g[ok]), [0, 25, 50, 75, 99, 100])
+    names = ["darkest 25%", "25-50%", "50-75%", "75-99%", "brightest 1%"]
+    band = np.digitize(np.log2(np.where(ok, g, lo)), edges[1:-1])
+    rows, noise_rows = [], []
+    for b, name in enumerate(names):
+        m = ok & (band == b) & (merged["longest"] >= 0) & np.isfinite(rel) & np.isfinite(rel_nb)
+        r = dict(band=name, e_per_s=float(np.median(g[m]) / K), n_used=float(np.median(merged["n_used"][m])),
+                 merged_pct=100 * float(np.median(rel[m])), notebook_pct=100 * float(np.median(rel_nb[m])),
+                 single_pct=100 * float(np.median(rel_single[m])))
+        noise_rows.append(r)
+        rows.append([name, f"{r['e_per_s']:,.0f}", f"{r['n_used']:.0f}", f"{r['merged_pct']:.2f}",
+                     f"{r['notebook_pct']:.2f}", f"{r['single_pct']:.2f}"])
+    report.banner("CHECK", "6b", "predicted noise (sd / Ê, median %) by brightness band, green")
+    report.table(["band", "e- per s", "frames", "merged", "notebook", "best frame"], rows)
+    report.say("merged: inverse-variance weights; notebook: sum z / sum dt (notebook A); best frame: the "
+               "longest unclipped exposure alone. Predicted from the photon transfer model (K, read noise) "
+               "per plane pixel; measured against a reference in critical path 7.", indent=2, hang=4)
+
+    gains = cal.white_balance_gains(HDR_LIGHTING)[0]
+    A = cal.camera_to_srgb(cal.color_matrix(HDR_LIGHTING)[0])
+    rgb = hdr.radiance_rgb(merged["E"], gains, A)
+    np.save(out / "radiance_planes.npy", merged["E"])
+    cv2.imwrite(str(out / "radiance.hdr"), np.ascontiguousarray(rgb[..., ::-1]))
+    consistency.assign(weight_share=merged["weight_share"]).to_csv(out / "merge_frames.csv", index=False)
+    noise = pd.DataFrame(noise_rows)
+    noise.to_csv(out / "merge_noise.csv", index=False)
+    lf.generate_table(
+        [noise["band"].tolist(), [f"{x:,.0f}" for x in noise["e_per_s"]], [f"{x:.0f}" for x in noise["n_used"]],
+         [f"{x:.2f}" for x in noise["merged_pct"]], [f"{x:.2f}" for x in noise["notebook_pct"]],
+         [f"{x:.2f}" for x in noise["single_pct"]]],
+        ["Brightness band", "e$^-$/s per pixel", "Frames", "Merged (\\%)", "Notebook (\\%)", "Best frame (\\%)"],
+        caption=f"Predicted noise (sd / $\\hat E$, median per band, green) of the ISO {st['iso']} radiance map: "
+                "inverse-variance merge, notebook A's $\\sum z / \\sum \\Delta t$, and the longest unclipped "
+                "exposure alone. From the photon transfer model; measured in Section 7.",
+        output_path=out / "merge_noise.txt", VERBOSE=False, align="lrrrrr", label="tab:merge_noise")
+    hfig.plot_radiance(merged, rgb, frames, out / "radiance.png", show=args.show)
+    report.say(f"Wrote {report.rel(out)}/: radiance.hdr (linear sRGB, {rgb.shape[1]} x {rgb.shape[0]}, "
+               f"lighting '{HDR_LIGHTING}'), radiance_planes.npy, radiance.png, merge_frames.csv, merge_noise.csv, "
+               "merge_noise.txt", indent=2, hang=4)
+    return dict(aligned=aligned, clipped_aligned=clipped, merged=merged, rgb=rgb, consistency=consistency)
+
+
+PARTS = {"bracket": run_bracket, "linearity": run_linearity, "crops": run_crops, "align": run_align,
+         "merge": run_merge}
 
 
 def build_parser():
@@ -517,6 +625,8 @@ def build_parser():
                        help="signal vs. exposure time on the sill and flat white patches")
     steps.add_argument("--align", action="store_true",
                        help="shift of every frame vs. a reference frame (critical path 5)")
+    steps.add_argument("--merge", action="store_true",
+                       help="align, then merge into a color radiance map (critical path 6)")
     steps.add_argument("--crops", action="store_true",
                        help="draw where each crop is, and each crop, to adjust the crop constants")
     p.add_argument("--bracket-dir", type=Path, default=DEFAULT_BRACKET,

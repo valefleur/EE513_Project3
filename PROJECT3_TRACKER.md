@@ -17,7 +17,7 @@ grade or the write-up) · **ambitious** (the 3 ambition points; one solid item i
 
 ---
 
-## Where things stand (Thu Dec 10, 12:30 am)
+## Where things stand (Thu Dec 10, 2:30 am)
 
 **Done**
 
@@ -36,6 +36,13 @@ grade or the write-up) · **ambitious** (the 3 ambition points; one solid item i
     parametric bootstrap-t CIs (patch 010); intercepts to 0.001 DN (patch 011).
 - All of it run on `Bracket_Dark_ISO200` (`misc/proj3_bracket_linearity_output.txt`,
   `misc/neighbor_correlation_output.txt`). 256 tests pass, warnings as errors.
+- Clipping from the whole bracket, the exposure ladder (patch 013).
+- **[[Burst alignment|Alignment]]** (patch 014), **run** (`misc/proj3_align_output.txt`): the
+  tripod moved up to 1.84 plane px (3.7 sensor px), in steps when the shutter time was changed;
+  rotation under the detection floor.
+- **Color [[Radiance map|radiance map]]** (patch 015, waiting on a run): align, rebuild the clip
+  masks, inverse-variance merge, per-frame consistency check, `radiance.hdr`. 274 tests pass,
+  warnings as errors.
 
 **What the real bracket showed** (details in DECISIONS.md, Parts 0, 1 and 1b)
 
@@ -61,14 +68,27 @@ grade or the write-up) · **ambitious** (the 3 ambition points; one solid item i
   per frame. Sill left G1 scatters 2x more than G2, which drift cannot do (Q23).
 - [[Focus check]]: ratios 0.92–1.48, one pair flagged (1/1000→1/500 s, 1.48) without the
   focus-slip pattern; 12 of 14 still read above 1 (Q20).
+- **The tripod moved** (check 5b): up to 1.84 plane px (3.7 sensor px), ten times the chain's
+  expected error (±0.17 px). It moved in three steps: 1/1000→1/500 s dx +0.56, 1/500→1/250 s
+  dx +0.66, 1/125→1/60 s dy −0.97. That looks like the phone being nudged when the shutter time
+  was changed on screen. Plain cross-correlation and phase correlation agree within 0.02–0.19 px.
+  Rotation reads at most 0.030°, under the 0.07° the estimator reads on unrotated simulated
+  pairs, so translation alone is undone. Long-exposure pairs keep a residual that a shift does
+  not reduce (0.055 at 1/15→1/8 s, 0.074 at 1/2→1 s): a brightness mismatch, probably the green
+  pull-down (Q22), not misalignment.
 
 **Next**
 
-- **You:** apply patch 014 and run `uv run python project3.py --align`. Look at `alignment.png`:
-  are the shifts outside the grey band (real motion), and is any pair's rotation away from 0?
-  Optionally run `--align --bracket-dir images/iPhone16/Lightroom/Project3/Bracket_Dark_ISO400_Handheld`
-  to see a handheld walk (ISO 400 uses the vendor noise profile).
-- **Me:** critical path 6, the color radiance map, using the shifts and rebuilt ladder masks.
+- **You:** apply patch 015 and run `uv run python project3.py --merge` (about 30 s at full size,
+  about 3 GB of memory on a simulated bracket). Look at:
+  - check 6a, each frame's consistency with the merge;
+  - check 6b, noise merged vs. the best frame;
+  - `radiance.png`; and open `radiance.hdr` in an HDR viewer if you have one.
+
+  Answer Q24, the white balance.
+
+- **Me:** critical path 7 (noise and dynamic range: needs the reference burst), then 8–10 (tone
+  maps and the Mertens baseline).
 
 ---
 
@@ -116,8 +136,9 @@ finished and honestly evaluated beats an ambitious one at 60%.
    frame and shows each crop at full resolution, in rough color (`output/project3/crops/`), so the
    constants at the top of `project3.py` can be adjusted (Q18).
 
-5. 🟡 **[[Burst alignment|Alignment]]** (patch 014, waiting on a run). `uv run python project3.py
-   --align` measures each frame's shift relative to a reference frame (the one with the most
+5. ✅ **[[Burst alignment|Alignment]]** (patch 014, run Dec 10: tripod moved up to 3.7 sensor px
+   in steps; rotation under the detection floor). `uv run python project3.py
+--align` measures each frame's shift relative to a reference frame (the one with the most
    blocks neither clipped nor dim).
    - **Chained neighbours:** each frame is aligned to its one-stop neighbour, and the steps are
      summed outward. Frames many stops apart share almost no validly exposed pixels.
@@ -133,12 +154,23 @@ finished and honestly evaluated beats an ambitious one at 60%.
      `alignment_residuals`).
    - **Output:** checks 5a and 5b, `alignment.png` with a caption, `alignment.txt` (LaTeX) and
      CSVs. The shifts stay in memory for the merge.
-6. ⬜ **[[Radiance map]]** in color (Q5): notebook A `merge` (Prof. McNames) on each Bayer plane
-   with the same weights, black level from the dark frames. Undo the shifts from item 5 on all four
-   planes (`burst.undo_shift`) and **rebuild the ladder clip masks on the aligned frames** (they
-   assume pixel-matched frames); set the ladder's `grow` from the measured residual. Plot (notebook A, part 3). The
-   short-exposure [[Mains ripple|trust rule]] from Part 0 is not needed: no mains lamp was on, and
-   the tree lights showed no flicker at 1/10000 s (Q8).
+6. 🟡 **Color [[Radiance map|radiance map]]** (patch 015, waiting on a run). `uv run python project3.py
+--merge` (runs `--align` first):
+   - **Align:** undoes the shifts on all four planes (bilinear, uint16), and rebuilds the ladder
+     clip masks on the aligned frames, grown 1 px on every resampled frame.
+   - **Merge:** per Bayer plane with one set of weights (Q5). Notebook A's Σz / ΣΔt (Prof.
+     McNames) becomes an [[Inverse-variance weighting|inverse-variance]] merge, two-pass, with
+     each frame's variance from the noise model. Weights taper to 0 from 0.9 of the span to the
+     clip threshold (the green pull-down, Q22).
+   - **Noise model:** each frame's variance is scaled by its resampling factor (bilinear makes
+     aligned frames quieter per pixel).
+   - **Checks:** 6a, each frame's chi against the merge (misalignment, motion, a frame reading
+     high or low); 6b, predicted noise merged vs. notebook vs. the best single frame.
+   - **Output:** `radiance.hdr` (linear sRGB, Radiance RGBE), `radiance_planes.npy`, and
+     `radiance.png` (notebook A part 3: Ê on a log scale and the longest exposure used, plus a
+     quick color look and the noise map).
+   - **Colour:** white balance and color matrix from Project 1's `led` calibration (Q24),
+     bilinear demosaic (MHC overshoots at 10⁴:1 edges).
 7. ⬜ **[[Noise propagation]] and [[Dynamic range]]**: single frame from
    `noise_measurement.dynamic_range_table`; merged by propagating the PTC model through the merge.
    SNR ≥ 1 and SNR ≥ 10, with uncertainty. Merged noise vs. the reference burst
@@ -231,37 +263,37 @@ behind. Overhead mains lights off (Q8).
 
 ### Alignment
 
-| Status | Label     | Task                                                                                          | Reuse                                                                 |
-| :----- | :-------- | :-------------------------------------------------------------------------------------------- | :-------------------------------------------------------------------- |
+| Status | Label     | Task                                                                                                                                       | Reuse                                                                        |
+| :----- | :-------- | :----------------------------------------------------------------------------------------------------------------------------------------- | :--------------------------------------------------------------------------- |
 | 🟡     | required  | Align: chained one-stop neighbours on common-range images, plain cross-correlation; shifts vs. the reference (patch 014, waiting on a run) | `hdr.bracket_shifts`, `hdr.common_range_pair`, `hdr.cross_correlation_shift` |
-| 🟡     | required  | Check for rotation: quadrant shifts per pair, and residual before and after | `hdr.rotation_from_quadrants`, `burst.alignment_residuals` |
-| ⬜     | optional  | [[Gaussian pyramid\|Pyramid]] coarse-to-fine alignment (notebook B, part 2), as a cross-check | Notebook B `gaussian_pyramid`, `align`                                |
-| ⬜     | optional  | [[Homography]] alignment for the handheld set if rotation shows up                            | Notebook A `homography`                                               |
-| ⏸      | ambitious | [[Robust merge]] (notebook B, part 4) on a same-exposure handheld burst (G5)                  | Notebook B `robust_merge`                                             |
+| 🟡     | required  | Check for rotation: quadrant shifts per pair, and residual before and after                                                                | `hdr.rotation_from_quadrants`, `burst.alignment_residuals`                   |
+| ⬜     | optional  | [[Gaussian pyramid\|Pyramid]] coarse-to-fine alignment (notebook B, part 2), as a cross-check                                              | Notebook B `gaussian_pyramid`, `align`                                       |
+| ⬜     | optional  | [[Homography]] alignment for the handheld set if rotation shows up                                                                         | Notebook A `homography`                                                      |
+| ⏸      | ambitious | [[Robust merge]] (notebook B, part 4) on a same-exposure handheld burst (G5)                                                               | Notebook B `robust_merge`                                                    |
 
 ### Merge, noise and dynamic range
 
-| Status | Label    | Task                                                                                                                                                                                                                                                                         | Reuse                                                                            |
-| :----- | :------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :------------------------------------------------------------------------------- |
-| 🟡     | required | **Clip rule for green near saturation** (Q17, Q22): patch 013, `hdr.ladder_clipped_masks`: clipping carried up the exposure ladder and predicted from shorter frames, grown 2 px; check 3d. Tested on a simulated pull-down; waiting on the real run | `hdr.ladder_clipped_masks`, `clipped_mask` |
-| ⬜     | required | [[Radiance map]] Ê = Σ z / Σ Δt over unclipped exposures; plot (part 3)                                                                                                                                                                                                      | Notebook A `merge`                                                               |
-| ✅     | required | Trust rule for short exposures under a mains lamp: **not needed** for these brackets (Q8)                                                                                                                                                                                    | DECISIONS.md Part 0                                                              |
-| ⬜     | required | Single-frame [[Dynamic range]] at SNR ≥ 1 and ≥ 10, best frame, with uncertainty                                                                                                                                                                                             | `noise_measurement.dynamic_range_table`, `dynamic_range_at_snr`, `signal_at_snr` |
-| ⬜     | required | Merged noise by [[Noise propagation\|propagating]] shot + read noise through the merge; merged DR at SNR ≥ 1 and ≥ 10                                                                                                                                                        | Notebook A "How much less noise?" cell; `dynamic_range_at_snr`                   |
-| ⬜     | required | Merged noise vs. the many-frame tripod reference, with the reference's residual noise                                                                                                                                                                                        | `burst.half_split_noise_check`, `metrics.psnr_with_uncertainty`                  |
-| ⬜     | optional | [[Inverse-variance weighting\|Inverse-variance weights]] instead of Σz / Σt (they are the same for pure shot noise)                                                                                                                                                          |                                                                                  |
+| Status | Label    | Task                                                                                                                                                                                                                                                 | Reuse                                                                            |
+| :----- | :------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :------------------------------------------------------------------------------- |
+| 🟡     | required | **Clip rule for green near saturation** (Q17, Q22): patch 013, `hdr.ladder_clipped_masks`: clipping carried up the exposure ladder and predicted from shorter frames, grown 2 px; check 3d. Tested on a simulated pull-down; waiting on the real run | `hdr.ladder_clipped_masks`, `clipped_mask`                                       |
+| 🟡     | required | [[Radiance map]]: inverse-variance merge of the aligned bracket, per Bayer plane, with predicted noise; plot (part 3) (patch 015)                                                                                                                    | Notebook A `merge`; `hdr.merge_radiance`                                         |
+| ✅     | required | Trust rule for short exposures under a mains lamp: **not needed** for these brackets (Q8)                                                                                                                                                            | DECISIONS.md Part 0                                                              |
+| ⬜     | required | Single-frame [[Dynamic range]] at SNR ≥ 1 and ≥ 10, best frame, with uncertainty                                                                                                                                                                     | `noise_measurement.dynamic_range_table`, `dynamic_range_at_snr`, `signal_at_snr` |
+| ⬜     | required | Merged noise by [[Noise propagation\|propagating]] shot + read noise through the merge; merged DR at SNR ≥ 1 and ≥ 10                                                                                                                                | Notebook A "How much less noise?" cell; `dynamic_range_at_snr`                   |
+| ⬜     | required | Merged noise vs. the many-frame tripod reference, with the reference's residual noise                                                                                                                                                                | `burst.half_split_noise_check`, `metrics.psnr_with_uncertainty`                  |
+| ✅     | optional | [[Inverse-variance weighting\|Inverse-variance weights]]: done (patch 015). In the dark they beat Σz / ΣΔt, which is noisier there than the best single frame (simulated)                                                                            | `hdr.merge_radiance(method="inverse_variance")`                                  |
 
 ### Tone mapping and baselines
 
-| Status | Label     | Task                                                                                                                             | Reuse                                                                 |
-| :----- | :-------- | :------------------------------------------------------------------------------------------------------------------------------- | :-------------------------------------------------------------------- |
-| ⬜     | required  | Best single frame, tuned single-exposure development (the floor)                                                                 | Project 2 `isp.run_pipeline`, `exposure_for`, `tone_curve`            |
-| ⬜     | required  | [[Global tone mapping\|Global]]: [[Reinhard tone mapping\|Reinhard]], s · exp(mean ln Ê) = 0.18; plot (part 4)                   | Notebook A, part 4                                                    |
-| ⬜     | required  | [[Mertens exposure fusion]] baseline: weights (part 5), pixel by pixel / smoothed / [[Laplacian pyramid\|band by band]] (part 6) | Notebook A `contrast`, `well_exposed`, `fuse`                         |
-| ⬜     | required  | [[Local tone mapping\|Local]]: `fuse` on virtual exposures of Ê (G3)                                                             | the same `fuse`                                                       |
-| ⬜     | required  | Say which tone map I would ship, and why                                                                                         |                                                                       |
-| ⏸      | ambitious | [[Durand bilateral tone mapping\|Durand]]: bilateral base / detail split of log Ê                                                | `cv2.bilateralFilter`                                                 |
-| ⬜     | required  | Color (Q5): merge each Bayer plane with the same weights, then demosaic, WB, CCM                                                 | Project 2 `isp.demosaic_planes`, `white_balance_rgb`, `color_correct` |
+| Status | Label     | Task                                                                                                                                | Reuse                                                                   |
+| :----- | :-------- | :---------------------------------------------------------------------------------------------------------------------------------- | :---------------------------------------------------------------------- |
+| ⬜     | required  | Best single frame, tuned single-exposure development (the floor)                                                                    | Project 2 `isp.run_pipeline`, `exposure_for`, `tone_curve`              |
+| ⬜     | required  | [[Global tone mapping\|Global]]: [[Reinhard tone mapping\|Reinhard]], s · exp(mean ln Ê) = 0.18; plot (part 4)                      | Notebook A, part 4                                                      |
+| ⬜     | required  | [[Mertens exposure fusion]] baseline: weights (part 5), pixel by pixel / smoothed / [[Laplacian pyramid\|band by band]] (part 6)    | Notebook A `contrast`, `well_exposed`, `fuse`                           |
+| ⬜     | required  | [[Local tone mapping\|Local]]: `fuse` on virtual exposures of Ê (G3)                                                                | the same `fuse`                                                         |
+| ⬜     | required  | Say which tone map I would ship, and why                                                                                            |                                                                         |
+| ⏸      | ambitious | [[Durand bilateral tone mapping\|Durand]]: bilateral base / detail split of log Ê                                                   | `cv2.bilateralFilter`                                                   |
+| 🟡     | required  | Color (Q5): merge each Bayer plane with the same weights, then WB, bilinear demosaic, CCM; `radiance.hdr` (patch 015; lighting Q24) | `hdr.radiance_rgb`; `isp.wb_gains4`, `demosaic_planes`, `color_correct` |
 
 ### Evaluation, speed, failures
 
@@ -289,7 +321,7 @@ behind. Overhead mains lights off (Q8).
 | Status | Label    | Task                                                                                                                                                                                                                                                                                                  |
 | :----- | :------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | ➡️     | optional | Green's clip level (Q17): moved to required (Merge section, Q22) after the Dec 10 run showed the bulb's green falling below the clip threshold. Still for winter break: why green spreads over the top few DN, and whether its 7–12 near-ceiling pixels at 1/10000 s match Project 2's hot-pixel list |
-| ⬜     | optional | Sill left G1 vs. G2 frame-to-frame scatter (Q23): G1's error from k t is more negative at the long end. Look for a warm or defective pixel, or a soft knee under the 0.9 cutoff |
+| ⬜     | optional | Sill left G1 vs. G2 frame-to-frame scatter (Q23): G1's error from k t is more negative at the long end. Look for a warm or defective pixel, or a soft knee under the 0.9 cutoff                                                                                                                       |
 | ⬜     | optional | A second focus window on the porch (Q14 answer), if the ornament crop alone is not convincing                                                                                                                                                                                                         |
 
 ---
@@ -298,22 +330,22 @@ behind. Overhead mains lights off (Q8).
 
 Each new core function gets a test against something independent. Record results in DECISIONS.md.
 
-| Function                        | Compared against                                                                                                                                                      |
-| :------------------------------ | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `laplacian_pyramid`/`collapse`  | Exact rebuild to float rounding (notebook A, part 1)                                                                                                                  |
-| `merge`                         | Synthetic bracket with known E (notebook A `simulated_bracket` or `psu.simulate_capture`): E recovered within the predicted noise                                     |
-| merged noise propagation        | Monte Carlo over many simulated brackets: predicted vs. measured standard deviation                                                                                   |
-| merged DR                       | Analytic: with no clipping, DR gain = log2(Δt_max / Δt_min) when read noise dominates the dark end                                                                    |
-| Reinhard                        | Closed form: log-average maps to 0.18 / 1.18 before gamma; monotonic                                                                                                  |
-| Mertens `fuse`                  | OpenCV `cv2.createMergeMertens` on the same images (expect close, not equal: different constants)                                                                     |
+| Function                        | Compared against                                                                                                                                                                                                                         |
+| :------------------------------ | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `laplacian_pyramid`/`collapse`  | Exact rebuild to float rounding (notebook A, part 1)                                                                                                                                                                                     |
+| `merge`                         | Synthetic bracket with known E (notebook A `simulated_bracket` or `psu.simulate_capture`): E recovered within the predicted noise                                                                                                        |
+| merged noise propagation        | Monte Carlo over many simulated brackets: predicted vs. measured standard deviation                                                                                                                                                      |
+| merged DR                       | Analytic: with no clipping, DR gain = log2(Δt_max / Δt_min) when read noise dominates the dark end                                                                                                                                       |
+| Reinhard                        | Closed form: log-average maps to 0.18 / 1.18 before gamma; monotonic                                                                                                                                                                     |
+| Mertens `fuse`                  | OpenCV `cv2.createMergeMertens` on the same images (expect close, not equal: different constants)                                                                                                                                        |
 | alignment                       | Known sub-pixel shifts on `psu` brackets (3 scenes): every frame within 0.2 px, RMS under 0.07 px; cross-correlation beats phase correlation; a 0.3° rotation shows in the pairs into and out of the rotated frame (`tests/test_hdr.py`) |
-| focus ratio                     | Course sensor model: equally sharp frames read 0.96–1.00 once edge/noise ≥ 2; a frame blurred by σ = 2 px reads about 3 before and 0.25 after (`test_focus_ratios_*`) |
-| linearity input                 | `linearity_test.py`'s own fits on a `psu` bracket: LINEAR, exponent 1 ± 0.02; the same bracket through a 1/2.2 gamma: NOT LINEAR                                      |
-| clip level                      | Synthetic frame with a known plateau                                                                                                                                  |
-| clip threshold                  | Hand-built frames: a green pixel at 4077 DN counts as clipped (done, patch 008b)                                                                                      |
-| noise correlation sum S, K_true | Sharpened synthetic noise with known Σh²; Poisson electrons through a known K: S, K, read noise within 2% (done, patch 009)                                           |
-| clipping from the whole bracket | `psu` bracket with a 77 DN pull-down of saturated pixels; truth L t >= 1: every block >= 5% past saturation caught (done, patch 013) |
-| weighted linearity fit          | `scipy.optimize.curve_fit` (absolute sigma); simulated patch means; known scatter; CI coverage over 300 simulated brackets (done, patch 010)                          |
+| focus ratio                     | Course sensor model: equally sharp frames read 0.96–1.00 once edge/noise ≥ 2; a frame blurred by σ = 2 px reads about 3 before and 0.25 after (`test_focus_ratios_*`)                                                                    |
+| linearity input                 | `linearity_test.py`'s own fits on a `psu` bracket: LINEAR, exponent 1 ± 0.02; the same bracket through a 1/2.2 gamma: NOT LINEAR                                                                                                         |
+| clip level                      | Synthetic frame with a known plateau                                                                                                                                                                                                     |
+| clip threshold                  | Hand-built frames: a green pixel at 4077 DN counts as clipped (done, patch 008b)                                                                                                                                                         |
+| noise correlation sum S, K_true | Sharpened synthetic noise with known Σh²; Poisson electrons through a known K: S, K, read noise within 2% (done, patch 009)                                                                                                              |
+| clipping from the whole bracket | `psu` bracket with a 77 DN pull-down of saturated pixels; truth L t >= 1: every block >= 5% past saturation caught (done, patch 013)                                                                                                     |
+| weighted linearity fit          | `scipy.optimize.curve_fit` (absolute sigma); simulated patch means; known scatter; CI coverage over 300 simulated brackets (done, patch 010)                                                                                             |
 
 ---
 
@@ -419,6 +451,20 @@ chasing now, or a write-up footnote?
 > push this investigation to winter break.
 
 _Moved to "After the deadline"._
+
+**Q24. White balance and color matrix for the radiance map.** `--merge` uses Project 1's `led`
+calibration (gains and matrix measured on the ColorChecker under LED light). The scene mixes tree
+lights and an outdoor porch light and street light. The choices:
+
+- `led`;
+- `incandesent`;
+- `florescent`;
+- gray world on the merged image, which is not calibrated.
+
+Which looks right in the 1 s frame? It only changes `HDR_LIGHTING` at the top of `project3.py`
+and the colors of `radiance.hdr`; the radiance planes are not affected.
+
+> A:
 
 ---
 
@@ -631,6 +677,13 @@ share of green within 20 DN of that maximum, in the 3a table. Add it?
   delivered images' DR use the per-pixel gain; full well (7,660 vs. 4,520 e⁻) needs the true one.
 - **A saturated green bulb reads lower with more light** (4095 → 4018 DN from 1/2000 s to 1 s), so
   a fixed clip threshold misses it; a clip rule on the exposure ladder does not (Q22).
+- **A tripod bracket still moved 3.7 px**, in three steps where the shutter time was changed on
+  the phone. Measured to about ±0.17 px by chaining one-stop neighbours on images clamped to their
+  common light range, and undone before the merge.
+- **The textbook merge is noisier than one frame in the dark.** Σz / ΣΔt adds every short frame's
+  read noise for almost no light. Weighting each frame by the inverse of its predicted noise fixes
+  it. On a simulated bracket at full size the darkest quarter goes from 24.8% (Σz / ΣΔt) and
+  27.7% (best single frame) to 20.1%.
 - **Focus is checked on every frame, not just the ends**, with a sharpness ratio that subtracts
   the expected noise. The first version compared 4 of 15 frames; four simpler metrics failed on
   simulated data before this one worked (DECISIONS.md, Part 1).
@@ -683,6 +736,12 @@ share of green within 20 DN of that maximum, in the 3a table. Add it?
   on common-range neighbour pairs, chained from a reference; phase correlation kept as the
   cross-check after it erred about twice as much on simulated brackets. 266 tests pass, warnings
   as errors. Waiting on the real-data run.
+- 2026-12-10: Patch 014 run (`misc/proj3_align_output.txt`): tripod moved up to 1.84 plane px
+  in three steps; phase correlation within 0.19 px; rotation ≤ 0.030°.
+- 2026-12-10: Patch 015: color radiance map (critical path 6), `--merge`. Inverse-variance merge
+  of the aligned bracket with resampling-aware noise, clip masks rebuilt on aligned frames,
+  per-frame consistency check, `radiance.hdr`. 274 tests pass, warnings as errors. Waiting on
+  the real-data run.
 
 ## Patch log
 
@@ -703,6 +762,7 @@ from the command line. Earlier patches all came out as `0001-...`.
 | 009  | Noise correlation sum S, K_true, linearity band, G1/G2 focus term                                                                     | `0a4a126`                 |
 | 010  | Weighted linearity fits; parametric bootstrap-t CIs                                                                                   | `19aafd3`                 |
 | 011  | Intercepts to 2 decimals (3 in the run); weighted results recorded                                                                    | `6f6be24` (was `e8ca440`) |
-| 012  | Tracker and DECISIONS.md: Dec 10 runs, patches 008b–011 | folded into `6f6be24` |
-| 013  | Clipping from the whole bracket (Q17, Q22); check 3d | `d5c8c24` |
-| 014  | Bracket alignment (critical path 5): chained cross-correlation, rotation check | this patch |
+| 012  | Tracker and DECISIONS.md: Dec 10 runs, patches 008b–011                                                                               | folded into `6f6be24`     |
+| 013  | Clipping from the whole bracket (Q17, Q22); check 3d                                                                                  | `d5c8c24`                 |
+| 014  | Bracket alignment (critical path 5): chained cross-correlation, rotation check                                                        | `7d01a93`                 |
+| 015  | Color radiance map (critical path 6): inverse-variance merge, consistency check, `radiance.hdr`                                       | this patch                |
