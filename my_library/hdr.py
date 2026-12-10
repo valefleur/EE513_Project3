@@ -16,6 +16,7 @@ Written with help from Claude Opus 5.5 (Anthropic).
 """
 from pathlib import Path
 
+import cv2
 import numpy as np
 import pandas as pd
 
@@ -25,6 +26,8 @@ import my_library.image_metadata as meta
 CLIP_MIN_FRACTION = 1e-3   # notebook A: a plateau holding under 0.1% of the pixels is not clipping
 CLIP_MARGIN_DN = 8         # notebook A: within 8 DN of the clip level counts as clipped
 DIM_ELECTRONS = 10.0       # notebook A: under 10 e- per pixel the SNR is under about 2 (shot + read)
+FOCUS_RATIO_TOL = 1.25     # a sharpness ratio outside [1/1.25, 1.25] flags a pair (focus_ratios)
+FOCUS_MIN_SNR = 0.5        # sharper frame below this edge-to-noise energy: ratio reported as low SNR
 
 
 def load_bracket(paths):
@@ -193,6 +196,26 @@ def conversion_gain(cal, iso, path, black, white):
     return float(profile[0][0]) * (white - black), np.nan, f"DNG NoiseProfile (vendor model), ISO {iso}"
 
 
+def read_noise_e(cal, iso, path, K, black, white):
+    """Read noise in electrons RMS at an ISO: measured if possible, else the DNG NoiseProfile.
+
+    Measured: read_e from the photon transfer row for exactly this ISO (Project 2: 2.87 e- at
+    ISO 200). Otherwise the NoiseProfile's O term (variance at zero signal, as a fraction of the
+    span squared): sigma_DN = sqrt(O) (white - black), divided by K.
+
+    Returns
+    -------
+    float, electrons.
+    """
+    noise = cal.get("noise")
+    if noise is not None and (noise["iso"] == iso).any():
+        return float(noise[noise["iso"] == iso].iloc[0]["read_e"])
+    profile = meta.noise_profile(path)
+    if profile is None:
+        raise ValueError(f"no photon transfer at ISO {iso} and no NoiseProfile in {Path(path).name}")
+    return float(np.sqrt(profile[0][1]) * (white - black) / K)
+
+
 def bracket_summary(planes, frames, levels, black, K):
     """One row per frame: exposure, stops below the longest, fractions clipped and dim, median signal.
 
@@ -216,4 +239,213 @@ def bracket_summary(planes, frames, levels, black, K):
                          stops=float(np.log2(meta_row["exposure_s"] / t_max)), iso=meta_row["iso"],
                          clipped_pct=100.0 * clip.mean(), dim_pct=100.0 * dim.mean(),
                          median_e=float(np.median(e))))
+    return pd.DataFrame(rows)
+
+
+def sensor_to_plane(rect):
+    """Slices into a Bayer plane for a rectangle given in full-frame sensor pixels.
+
+    Crops in the tracker and the To Do are measured on the full landscape image (row, col,
+    height, width). Each Bayer plane has one pixel per 2 x 2 block, so every number halves.
+
+    Parameters
+    ----------
+    rect : (row, col, height, width) in sensor pixels.
+
+    Returns
+    -------
+    (slice, slice) into a plane.
+    """
+    r, c, h, w = (int(v) // 2 for v in rect)
+    return np.s_[r:r + h], np.s_[c:c + w]
+
+
+def ceiling_table(planes, frames, white_level, margin=CLIP_MARGIN_DN, probes=()):
+    """Largest value per frame and Bayer plane, and how many pixels sit within `margin` of white.
+
+    The plateau rule in clip_level needs 0.1% of a plane (about 3000 pixels) on one value, so a
+    single small light that clips is invisible to it. This table shows such lights directly
+    (tracker Q17). `probes` adds the largest green value (G1 or G2) within +/- 8 plane pixels
+    of named points, e.g. one bulb.
+
+    Parameters
+    ----------
+    planes : (N, 4, h, w) DN.  frames : DataFrame from load_bracket.  white_level : DN.
+    probes : sequence of (name, sensor_row, sensor_col).
+
+    Returns
+    -------
+    DataFrame: exposure_s, max_R, max_G1, max_G2, max_B, near_R, near_G1, near_G2, near_B, and
+    one column per probe.
+    """
+    names = list(bu.RGGB_PLANES)
+    rows = []
+    for f, t in zip(planes, frames["exposure_s"]):
+        row = dict(exposure_s=float(t))
+        for c, plane in zip(names, f):
+            row[f"max_{c}"] = int(plane.max())
+            row[f"near_{c}"] = int((plane >= white_level - margin).sum())
+        for name, sr, sc in probes:
+            r, c0 = sr // 2, sc // 2
+            win = f[1:3, max(r - 8, 0):r + 9, max(c0 - 8, 0):c0 + 9]
+            row[name] = int(win.max())
+        rows.append(row)
+    return pd.DataFrame(rows)
+
+
+def bracket_patch_levels(planes, frames, patches, black, levels):
+    """Mean signal of each green plane in each patch, per frame, as linearity_test.py expects.
+
+    Builds the same table as linearity_test.collect_levels, but from a bracket already in memory,
+    so linearity_test.build_curves / analyze_curves / frame_ratios / plot_results apply unchanged.
+    Signal = (DN - black) / (clip level - black), not clipped below 0. Capture order is the
+    file-name order (Part 0: file-name order = capture order).
+
+    Parameters
+    ----------
+    planes : (N, 4, h, w) DN.  frames : DataFrame from load_bracket.
+    patches : sequence of (name, (row, col, height, width)) in sensor pixels.
+    black, levels : (4,) black and clip level per plane, DN.
+
+    Returns
+    -------
+    DataFrame with file, exposure_s, iso, green (0 = G1, 1 = G2), patch (index into patches),
+    patch_name, level, clip_frac (share at or above 0.99), black_dn, saturation_dn, order.
+    """
+    rows = []
+    for f, (_, m) in zip(planes, frames.iterrows()):
+        for green, plane_index in ((0, 1), (1, 2)):
+            span = levels[plane_index] - black[plane_index]
+            for k, (name, rect) in enumerate(patches):
+                patch = (f[plane_index][sensor_to_plane(rect)].astype(np.float64) - black[plane_index]) / span
+                rows.append(dict(file=m["file"], exposure_s=m["exposure_s"], iso=m["iso"], green=green,
+                                 patch=k, patch_name=name, level=float(patch.mean()),
+                                 clip_frac=float((patch >= 0.99).mean()),
+                                 black_dn=float(black[plane_index]), saturation_dn=float(levels[plane_index])))
+    df = pd.DataFrame(rows)
+    rank = {name: i for i, name in enumerate(sorted(df["file"].unique()))}
+    df["order"] = df["file"].map(rank)
+    return df
+
+
+def green_rate(frame_planes, black, t):
+    """Mean of the two green planes above black, divided by exposure time: light in DN per second."""
+    g = (frame_planes[1].astype(np.float64) - black[1] + frame_planes[2] - black[2]) / 2
+    return g / t
+
+
+def gradient_energy(rate, variance, level, weight, mask, rho=0.0):
+    """Weighted mean squared neighbor contrast of an image, and the part noise alone explains.
+
+    For horizontal and vertical neighbor pairs (i, j) both inside `mask`, with difference
+    d = x_i - x_j, the image's own smoothed level m = (level_i + level_j) / 2, the noise variance
+    of the difference V = (var_i + var_j)(1 - rho) and a weight w = (weight_i + weight_j) / 2:
+        G = sum w (d / m)^2 / sum w        N = sum w V / m^2 / sum w
+    E[d^2] = (true d)^2 + V, so G - N estimates the scene's edge contrast: blur lowers it, and
+    noise does not raise it.
+
+    To compare two frames, give each its OWN smoothed `level` (so blur that moves light from a
+    bright core into its surroundings is not mistaken for contrast) and the SAME `weight` (so both
+    are averaged over the same pixels in the same proportions). The weight used by focus_ratios
+    is the pair's mean smoothed level, which under shot noise is the pair's signal-to-noise
+    squared, up to a constant. Four variants failed on synthetic scenes, which is why it is
+    built this way:
+    - Absolute differences let bright smooth lights dominate and hid a blurred texture.
+    - Unweighted contrast let noisy dim pixels bias ratios 10-20% low.
+    - Weights from each frame's own noisy values read the noisier frame up to 25% low.
+    - One shared level for both frames inverted the ratio next to bright lights.
+    rho is the neighbor noise correlation (Part 0: about -0.08 on these files).
+
+    Parameters
+    ----------
+    rate : 2-D image.  variance : 2-D noise variance per pixel of `rate`.
+    level : 2-D smoothed `rate` (positive inside `mask`).  weight : 2-D, non-negative.
+    mask : 2-D bool, pixels allowed.  rho : float, neighbor noise correlation.
+
+    Returns
+    -------
+    (G, N, n_pairs) : float, float, int.
+    """
+    num, noise, total, n = 0.0, 0.0, 0.0, 0
+    for axis in (0, 1):
+        a = [slice(None)] * 2
+        b = [slice(None)] * 2
+        a[axis], b[axis] = slice(1, None), slice(None, -1)
+        a, b = tuple(a), tuple(b)
+        ok = mask[a] & mask[b]
+        m2 = ((level[a][ok] + level[b][ok]) / 2) ** 2
+        w = (weight[a][ok] + weight[b][ok]) / 2
+        num += float((w * (rate[a][ok] - rate[b][ok]) ** 2 / m2).sum())
+        noise += float((w * (variance[a][ok] + variance[b][ok]) * (1 - rho) / m2).sum())
+        total += float(w.sum())
+        n += int(ok.sum())
+    return (num / total, noise / total, n) if n and total > 0 else (np.nan, np.nan, 0)
+
+
+def focus_ratios(planes, frames, black, levels, K, read_e, rect, min_e=DIM_ELECTRONS, rho=0.0, min_pairs=500):
+    """Sharpness of each frame relative to the next longer one, over one fixed window.
+
+    For each adjacent pair (k, k+1) the window's pixels that are at least 2 px from any clipped
+    pixel and hold at least `min_e` electrons in BOTH frames are compared in light per second (DN / Δt), so the same
+    scene structure is measured in both, with the same weights (gradient_energy). min_e is the "dim" threshold, not higher: a higher one
+    keeps only the bright side of each edge, and the edges themselves drop out of the mask (a
+    blurred frame then passed unnoticed in a synthetic test at 100 e-). The noise term below
+    makes dim pixels safe to keep. Each frame's noise variance per pixel comes from the
+    photon transfer model plus quantization, var(DN) = K * signal_DN + (K * read_e)^2 + 1/12,
+    halved for the mean of two green planes and divided by Δt^2. ratio = (G_k - N_k) / (G_k+1 - N_k+1) from
+    gradient_energy (noise-weighted contrast): about 1 if both frames are equally sharp; well below 1 if frame k is
+    blurred (a focus change), well above 1 if frame k+1 is. A frame that alone lost focus shows
+    from both sides: ratio >> 1 for the pair before it and << 1 for the pair after it.
+    On the course sensor model, equally sharp frames read 0.96-1.00 once both frames' edge
+    energy is at least twice their noise, and drift low (to about 0.83) as that falls toward 0.3.
+    A frame blurred by sigma = 2 px read about 3 before it and 0.25 after it.
+    flag: "low SNR" if neither frame's edge energy reaches FOCUS_MIN_SNR times its noise (the
+    ratio then wanders by about 10% on the course sensor model); "check" if the ratio is outside
+    [1/FOCUS_RATIO_TOL, FOCUS_RATIO_TOL]; "ok" otherwise. The gate uses the sharper frame of the
+    pair: blur lowers the blurred frame's own edge energy, so gating on the weaker frame would
+    file the very failure being looked for as "low SNR" (found in a test).
+
+    Parameters
+    ----------
+    planes : (N, 4, h, w) DN, sorted by exposure.  frames : DataFrame from load_bracket.
+    black, levels : (4,) DN.  K : DN per electron.  read_e : read noise, electrons.
+    rect : (row, col, height, width) in sensor pixels.  min_e : electrons per pixel.
+    rho : neighbor noise correlation.  min_pairs : fewer usable neighbor pairs gives NaN.
+
+    Returns
+    -------
+    DataFrame, one row per pair: file_a, t_a, file_b, t_b, n_pairs, snr_a, snr_b (scene gradient
+    energy over noise energy in each frame), ratio (NaN if too few pairs or if either frame's
+    gradients are not above its noise), flag.
+    """
+    sl = sensor_to_plane(rect)
+    t = frames["exposure_s"].to_numpy()
+    rows = []
+    for k in range(len(planes) - 1):
+        f_a, f_b = (planes[j][(slice(None),) + sl] for j in (k, k + 1))
+        rate_a, rate_b = green_rate(f_a, black, t[k]), green_rate(f_b, black, t[k + 1])
+        # Each frame's own level, smoothed 5 x 5 so it carries little of the frame's noise; one
+        # shared weight (the mean level) so both frames are averaged over the same pixels.
+        lev_a, lev_b = cv2.blur(rate_a, (5, 5)), cv2.blur(rate_b, (5, 5))
+        weight = (lev_a + lev_b) / 2
+        # Stay 2 px clear of clipping: the 5 x 5 level would average in capped values there.
+        clipped = (clipped_mask(f_a, levels) | clipped_mask(f_b, levels)).astype(np.uint8)
+        near_clip = cv2.dilate(clipped, np.ones((5, 5), np.uint8)).astype(bool)
+        both = (~near_clip & (electrons_per_pixel(f_a, black, K) >= min_e)
+                & (electrons_per_pixel(f_b, black, K) >= min_e) & (lev_a > 0) & (lev_b > 0))
+        (ga, na, n), (gb, nb, _) = (
+            gradient_energy(rate, (K * np.clip(lev, 0, None) * tj + (K * read_e) ** 2 + 1 / 12) / 2 / tj ** 2,
+                            lev, weight, both, rho)
+            for rate, lev, tj in ((rate_a, lev_a, t[k]), (rate_b, lev_b, t[k + 1])))
+        ok = n >= min_pairs and ga > na and gb > nb
+        snr_a, snr_b = ((ga - na) / na, (gb - nb) / nb) if n else (np.nan, np.nan)
+        ratio = (ga - na) / (gb - nb) if ok else np.nan
+        if not ok or max(snr_a, snr_b) < FOCUS_MIN_SNR:
+            flag = "low SNR"
+        elif not 1 / FOCUS_RATIO_TOL <= ratio <= FOCUS_RATIO_TOL:
+            flag = "check"
+        else:
+            flag = "ok"
+        rows.append(dict(file_a=frames["file"].iloc[k], t_a=t[k], file_b=frames["file"].iloc[k + 1],
+                         t_b=t[k + 1], n_pairs=n, snr_a=snr_a, snr_b=snr_b, ratio=ratio, flag=flag))
     return pd.DataFrame(rows)

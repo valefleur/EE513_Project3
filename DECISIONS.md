@@ -18,6 +18,7 @@ holds what was decided, what was verified and what I am still unsure about.
 - Claude Opus 5.5 (Anthropic, Claude Code): built `PROJECT3_TRACKER.md` from the `project3.py` To Do, the assignment and the proposal, including the gap and dependency review (G1–G12).
 - Claude Opus 5.5 (Anthropic, Claude Code): wrote critical-path item 3 (`hdr.py`, `hdr_figures.py`, `run_bracket`, `tests/test_hdr.py`) as a patch; its own tests caught the false clip level (Part 1, failure mode 1).
 - Claude Opus 5.5 (Anthropic, Claude Code): synced the Project 2 library (patches 002–003); after the real run, found that the focus check covered only 4 of 15 frames (Part 1, failure mode 3) and that the 4077 DN ceiling did not hold per pixel; resynced the tracker (patch 005).
+- Claude Opus 5.5 (Anthropic, Claude Code): redesigned the focus check, tested five sharpness metrics on simulated brackets (four failed; Part 1, failure modes 4–7), added the ceiling table and the bracket linearity step (patch 006).
 - *(add tools and what they did for later parts)*
 
 **Credit.** Course material and code adapted from Professor James McNames' EE 513 notebooks and `psu_imaging.py` are credited in the source files where used.
@@ -243,16 +244,24 @@ Limit of the test, stated as in the write-up: a value near 0 would have said no 
 - **K:** the measured PTC at exactly the bracket's ISO; with none, the DNG `NoiseProfile`
   (K = S (white − black), as in Prof. McNames' `read_dng`), labelled as the vendor's model
   (`hdr.conversion_gain`). No nearest-ISO substitute, because K scales with analog gain.
-- **Clip level:** found per frame and per Bayer plane (`hdr.clip_level`,
-  `hdr.bracket_clip_levels`). The bracket uses the median over the frames that clipped, and falls
-  back to the declared white level if none clipped. A block counts as clipped if any of its four
-  planes is within 8 DN of that plane's level (notebook A).
+- **Clip plateau:** measured per frame and per Bayer plane (`hdr.clip_level`,
+  `hdr.bracket_clip_levels`) and reported. A block counts as clipped if any of its four planes is
+  within 8 DN of the clip level (notebook A).
 - **Dim:** under 10 e⁻ per pixel (notebook A); at ISO 200, SNR ≈ 2.4 there.
-- **Focus check:** each end frame's most detailed unclipped window (`hfig.focus_check_window`),
-  shown in light per second next to a reference frame, with their difference. The reference is the
-  frame farthest from the end frame in exposure that still has no clipped block and at least
-  100 e⁻ per pixel in that window (`hfig.focus_reference_frame`). A focus change shows as edges
-  in the difference; noise alone is featureless.
+- **Focus check (Q14, patch 006):** every frame over one fixed window, the ornament crop (which
+  has both bright and dark areas), plus a full-resolution zoom of its centre. Each pair of
+  neighbouring frames gets a sharpness ratio (`hdr.focus_ratios`), computed in light per second
+  on pixels at least 10 e⁻ in both frames and 2 px clear of clipping:
+  - **Edge contrast** = brightness-weighted mean squared neighbour difference divided by each
+    frame's own 5 × 5-smoothed level, minus what the photon-transfer noise model (plus
+    quantization, with ρ = −0.08) predicts noise alone would give (`hdr.gradient_energy`).
+  - **ratio** = edge contrast of the shorter frame over the longer. A frame that alone lost
+    focus reads ≫ 1 in the pair before it and ≪ 1 in the pair after it.
+  - **Flags:** "check" outside 0.8–1.25; "low SNR" when even the sharper frame's edges are under
+    0.5× its noise.
+- **Clip level (Q17):** 4095 DN for every plane in the code. Plateaus are still reported (3a), and
+  check 3a+ adds the largest value and near-ceiling count per plane and frame, and the largest
+  green near the bulb at sensor (340, 506). Green's real ceiling is a winter-break item.
 - **Bracket figure in gray (green planes), not color.** It is a diagnostic of clipped and dim
   pixels; color starts at the merge (Q5).
 - **Color pipeline (Q5):** merge each Bayer plane, then demosaic, white balance and CCM with Project
@@ -267,6 +276,8 @@ Limit of the test, stated as in the write-up: a value near 0 would have said no 
   instructions.
 
 **Rejected**
+- **Checking focus at the two ends of the bracket only** (patch 004). It compared 4 of 15 frames
+  (failure mode 3).
 - **Comparing each end frame with the middle frame for focus.** In the window where an end frame
   is best, the middle frame is clipped (bright areas) or pure noise (dark areas), so the
   comparison shows nothing. Found by rendering the figure on a synthetic bracket.
@@ -308,16 +319,68 @@ Limit of the test, stated as in the write-up: a value near 0 would have said no 
    For the first frame's window, no frame longer than 1/8000 s met that (the search runs from the
    far end inward), so the reference was the adjacent frame, 0.32 stops away. Frames 1/4000 s to 1/15 s were never compared. The
    assignment's failure (focus moved after the first frame) could pass unseen. Found on the real
-   run. Proposed fix: every frame in one fixed window (tracker Q14).
+   run. Fixed in patch 006: every frame in one fixed window, with a sharpness ratio per pair.
+4. **Four sharpness metrics failed on simulated brackets before the fifth worked.** Each was run
+   on a `psu` bracket with no blur, and with one frame blurred by σ = 2 px, both on a texture and
+   on a scene with bright lights.
+   - Mean squared difference in absolute units: the bright, smooth lights dominated, and a
+     blurred texture went unnoticed on one side (1.09 where < 0.8 was expected).
+   - Unweighted contrast: noisy dim pixels pulled every ratio 10–20% low.
+   - Contrast weighted by each frame's own noisy values: still up to 25% low.
+   - One shared level for both frames: the ratio inverted next to the lights, because blur moves
+     light from a bulb's core into its surroundings.
+   What works is each frame's own smoothed level with one shared weight.
+5. **A 100 e⁻ threshold removed the edges it was meant to measure.** Only the bright side of each
+   edge passed, so a blurred frame went unnoticed. Lowered to the dim threshold, 10 e⁻; the noise
+   term makes dim pixels safe.
+6. **The confidence gate hid the failure it was guarding.** Blur lowers the blurred frame's own
+   edge energy, so gating on the weaker frame of a pair filed a 4.1 ratio as "low SNR". Fixed:
+   gate on the sharper frame, at 0.5× noise.
+7. **Smoothing next to clipped pixels biased the ratio about 15% low.** The 5 × 5 level averaged
+   in capped values. Fixed: stay 2 px clear of clipping.
+
+Failure modes 4–7 were all found on simulated data, before any real run.
 
 **Open questions**
-- Green's clip level (tracker Q17): green never formed a plateau, so 4095 is assumed.
-- The focus-check redesign (tracker Q14).
+- Green's clip level (tracker Q17): 4095 is used; checking it is a winter-break item.
+- The crops are educated guesses until checked by eye (tracker Q18).
+- The real-data run of patch 006.
 
-**Code:** `project3.py :: run_bracket, check_lens`; `my_library/hdr.py :: load_bracket,
+**Code:** `project3.py :: load_state, run_bracket, check_lens`; `my_library/hdr.py :: load_bracket,
 clip_level, bracket_clip_levels, clipped_mask, electrons_per_pixel, dim_mask, conversion_gain,
-bracket_summary`; `my_library/hdr_figures.py :: plot_bracket, focus_check_window,
-focus_reference_frame, plot_focus_check`.
+read_noise_e, bracket_summary, ceiling_table, sensor_to_plane, green_rate, gradient_energy,
+focus_ratios`; `my_library/hdr_figures.py :: plot_bracket, plot_focus_frames`.
+
+---
+
+## Part 1b: Linearity on the bracket (critical path 4)
+
+The proposal's linearity metric: the residual of signal vs. exposure time on a patch that never
+clips, measured on the bracket itself (Part 0 measured it on a separate white-sheet series).
+
+**Decided**
+- **Reuse `linearity_test.py` unchanged**: `build_curves`, `analyze_curves` (fits, bootstrap 95% CIs
+  over exposure levels, verdicts), `frame_ratios` (responsivity) and `plot_results`. Only the input
+  table is new: `hdr.bracket_patch_levels` builds it from the bracket already in memory, so the
+  15 DNGs are read once.
+- **Patches**, sensor px: the sill (2094, 2298, 119 × 435) split into halves at col 2516, because
+  one plant branch crosses it (tracker Q18: move the split to the branch). Plus the flat white
+  (668, 3684, 254 × 240). A branch in a patch does not break linearity, since every unclipped pixel
+  of a static scene is proportional to Δt, but halves keep each patch more uniform.
+- **Signal** = (DN − black) / (4095 − black) per green plane, with the Project 2 dark-frame black.
+- **Printed** through `report.table`, not `linearity_test.print_report`, whose lines run to about
+  110 characters (the limit is 95).
+- **Capture order** = file-name order (Part 0). Here it is reverse exposure order, so drift and an
+  exposure-dependent error cannot be told apart. The report says so.
+
+**Verification:** `test_linearity_chain_on_the_sensor_model`. On a `psu` bracket (linear by
+construction) every curve is LINEAR with exponent 1 ± 0.02. The same bracket through a 1/2.2 gamma
+is NOT LINEAR.
+
+**Results:** *(waiting on the real run)*
+
+**Code:** `project3.py :: run_linearity, short_verdict`; `my_library/hdr.py ::
+bracket_patch_levels, sensor_to_plane`; `linearity_test.py` (Part 0).
 
 ## Part 2: Alignment (Project 2 burst alignment reuse)
 
@@ -392,6 +455,12 @@ done yet.
 | ✅ | tested | Focus window avoids clipped areas; reference frame choice | Synthetic scenes with known light | Exact (1/4 s reference, worked by hand in the test) | `tests/test_hdr.py` |
 | ✅ | tested | `run_bracket` end to end: outputs written, every printed line ≤ 95 characters | Synthetic 7-frame bracket | Pass | `tests/test_hdr.py` |
 | ✅ | measured | The real ISO 200 bracket: clip levels, clipped and dim shares, focus at both ends | My captures; declared white level | R and B clip at 4095 DN (= declared); green unmeasured; 1.6% clipped at 1 s; focus check covered 4 of 15 frames (failure mode 3) | Part 1 |
+| ✅ | tested | Focus ratio: equal sharpness reads 1, one blurred frame is flagged from both sides | Course sensor model (`psu`), blur σ = 2 px | Strong pairs 0.96–1.00; blurred frame about 3 before, 0.25 after | `tests/test_hdr.py` |
+| ✅ | tested | Edge-contrast noise term; independence from brightness | Pure noise (G = N); the same texture at 10× and 1000× | Within 3% and 0.1% | `tests/test_hdr.py` |
+| ✅ | tested | Linearity input feeds `linearity_test.py` correctly | `psu` bracket (linear) and the same through a 1/2.2 gamma | LINEAR (exponent 1 ± 0.02) and NOT LINEAR | `tests/test_hdr.py` |
+| ✅ | tested | Ceiling table, sensor-to-plane crops, read noise source | Hand-built frames and metadata | Exact | `tests/test_hdr.py` |
+| ✅ | tested | Both steps end to end: one load shared, all outputs written, lines ≤ 95 characters | Synthetic 9-frame bracket | Pass | `tests/test_hdr.py` |
+| ⬜ | measured | Focus ratios, ceiling table and linearity on the real ISO 200 bracket | My captures | | Parts 1, 1b |
 | ⬜ | planned | Laplacian pyramid rebuild | Exact to float rounding | | `tests/test_hdr.py` |
 | ⬜ | planned | Radiance merge | Synthetic bracket with known E | | `tests/test_hdr.py` |
 | ⬜ | planned | Merged noise propagation | Monte Carlo over simulated brackets | | `tests/test_hdr.py` |
@@ -414,4 +483,5 @@ done yet.
 - ~~Whether any tree lights blink.~~ Answered (Q2, Q8): steady, with no flicker seen at 1/10000 s.
 - Where green clips. If below 4095 DN, green-clipped pixels near the lights would pass as unclipped (tracker Q17).
 - Whether translation-only alignment is enough for the handheld set (the assignment reports up to 2° rotation from touching the screen).
+- Whether the focus ratio's remaining low-signal bias (to about 0.83 when edges are near the noise, on simulated data) is the same on real files, where sharpening (ρ ≈ −0.08 on flat fields) may act more strongly at edges.
 - *(add as they come up)*

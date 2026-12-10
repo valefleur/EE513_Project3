@@ -6,19 +6,18 @@ alone, scaled so its own clip level is white, clipped pixels orange and dim pixe
 Written with help from Claude Opus 5.5 (Anthropic).
 """
 import math
+import textwrap
 
 import matplotlib.pyplot as plt
 import numpy as np
 
-import my_library.burst as bu
 import my_library.burst_figures as bf
 import my_library.hdr as hdr
 
 CLIPPED_RGB = (0.9, 0.5, 0.2)    # notebook A's orange
 DIM_RGB = (0.1, 0.45, 0.85)      # notebook A's blue
 GAMMA = 2.2
-FOCUS_MIN_E = 100.0             # e- per pixel a comparison frame needs in the focus window
-FOCUS_MARGIN = 16                # plane px kept clear of the frame edge by the focus window
+MIN_PANEL_IN = 2.2                # smallest focus panel, inches, so titles fit
 
 
 def shutter_label(t):
@@ -82,75 +81,53 @@ def plot_bracket(planes, frames, levels, black, K, path, thumb_width=400, cols=5
     return path
 
 
-def focus_check_window(frame_planes, black, levels, size, margin=FOCUS_MARGIN):
-    """Top-left (row, col), in plane pixels, of the most detailed unclipped window of one frame.
+def plot_focus_frames(planes, frames, black, levels, K, rect, path, factor=1, ratios=None, cols=5,
+                      title="", show=False):
+    """Save every frame of the bracket over one fixed window, with clipped and dim pixels marked.
 
-    bu.find_detail_crop on the frame's green planes scaled to its clip level, so clipped areas
-    are excluded and the window lands where this exposure actually shows the scene. If every
-    window holds a clipped pixel, find_detail_crop has no valid answer (it returns a corner off
-    the frame), so the most detailed window is taken with clipping allowed.
-    """
-    g = green_linear(frame_planes, black, levels)
-    row, col = bu.find_detail_crop(g, size, margin=margin, max_value=0.98)
-    h, w = g.shape
-    if not (margin <= row <= h - margin - size and margin <= col <= w - margin - size):
-        row, col = bu.find_detail_crop(g, size, margin=margin, max_value=np.inf)
-    return row, col
-
-
-def focus_reference_frame(planes, end_index, row, col, size, black, levels, K, min_e=FOCUS_MIN_E):
-    """The frame to compare an end frame against: the one farthest from it in exposure that still
-    shows the window well (no clipped block in it, median at least `min_e` electrons per pixel).
-
-    Each end frame shows the scene best where no other frame does (the shortest exposure in the
-    brightest areas, the longest in the darkest), so the middle frame is usually clipped or pure
-    noise there. The farthest usable frame spans the most of the bracket, so a focus change
-    anywhere between the two shows up. Falls back to the adjacent frame if none qualifies.
-
-    Returns
-    -------
-    int, index into planes.
-    """
-    sl = np.s_[:, row:row + size, col:col + size]
-    order = range(len(planes) - 1, -1, -1) if end_index == 0 else range(len(planes))
-    for k in order:
-        if k == end_index:
-            break
-        f = planes[k][sl]
-        if not hdr.clipped_mask(f, levels).any() and np.median(hdr.electrons_per_pixel(f, black, K)) >= min_e:
-            return k
-    return 1 if end_index == 0 else len(planes) - 2
-
-
-def plot_focus_check(planes, frames, black, levels, K, end, path, size=128, show=False):
-    """Save the most detailed window of an end frame next to the same window in a reference frame.
-
-    The assignment asks to zoom into one frame from each end of the bracket before trusting it:
-    a tap to set exposure can also move the focus. Both panels are in light per second
-    (DN above black / Δt), so with focus unchanged they match except for noise; the third panel
-    is their difference, where a focus change shows up as edges (noise alone is featureless).
-    The reference frame is chosen by focus_reference_frame. Drawn by bf.plot_crop_panels, one
-    data pixel per block, shared display window.
+    One window for all frames (tracker Q14), so a frame that lost focus stands out against its
+    neighbors. Each panel is scaled to its own clip level with gamma 1/2.2, like plot_bracket;
+    clipped blocks orange, dim blocks blue. factor=1 draws one plane pixel (2 x 2 sensor block)
+    per data pixel, so the zoom figure is at full resolution. With `ratios` (hdr.focus_ratios),
+    each panel's title also gives the sharpness ratio to the next longer frame and its flag.
 
     Parameters
     ----------
-    end : "first" (shortest exposure) or "last" (longest).
-    K : DN per electron, for the reference frame's minimum signal.
-    size : window side in plane pixels (each plane pixel is a 2 x 2 Bayer block).
+    rect : (row, col, height, width) in sensor pixels.  factor : integer shrink factor.
 
     Returns
     -------
-    (row, col, ref) : window in plane pixels, and the reference frame's index.
+    path
     """
-    i = 0 if end == "first" else len(planes) - 1
-    size = min(size, min(planes.shape[-2:]) - 2 * FOCUS_MARGIN)     # small frames (tests, crops)
-    row, col = focus_check_window(planes[i], black, levels, size, margin=FOCUS_MARGIN)
-    ref = focus_reference_frame(planes, i, row, col, size, black, levels, K)
-    rate = [green_linear(planes[k], black, levels) / frames["exposure_s"].iloc[k] for k in (i, ref)]
-    names = [f"{end}: {frames['file'].iloc[k]}, {shutter_label(frames['exposure_s'].iloc[k])}" if k == i
-             else f"reference: {frames['file'].iloc[k]}, {shutter_label(frames['exposure_s'].iloc[k])}"
-             for k in (i, ref)]
-    bf.plot_crop_panels(rate, names, row, col, size, path,
-                        f"Focus check, {end} frame vs. reference (green, light per second)",
-                        window_from=0, diff_pairs=[(0, 1)], diff_labels=[f"{end} minus reference"], show=show)
-    return row, col, ref
+    sl = (slice(None),) + hdr.sensor_to_plane(rect)
+    n = len(planes)
+    cols = min(cols, n)
+    rows = math.ceil(n / cols)
+    h, w = planes[0][sl][0].shape
+    inch = max(w // factor / 100, MIN_PANEL_IN)   # at least 1 screen pixel per data pixel at dpi 100
+    fig, axes = plt.subplots(rows, cols, figsize=(cols * inch + 0.4, rows * (inch * h / w + 0.5) + 0.8),
+                             squeeze=False, constrained_layout=True)
+    for ax in axes.ravel():
+        ax.axis("off")
+    for k, (ax, f, t) in enumerate(zip(axes.ravel(), planes, frames["exposure_s"])):
+        f = f[sl]
+        clip = hdr.clipped_mask(f, levels)
+        dim = hdr.dim_mask(f, black, K, clip)
+        rgb = np.repeat(bf.display_map(block_reduce(green_linear(f, black, levels), factor), 0, 1, GAMMA)[..., None],
+                        3, axis=2)
+        c, d = block_reduce(clip, factor, "any"), block_reduce(dim, factor, "any")
+        rgb[c] = CLIPPED_RGB
+        rgb[d & ~c] = DIM_RGB
+        ax.imshow(rgb, interpolation="none")
+        label = shutter_label(t)
+        if ratios is not None and k < len(ratios):
+            r = ratios.iloc[k]
+            label += f"\nvs. next: {r['ratio']:.2f} ({r['flag']})" if np.isfinite(r["ratio"]) else "\nvs. next: -"
+        ax.set_title(label, fontsize=9)
+    title = title or f"Focus check: sensor rows {rect[0]}:{rect[0] + rect[2]}, cols {rect[1]}:{rect[1] + rect[3]}"
+    fig.suptitle(textwrap.fill(title + "; orange = clipped, blue = dim", int(12 * cols * inch)), fontsize=10)
+    fig.savefig(path, dpi=100)
+    if show:
+        plt.show()
+    plt.close(fig)
+    return path

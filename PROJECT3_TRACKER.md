@@ -17,14 +17,22 @@ grade or the write-up) · **ambitious** (the 3 ambition points; one solid item i
 
 ---
 
-## Where things stand (Wed Dec 9, 6:30 pm)
+## Where things stand (Wed Dec 9, 8 pm)
 
 **Done**
 
-- Tracker and gap review; all 13 questions answered ([[#Answered questions]]).
+- Tracker and gap review; Q1–Q17 answered ([[#Answered questions]]).
 - Project 2 library, calibration and tests synced (patch 002); no `results.json` (patch 003).
-- Bracket loading, clip levels, per-frame summary, bracket figure and focus check (patch 004),
-  **run on `Bracket_Dark_ISO200`** (`misc/proj3_bracket_output.txt`). 235 tests pass.
+- Bracket loading, clip levels, per-frame summary and bracket figure (patch 004), **run on
+  `Bracket_Dark_ISO200`** (`misc/proj3_bracket_output.txt`).
+- Patch 006 (not yet run on real data):
+  - **[[Focus check]] redesigned (Q14):** every frame over the ornament crop, plus a
+    noise-corrected sharpness ratio for each pair of neighbouring frames.
+  - **Q17 ceiling table:** the largest value and near-ceiling pixel count per plane, plus the
+    green bulb.
+  - **[[Linearity test|Linearity]] step** on the sill and the flat white.
+  - 240 tests pass.
+- Tonight's shoot: reference and movement bursts at 1/8 s and 1/4 s, tripod and handheld (Q16).
 
 **What the real bracket showed** (details in DECISIONS.md, Part 1)
 
@@ -40,15 +48,14 @@ grade or the write-up) · **ambitious** (the 3 ambition points; one solid item i
 - A dark scene: at 1 s only 1.6% of blocks clip and the median is 391 e⁻. The brightest light cores
   still clip at 1/60 s (0.1%) and are clean at 1/125 s. Below 1/125 s, ≥ 88% of each frame is dim.
   So the scene needs about 1/125 s for the lights and ≥ 1 s for the shadows.
-- [[Focus check]]: the two checks used different windows and references **by design**, but the
-  first-frame check compared 1/10000 s only with 1/8000 s (0.32 stops), so it checks almost
-  nothing. Redesign proposed (Q14).
+- [[Focus check]]: the first version compared only 4 of the 15 frames; redesigned in patch 006 (Q14).
 
 **Next**
 
-- **You:** tonight's shoot (same-exposure reference burst, flat white, movement burst; Q16), capture
-  logs, answer Q14–Q17.
-- **Me:** focus-check fix if you agree (Q14), then critical path 4 (linearity on the sill patch).
+- **You:** apply patch 006 and run `uv run python project3.py` (both steps). Save the output as
+  `misc/proj3_bracket_linearity_output.txt`. Look at `focus_zoom.png` and `linearity.png`, and
+  check the crops by eye (Q18). Write the capture logs, including tonight's bursts (Q19).
+- **Me:** critical path 5 (alignment), then 6 (the color radiance map).
 
 ---
 
@@ -70,13 +77,19 @@ finished and honestly evaluated beats an ambitious one at 60%.
 2. ✅ **First set: `Bracket_Dark_ISO200`** (Q3, Q11). Project 2 has its [[Photon transfer curve|PTC]]
    (K = 0.790 DN/e⁻, read noise 2.87 e⁻) and [[Dark frames|dark frames]] at ISO 200, and the
    Lightroom raw settings match.
-3. 🟡 **Bracket loaded and checked** (patch 004, run Dec 9). `uv run python project3.py --bracket`
-   sorts by EXIF `ExposureTime`, finds the [[Clipping|clip level]] per frame and Bayer plane, and
-   writes the per-frame table, the bracket figure (notebook A, part 2) and two focus checks to
-   `output/project3/bracket/`. Findings are under "Where things stand". **Still open:** the focus
-   check covers too little of the bracket (Q14), and green's ceiling is unmeasured (Q17).
-4. ⬜ [[Linearity test]] on a never-clipping patch (window sill), reusing `linearity_test.py`. With
-   1-stop spacing over 13.3 stops, the sill patch gives about a dozen points.
+3. 🟡 **Bracket loaded and checked** (patch 004 run Dec 9; patch 006 waiting on a run).
+   `uv run python project3.py --bracket` sorts by EXIF `ExposureTime`, reports the
+   [[Clipping|clip level]] (code uses 4095 DN, Q17) and the per-frame largest values. It writes the
+   per-frame table, the bracket figure (notebook A, part 2) and the [[Focus check|focus check]]:
+   - `focus_frames.png`: all 15 frames over the ornament crop.
+   - `focus_zoom.png`: the centre of the crop at full resolution.
+   - A per-pair sharpness ratio (check 3c). A frame that lost focus reads well above 1 in the
+     pair before it and well below 1 in the pair after it.
+4. 🟡 **[[Linearity test]]** (patch 006, waiting on a run). `uv run python project3.py --linearity`
+   fits signal vs. exposure time on the sill (two halves, either side of the branch) and the flat
+   white. It reuses `linearity_test.py` (`build_curves`, `analyze_curves`, `frame_ratios`,
+   `plot_results`) on the bracket already in memory. Output: checks 4a and 4b, `linearity.png`,
+   and `linearity_fits.txt` (LaTeX).
 5. ⬜ [[Burst alignment|Align]] with Project 2's `burst.align_to_first` (Q10) on exposure-normalized
    green (z / Δt, clipped and dim pixels masked). The tripod sets shifted a little (Q6), so
    alignment is needed; report the shifts.
@@ -86,7 +99,8 @@ finished and honestly evaluated beats an ambitious one at 60%.
    the tree lights showed no flicker at 1/10000 s (Q8).
 7. ⬜ **[[Noise propagation]] and [[Dynamic range]]**: single frame from
    `noise_measurement.dynamic_range_table`; merged by propagating the PTC model through the merge.
-   SNR ≥ 1 and SNR ≥ 10, with uncertainty. Merged noise vs. the reference burst shot tonight (Q6, Q16).
+   SNR ≥ 1 and SNR ≥ 10, with uncertainty. Merged noise vs. the reference burst
+   (`Bursts/Tripod/ISO200_125thsec`, 1/8 s; Q16, Q19).
 8. ⬜ **[[Global tone mapping]]**: [[Reinhard tone mapping|Reinhard]] d = sE / (1 + sE). Plot (part 4).
 9. ⬜ **[[Mertens exposure fusion]] baseline**: notebook A `contrast`, `well_exposed`, `fuse`; check
    against OpenCV's `createMergeMertens`. Plots (parts 5 and 6).
@@ -135,12 +149,12 @@ behind. Overhead mains lights off (Q8).
 | 2b  | Tripod brackets, other ISOs                       | Same                                                                                      | ✅     | `Bracket_Dark_ISO400`, `ISO1000`, `ISO2000`. For the second-ISO ambition fallback (Q12). ISO 1000 and 2000 have Project 2 calibration |
 | 3   | Handheld bracket                                  | For alignment                                                                             | ✅     | `Bracket_Dark_ISO400_Handheld`. No ISO 400 PTC or dark frames                                                                         |
 | 4   | Dusk bracket, handheld                            | Not in the proposal                                                                       | ⏸      | `Bracket_at_Dusk_ISO10000`: practice set, sky darkening 4–15 s between shots (Q4). Ambition only                                      |
-| 5   | Many-frame tripod [[Reference image\|reference]]  | **required.** One exposure, many frames, ISO 200; residual noise reported                 | 🟡 ❓  | No repeats exist in the brackets (Q6). Planned tonight, about 6:20 pm (Q16)                                                           |
-| 5b  | Flat white re-setup                               | For the linearity patch and flat-region noise                                             | 🟡 ❓  | Planned tonight with the reference burst (Q6, Q16)                                                                                    |
-| 6   | Same-exposure burst with movement                 | **ambitious.** [[Robust merge]] (Q12): handheld, or movement in a corner of the frame     | 🟡 ❓  | Planned tonight (Q12, Q16)                                                                                                            |
+| 5   | Many-frame tripod [[Reference image\|reference]]  | **required.** One exposure, many frames, ISO 200; residual noise reported                 | ✅     | `Bursts/Tripod/ISO200_125thsec` (1/8 s) and `ISO200_25thsec` (1/4 s), shot Dec 9 (Q16). A car passed in at least one tripod set (Q19) |
+| 5b  | Flat white re-setup                               | For the linearity patch and flat-region noise                                             | ❓     | Not mentioned in the Q16 answer (Q19). The bracket's own flat white (r 668, c 3684) serves the linearity check |
+| 6   | Same-exposure burst with movement                 | **ambitious.** [[Robust merge]] (Q12): handheld, or movement in a corner of the frame     | ✅     | `Bursts/Handheld/ISO200_125thsec` and `ISO200_25thsec` (Q16); a passing car in a tripod set is a natural moving object |
 | 7   | Flat-field pairs ([[Photon transfer curve\|PTC]]) | At the bracket ISO                                                                        | ✅     | ISO 200: Project 2 `calibration/noise_model.csv`. ISO 1000 and 2000: Project 2 `noise_iso`. ISO 400: none                             |
 | 8   | [[Dark frames]]                                   | At the bracket ISO, current Lightroom profile                                             | ✅     | Project 2 `Dark_Frames/ISO64, 80, 200, 1000, 2000`; same Lightroom settings (Q11). ISO 400: none                                      |
-| 9   | Capture log per shoot                             | **required.** Device, app, settings, scene and light, what moved, frame count, file names | ⬜     | `misc/`, one per set; the README summarizes them. Note the numbering gaps (Q15)                                                       |
+| 9   | Capture log per shoot                             | **required.** Device, app, settings, scene and light, what moved, frame count, file names | ⬜     | `misc/`, one per set. Note the deleted retakes (cars passing; Q15) and the car in a tripod burst (Q16) |
 | amb | Ultra-wide bracket                                | **ambitious.** Same pipeline on the 0.5× camera with its own calibration                  | ⏸      | Not planned                                                                                                                           |
 
 ---
@@ -152,9 +166,9 @@ behind. Overhead mains lights off (Q8).
 | Status | Label    | Task                                                                                                                                               | Reuse                                                                                                                       |
 | :----- | :------- | :------------------------------------------------------------------------------------------------------------------------------------------------- | :-------------------------------------------------------------------------------------------------------------------------- |
 | ✅     | required | Sync Project 2 `my_library` and tests (critical path 1)                                                                                            | Project 2 repo, `my_library/` and `tests/`                                                                                  |
-| 🟡     | required | `project3.py`: done: `build_parser`, constants, `check_lens`, steps loop. To do: `--data sample/full`, one command for every step                  | Project 1 `project1.py`, Project 2 `project2.py :: build_parser, resolve_paths, announce`                                   |
-| 🟡     | required | `my_library/hdr.py`: done: loading, clip level, masks, K, summary. To do: pyramids, merge, Reinhard, Mertens weights, `fuse`; credit Prof. McNames | Notebook A (`gaussian_pyramid`, `laplacian_pyramid`, `collapse`, `merge`, `contrast`, `well_exposed`, `fuse`, `clip_level`) |
-| 🟡     | required | Tests for `hdr.py` against known-good references: 16 so far (Part 1); see Verification plan                                                        | Project 2 test layout                                                                                                       |
+| 🟡     | required | `project3.py`: done: `build_parser`, constants, `check_lens`, steps loop sharing one loaded bracket (`load_state`), `--bracket`, `--linearity`. To do: `--data sample/full` | Project 1 `project1.py`, Project 2 `project2.py :: build_parser, resolve_paths, announce` |
+| 🟡     | required | `my_library/hdr.py`: done: loading, clip level, masks, K, read noise, summary, ceiling table, focus ratios, linearity input. To do: pyramids, merge, Reinhard, Mertens weights, `fuse`; credit Prof. McNames | Notebook A (`gaussian_pyramid`, `laplacian_pyramid`, `collapse`, `merge`, `contrast`, `well_exposed`, `fuse`) |
+| 🟡     | required | Tests for `hdr.py` against known-good references: 21 so far (Part 1 and the linearity step); see Verification plan | Project 2 test layout |
 | ⬜     | required | Committed sample: `.npy` crop of one bracket, under 100 MB total; one command runs on it                                                           | Project 2 `sample_data.export_burst_crop`, `load_burst_sample`                                                              |
 | 🟡     | required | LaTeX tables to `.txt` under `output/project3/`                                                                                                    | `latex_formatter.generate_table`                                                                                            |
 | 🟡     | optional | Tables as CSV via pandas; stdout wrapped at 95 characters (`report.WIDTH` set to 95)                                                               | `report.say`, `report.table`                                                                                                |
@@ -165,11 +179,11 @@ behind. Overhead mains lights off (Q8).
 | :----- | :------- | :--------------------------------------------------------------------------------------------------------------------------------------- | :----------------------------------------------------------------------------------- |
 | ✅     | required | Choose the set and the ISO (Q2, Q3)                                                                                                      |                                                                                      |
 | ✅     | required | Load the bracket as RGGB planes in DN; sort by EXIF `ExposureTime`                                                                       | `burst.load_rggb_planes_dn`, `image_metadata.raw_metadata`                           |
-| 🟡     | required | Focus check: written and run; covers too little of the bracket (Q14)                                                                     | `burst_figures.plot_crop_panels`                                                     |
+| 🟡     | required | Focus check (Q14): every frame over the ornament crop, full-resolution zoom, per-pair sharpness ratio; waiting on a real run | `hdr.focus_ratios`, `hfig.plot_focus_frames` |
 | ✅     | required | Black level and noise model at the bracket ISO (527.5 DN, K = 0.7897 DN/e⁻)                                                              | Project 2 `calibration.load_calibration`, `black_levels`, `read_noise_floor`         |
-| ✅     | required | Clip level per frame: 4095 DN in R and B; green unmeasured (Q17)                                                                         | Notebook A `clip_level`; Part 0 `collect_levels(clip_level=0.99)`                    |
-| ⬜     | required | Crops: ornament (r 738, c 525, 1020²; also the sample crop, Q9), flat white (r 668, c 3684, 254 × 240), sill (r 2094, c 2298, 119 × 435) | `linearity_test.patch_slices`                                                        |
-| ⬜     | required | Linearity on the sill patch; the exposure where it stops being linear; is the set usable                                                 | `linearity_test.fit_linearity`, `bootstrap_fit_ci`, `analyze_curves`, `plot_results` |
+| ✅     | required | Clip level: code uses 4095 DN for every plane (Q17); plateaus and per-frame largest values reported (checks 3a, 3a+) | Notebook A `clip_level`; `hdr.ceiling_table` |
+| 🟡     | required | Crops (sensor px, `project3.py` constants): ornament extended to (300, 450, 1460 × 1100) to take in the green bulb at (340, 506) (Q17); zoom (1088, 876, 320 × 320); sill halves (2094, 2298) and (2094, 2516), each 118 × 216; flat white (668, 3684, 254 × 240). Check by eye (Q18) | `hdr.sensor_to_plane` |
+| 🟡     | required | Linearity on the sill halves and the flat white: exponent, intercept and residual with bootstrap CIs, dim-end error, responsivity; waiting on a real run | `linearity_test.build_curves`, `analyze_curves`, `frame_ratios`, `plot_results`; `hdr.bracket_patch_levels` |
 | ⬜     | required | Capture log per set                                                                                                                      | `misc/shutter_speed_log_linearity_set.txt` format                                    |
 | ✅     | required | Plot the bracket with clipped and dark pixels marked (notebook A, part 2)                                                                | Notebook A `marked`                                                                  |
 
@@ -227,6 +241,15 @@ behind. Overhead mains lights off (Q8).
 
 ---
 
+## After the deadline (winter break)
+
+| Status | Label    | Task                                                                                                                                                                 |
+| :----- | :------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| ⬜     | optional | Green's clip level (Q17): does green saturate below 4095 DN? Use check 3a+ (largest green value, near-ceiling count, the bulb at 340, 506) and full-resolution crops. Mention in the write-up |
+| ⬜     | optional | A second focus window on the porch (Q14 answer), if the ornament crop alone is not convincing                                                                        |
+
+---
+
 ## Verification plan (tests vs. a known-good answer)
 
 Each new core function gets a test against something independent. Record results in DECISIONS.md.
@@ -240,6 +263,8 @@ Each new core function gets a test against something independent. Record results
 | Reinhard                       | Closed form: log-average maps to 0.18 / 1.18 before gamma; monotonic                                                              |
 | Mertens `fuse`                 | OpenCV `cv2.createMergeMertens` on the same images (expect close, not equal: different constants)                                 |
 | alignment                      | Known synthetic shifts (Project 2 test already does this); add an exposure-scaled copy                                            |
+| focus ratio                    | Course sensor model: equally sharp frames read 0.96–1.00 once edge/noise ≥ 2; a frame blurred by σ = 2 px reads about 3 before and 0.25 after (`test_focus_ratios_*`) |
+| linearity input                | `linearity_test.py`'s own fits on a `psu` bracket: LINEAR, exponent 1 ± 0.02; the same bracket through a 1/2.2 gamma: NOT LINEAR |
 | clip level                     | Synthetic frame with a known plateau                                                                                              |
 
 ---
@@ -262,64 +287,20 @@ Each new core function gets a test against something independent. Record results
 
 Answer under each question. Decisions from answered questions are recorded in DECISIONS.md.
 
-**Q14. Focus check redesign.** The current check picks a different window for each end of the
-bracket, because each end frame only shows part of the scene. It then compares each with one
-reference frame. On the real bracket, the first-frame check compared 1/10000 s with 1/8000 s only
-(0.32 stops apart), and the last-frame check 1 s with 1/8 s. So 11 of the 15 frames were never
-compared, and the assignment's failure (focus moved after the first frame of 26) could slip through.
-Proposed: show **every frame** in **one fixed window**, the ornament crop, which has both bright and
-dark areas (Q9). Each frame is scaled to light per second, and each frame's usable pixels are
-compared with its neighbor's, with a printed sharpness ratio per pair (≈ 1 if focus held). It is a
-small change to `hdr_figures.py`. Go ahead?
+**Q18. Crops by eye.** I can't see your images, so three crops in `project3.py` are educated guesses.
+- `ORNAMENT_CROP` is your 1020² crop extended up and left to (300, 450, 1460 × 1100), to take in
+  the green bulb at row 340, col 506.
+- `ORNAMENT_ZOOM` is the centre of your original crop, 320 × 320 at (1088, 876).
+- The sill halves split your 435-column patch at its middle (col 2516), which may land on the
+  branch.
 
-> A: Yeah, the ornament crop would be a good one. There is also a spot on the porch if need be, but
-> it would be a fourth distinct crop so let's use the ornament one first and see if there is enough
-> to be visually interesting/poignant.
+After the run, do `focus_frames.png` and `focus_zoom.png` show the ornament, and the branch fall
+between the two sill halves? If not, give me corrected numbers (or edit the constants).
+> A:
 
-**Q15. Numbering gaps.** The ISO 200 bracket uses APC_1107–1111, 1114–1115, 1120–1125 and
-1128–1129; 1112–1113, 1116–1119 and 1126–1127 are missing. Retakes you deleted? Worth one line in the
-capture log.
-
-> A: Yes, those were retakes I deleted. Usually a car passed by in the background.
-
-**Q16. Tonight's shoot.** Done? Folder names, frame counts and the shutter time of the reference
-burst? I suggest 16 or more frames at one exposure where the ornament is well exposed and only the
-light cores clip (about 1/8 s, where 0.2% clips and only 1.3% is dim), at ISO 200.
-
-> A: I took four sets at two exposture times: 1/8s and 1/4s. For one set, the phone was on a tripod
-> and for the other set it was handheld. A car drove by in at least one tripod set; that would be a
-
-<!-- prettier-ignore -->
-> tree -L 2 images/iPhone16/Lightroom/Project3/Bursts/
-> images/iPhone16/Lightroom/Project3/Bursts/
-> ├── Handheld
-> │   ├── ISO200_125thsec
-> │   └── ISO200_25thsec
-> └── Tripod
->     ├── ISO200_125thsec
->     └── ISO200_25thsec
-
-**Q17. Green's clip level.** Red and blue plateau at 4095 DN; green never clipped on 0.1% of the
-pixels, so the code falls back to 4095 for green. If green actually saturates lower (Part 0's
-clipped-patch mean was about 4077 DN), green-clipped pixels near the lights would pass as
-unclipped and bias the merge. Quick check: I can print the largest green value per frame, and the
-share of green within 20 DN of that maximum, in the 3a table. Add it?
-
-> A: Yes, add a 3a table, but let's actually go with 4095 in the code and add a TODO to visit this
-> over winter break. I want to mention it in the writeup, but not spend time on it now outside of
-> adding the table.
-
-> I'm kind of surprised green never clipped given there are green lights
-> in the tree. Maybe it's the wrong wavelength of green, or the green light is actually a combo
-> of other colors?
-
-> I used a tool called Digital Color Meter to show pixel values in sRGB and the native display
-> (whatever the display on an M1 Macbook Air is) and only at the largest aperture available did
-> green (single channel of green) not clip. At smaller apertures, it did. Are we just not looking
-> at a fine enough detail on the full resolution image?
-> There is a green light around row 340, col 506 in the full frame image that should be clipping at
-> that coordinate. Maybe we just make the crop for the ornament a bit larger since that light (and
-> another green one) are near where the ornament hangs on a tree branch.
+**Q19. Tonight's shoot, for the capture logs.** How many frames per burst folder? Which tripod burst
+had the car, and in which frames? Did you re-shoot the flat white?
+> A:
 
 ---
 
@@ -419,6 +400,65 @@ declared 528? Measured is what Projects 1 and 2 used.
 
 > A: Use what was measured in Project 2.
 
+**Q14. Focus check redesign.** The current check picks a different window for each end of the
+bracket, because each end frame only shows part of the scene. It then compares each with one
+reference frame. On the real bracket, the first-frame check compared 1/10000 s with 1/8000 s only
+(0.32 stops apart), and the last-frame check 1 s with 1/8 s. So 11 of the 15 frames were never
+compared, and the assignment's failure (focus moved after the first frame of 26) could slip through.
+Proposed: show **every frame** in **one fixed window**, the ornament crop, which has both bright and
+dark areas (Q9). Each frame is scaled to light per second, and each frame's usable pixels are
+compared with its neighbor's, with a printed sharpness ratio per pair (≈ 1 if focus held). It is a
+small change to `hdr_figures.py`. Go ahead?
+
+> A: Yeah, the ornament crop would be a good one. There is also a spot on the porch if need be, but
+> it would be a fourth distinct crop so let's use the ornament one first and see if there is enough
+> to be visually interesting/poignant.
+
+**Q15. Numbering gaps.** The ISO 200 bracket uses APC_1107–1111, 1114–1115, 1120–1125 and
+1128–1129; 1112–1113, 1116–1119 and 1126–1127 are missing. Retakes you deleted? Worth one line in the
+capture log.
+
+> A: Yes, those were retakes I deleted. Usually a car passed by in the background.
+
+**Q16. Tonight's shoot.** Done? Folder names, frame counts and the shutter time of the reference
+burst? I suggest 16 or more frames at one exposure where the ornament is well exposed and only the
+light cores clip (about 1/8 s, where 0.2% clips and only 1.3% is dim), at ISO 200.
+
+> A: I took four sets at two exposture times: 1/8s and 1/4s. For one set, the phone was on a tripod
+> and for the other set it was handheld. A car drove by in at least one tripod set; that would be a
+
+<!-- prettier-ignore -->
+> tree -L 2 images/iPhone16/Lightroom/Project3/Bursts/
+> images/iPhone16/Lightroom/Project3/Bursts/
+> ├── Handheld
+> │   ├── ISO200_125thsec
+> │   └── ISO200_25thsec
+> └── Tripod
+>     ├── ISO200_125thsec
+>     └── ISO200_25thsec
+
+**Q17. Green's clip level.** Red and blue plateau at 4095 DN; green never clipped on 0.1% of the
+pixels, so the code falls back to 4095 for green. If green actually saturates lower (Part 0's
+clipped-patch mean was about 4077 DN), green-clipped pixels near the lights would pass as
+unclipped and bias the merge. Quick check: I can print the largest green value per frame, and the
+share of green within 20 DN of that maximum, in the 3a table. Add it?
+
+> A: Yes, add a 3a table, but let's actually go with 4095 in the code and add a TODO to visit this
+> over winter break. I want to mention it in the writeup, but not spend time on it now outside of
+> adding the table.
+
+> I'm kind of surprised green never clipped given there are green lights
+> in the tree. Maybe it's the wrong wavelength of green, or the green light is actually a combo
+> of other colors?
+
+> I used a tool called Digital Color Meter to show pixel values in sRGB and the native display
+> (whatever the display on an M1 Macbook Air is) and only at the largest aperture available did
+> green (single channel of green) not clip. At smaller apertures, it did. Are we just not looking
+> at a fine enough detail on the full resolution image?
+> There is a green light around row 340, col 506 in the full frame image that should be clipping at
+> that coordinate. Maybe we just make the crop for the ornament a bit larger since that light (and
+> another green one) are near where the ornament hangs on a tree branch.
+
 ---
 
 ## Reuse map (where each piece already exists)
@@ -456,6 +496,9 @@ declared 528? Measured is what Projects 1 and 2 used.
   1/4 s and longer (ISO 200 bracket).
 - **The raw ceiling is the declared 4095 DN** per pixel in red and blue; Part 0's 4077 DN was a
   clipped-patch mean, not a ceiling.
+- **Focus is checked on every frame, not just the ends**, with a sharpness ratio that subtracts
+  the expected noise. The first version compared 4 of 15 frames; four simpler metrics failed on
+  simulated data before this one worked (DECISIONS.md, Part 1).
 - Single-frame vs. merged DR: _TODO_.
 - Which tone map I would ship: _TODO_.
 
@@ -474,6 +517,9 @@ declared 528? Measured is what Projects 1 and 2 used.
 - 2026-12-09: Critical path 3 run on `Bracket_Dark_ISO200` (`misc/proj3_bracket_output.txt`).
   Clip level 4095 DN in R and B; the focus check is too narrow (Q14).
 - 2026-12-09: Tracker resynced with everything so far (patch 005).
+- 2026-12-09: Q14–Q17 answered; reference and movement bursts shot at 1/8 s and 1/4 s (Q16).
+- 2026-12-09: Patch 006: focus check redesigned (Q14), Q17 ceiling table, 4095 DN used for every
+  plane, linearity step (critical path 4). 240 tests pass. Waiting on the real-data run.
 
 ## Patch log
 
@@ -486,4 +532,5 @@ from the command line. Earlier patches all came out as `0001-...`.
 | 002 | Sync my_library, calibration and library tests from Project 2 | `2cd22d5`             |
 | 003 | Remove leftover results.json references                       | folded into `2cd22d5` |
 | 004 | Load and check the ISO 200 bracket (critical path 3)          | `fd611b3`             |
-| 005 | Resync tracker; credit Opus 5.5; correct the 4077 DN claim    | this patch            |
+| 005 | Resync tracker; credit Opus 5.5; correct the 4077 DN claim    | `262282f`             |
+| 006 | Focus check on every frame (Q14), ceiling table (Q17), linearity step | this patch     |

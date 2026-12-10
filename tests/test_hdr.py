@@ -7,6 +7,7 @@ clip at the white level. On a synthetic bracket built with it, the clipped fract
 median signal of each frame are known in closed form, so the summary is checked against those.
 """
 
+import cv2
 import numpy as np
 import pandas as pd
 import pytest
@@ -154,64 +155,149 @@ def test_shutter_label():
     assert hfig.shutter_label(1 / 8000) == "1/8000 s" and hfig.shutter_label(2.0) == "2 s"
 
 
-def test_focus_window_avoids_clipped_areas():
-    """Right half clipped (a bright window), left half textured and unclipped: the window lands left."""
-    rng = np.random.default_rng(5)
-    L = np.full((96, 96), 5.0)                                    # 5 full wells at 1 s: clips
-    L[:, :48] = 0.2 + 0.1 * (rng.random((96, 48)) > 0.5)          # texture, well below full well
-    f = synthetic_bracket(np.stack([L] * 4), times=[1.0], seed=6)[0]
+# ---------------------------------------------------------------- crops, ceiling, linearity input
+
+def test_sensor_to_plane_halves_every_number():
+    rows, cols = hdr.sensor_to_plane((2094, 2298, 118, 216))
+    assert (rows.start, rows.stop, cols.start, cols.stop) == (1047, 1106, 1149, 1257)
+
+
+def test_ceiling_table_counts_pixels_near_white_and_probes_a_bulb():
+    f = np.full((1, 4, 20, 20), 1000, np.uint16)
+    f[0, 1, 5, 5] = 4095                       # one clipped G1 pixel at plane (5, 5) = sensor (10, 10)
+    f[0, 3, 0, :3] = 4090                      # three B pixels within 8 DN
+    t = hdr.ceiling_table(f, frames_table(times=[1.0]), 4095, probes=[("bulb", 12, 12)])
+    r = t.iloc[0]
+    assert (r.max_G1, r.near_G1, r.near_B, r.near_R, r.bulb) == (4095, 1, 3, 0, 4095)
+
+
+def test_linearity_chain_on_the_sensor_model():
+    """linearity_test.py's fits on hdr.bracket_patch_levels: the psu model is linear by construction,
+    and the same bracket through a 1/2.2 gamma must come out curved."""
+    import linearity_test as lt
+    L = np.full((4, 64, 64), 0.6)                             # 0.6 full wells per second, flat
+    times = [2.0 ** -k for k in range(10, -1, -1)]
+    planes = synthetic_bracket(L, times=times, seed=11)
+    patches = [("a", (0, 0, 64, 64)), ("b", (64, 64, 64, 64))]
     levels = np.full(4, float(psu.WHITE_LEVEL))
-    r, c = hfig.focus_check_window(f, BLACK4, levels, size=16, margin=4)
-    assert c + 16 <= 48
-    assert not hdr.clipped_mask(f[:, r:r + 16, c:c + 16], levels).any()
+    df = hdr.bracket_patch_levels(planes, frames_table(times), patches, BLACK4, levels)
+    assert set(df["patch_name"]) == {"a", "b"} and len(df) == len(times) * 2 * 2
+    res = lt.analyze_curves(lt.build_curves(df), n_boot=200)
+    assert (res["verdict"] == "LINEAR").all()
+    assert np.allclose(res["exponent"], 1, atol=0.02)
+    span = psu.WHITE_LEVEL - psu.BLACK_LEVEL
+    curved = (BLACK4[0] + span * ((planes.astype(float) - BLACK4[0]).clip(0) / span) ** (1 / 2.2)).astype(np.uint16)
+    res = lt.analyze_curves(lt.build_curves(hdr.bracket_patch_levels(curved, frames_table(times), patches,
+                                                                     BLACK4, levels)), n_boot=200)
+    assert res["verdict"].str.startswith("NOT LINEAR").all()
 
 
-def test_focus_window_stays_on_the_frame_when_every_window_clips():
-    f = np.full((4, 64, 64), psu.WHITE_LEVEL, np.uint16)
-    f[:, 20:40, 20:40] = 1000                               # detail, but every 32-px window touches a clip
-    r, c = hfig.focus_check_window(f, BLACK4, np.full(4, float(psu.WHITE_LEVEL)), size=32, margin=4)
-    assert 4 <= r <= 64 - 4 - 32 and 4 <= c <= 64 - 4 - 32
+def test_read_noise_prefers_measured_then_vendor_profile(monkeypatch):
+    cal = {"noise": pd.DataFrame(dict(iso=[200], read_e=[2.87]))}
+    assert hdr.read_noise_e(cal, 200, "x.dng", 0.79, 528, 4095) == 2.87
+    monkeypatch.setattr(hdr.meta, "noise_profile", lambda p: [(2e-4, 1e-6)])
+    assert hdr.read_noise_e(cal, 1000, "x.dng", 0.8, 528, 4095) == pytest.approx(1e-3 * 3567 / 0.8)
 
 
-def test_focus_reference_is_the_farthest_frame_that_shows_the_window_well():
-    """Uniform light L = 0.05 full wells/s: at Δt = 2^-k the window holds 450 / 2^k e- per pixel.
-    For the last frame (1 s) the farthest frame with at least 100 e- is 1/4 s (112 e-)."""
-    L = np.full((4, 48, 48), 0.05)
-    planes = synthetic_bracket(L, seed=9)
-    levels = np.full(4, float(psu.WHITE_LEVEL))
-    ref = hfig.focus_reference_frame(planes, len(planes) - 1, 0, 0, 48, BLACK4, levels, GAIN)
-    assert TIMES[ref] == 0.25
-    bright = synthetic_bracket(np.full((4, 48, 48), 3.0), seed=10)   # clips from 1/2 s up
-    ref = hfig.focus_reference_frame(bright, 0, 0, 0, 48, BLACK4, levels, GAIN)
-    assert TIMES[ref] == 0.25                                          # longest frame that does not clip
+# ---------------------------------------------------------------- focus check
+
+def test_gradient_energy_of_pure_noise_is_explained_by_the_noise_term():
+    """A flat level of 100 with noise sigma 2: every pair's relative noise is 8 / 100^2."""
+    rng = np.random.default_rng(12)
+    var = np.full((300, 300), 4.0)
+    flat = np.full((300, 300), 100.0)
+    G, N, n = hdr.gradient_energy(100 + rng.normal(0, 2, (300, 300)), var, flat, flat, np.ones((300, 300), bool))
+    assert G == pytest.approx(N, rel=0.03) and N == pytest.approx(8e-4, rel=0.01) and n == 2 * 300 * 299
 
 
-def test_run_bracket_end_to_end_writes_outputs_within_95_columns(monkeypatch, tmp_path, capsys):
-    L = light_map(h=96, w=128, seed=7)
-    planes = synthetic_bracket(L, seed=8, ceiling=4077)
-    frames = frames_table()
-    shuffled = [3, 0, 6, 1, 5, 2, 4]
-    names = [frames["file"][i] for i in shuffled]
-    by_name = {frames["file"][i]: (planes[i], TIMES[i]) for i in range(len(TIMES))}
+def test_contrast_energy_does_not_depend_on_brightness():
+    """Same texture at 10x and 1000x: the contrast energy is the same."""
+    rng = np.random.default_rng(14)
+    texture = 1 + 0.2 * rng.random((100, 100))
+    ones = np.ones((100, 100), bool)
+    dim = hdr.gradient_energy(10 * texture, 10 * texture, 10 * texture, 10 * texture, ones)[0]
+    bright = hdr.gradient_energy(1000 * texture, 1000 * texture, 1000 * texture, 1000 * texture, ones)[0]
+    assert dim == pytest.approx(bright, rel=1e-3)
+
+
+def textured_light(h=160, w=160):
+    """Square-wave texture (edges) on a ramp over about 2.5 decades: full wells per second."""
+    yy, xx = np.mgrid[0:h, 0:w]
+    base = 0.02 * (1 + np.exp(np.linspace(-3, 3, w)))[None, :]
+    return cv2.GaussianBlur(base * (1 + 0.6 * np.sign(np.sin(xx / 5) * np.sin(yy / 7))), (0, 0), 0.7)
+
+
+def focus_bracket(blur_at=None, seed=13):
+    L = textured_light()
+    times = [2.0 ** -k for k in range(8, -1, -1)]
+    rng = np.random.default_rng(seed)
+    frames = []
+    for i, t in enumerate(times):
+        Li = cv2.GaussianBlur(L, (0, 0), 2.0) if i == blur_at else L
+        frames.append(psu.expose_and_digitize(np.stack([Li] * 4), rng, exposure=t).astype(np.uint16))
+    return np.stack(frames), frames_table(times)
+
+
+def focus(planes, frames):
+    return hdr.focus_ratios(planes, frames, BLACK4, np.full(4, float(psu.WHITE_LEVEL)), GAIN, psu.READ_NOISE,
+                            (0, 0, 320, 320))
+
+
+def test_focus_ratios_are_one_when_every_frame_is_equally_sharp():
+    r = focus(*focus_bracket())
+    trusted = r[r["flag"] != "low SNR"]
+    assert len(trusted) >= 5 and (trusted["flag"] == "ok").all()
+    strong = r[np.minimum(r["snr_a"], r["snr_b"]) >= 1.5]      # both frames well above their noise
+    assert len(strong) >= 4 and np.allclose(strong["ratio"], 1, atol=0.05)
+
+
+def test_focus_ratios_flag_a_blurred_frame_from_both_sides():
+    """The signature of one frame out of focus: ratio >> 1 into it, << 1 out of it."""
+    r = focus(*focus_bracket(blur_at=4))
+    assert r.loc[3, "flag"] == "check" and r.loc[3, "ratio"] > 2
+    assert r.loc[4, "flag"] == "check" and r.loc[4, "ratio"] < 0.5
+    assert (r.drop(index=[3, 4])["flag"] != "check").all()
+
+
+# ---------------------------------------------------------------- the steps, end to end
+
+def fake_bracket(monkeypatch, planes, times):
+    frames = frames_table(times)
+    names = [frames["file"][i] for i in np.random.default_rng(0).permutation(len(times))]
+    by_name = {frames["file"][i]: (planes[i], times[i]) for i in range(len(times))}
     monkeypatch.setattr(project3.meta, "get_image_paths", lambda d: names)
     monkeypatch.setattr(project3, "check_lens", lambda paths, lens: "synthetic lens")
     monkeypatch.setattr(hdr.meta, "raw_metadata", lambda p: pd.Series(
         dict(exposure_s=by_name[p][1], iso=200, white_level=psu.WHITE_LEVEL)))
     monkeypatch.setattr(hdr.bu, "load_rggb_planes_dn", lambda p: (by_name[p][0], "RGGB"))
     dark = pd.DataFrame(dict(iso=200, channel=["R", "G1", "G2", "B"], black_dn=float(psu.BLACK_LEVEL)))
-    noise = pd.DataFrame(dict(iso=[200], K_dn_per_e=[GAIN], K_sd=[0.001]))
+    noise = pd.DataFrame(dict(iso=[200], K_dn_per_e=[GAIN], K_sd=[0.001], read_e=[psu.READ_NOISE]))
     monkeypatch.setattr(project3.cal, "load_calibration", lambda: {"dark": dark, "noise": noise})
+    monkeypatch.setattr(project3, "ORNAMENT_CROP", (0, 0, 320, 320))
+    monkeypatch.setattr(project3, "ORNAMENT_ZOOM", (40, 40, 64, 64))
+    monkeypatch.setattr(project3, "BULB_PROBES", [("bulb", 20, 20)])
+    monkeypatch.setattr(project3, "LINEARITY_PATCHES", [("left", (0, 0, 60, 60)), ("right", (100, 100, 60, 60))])
+    monkeypatch.setattr(project3, "LINEARITY_BOOT", 200)
+    return frames
 
-    args = project3.build_parser().parse_args(["--bracket", "--output", str(tmp_path), "--bracket-dir", "x"])
-    got = project3.run_bracket(args)
 
-    assert got["frames"]["exposure_s"].tolist() == TIMES
-    assert (got["levels"] == 4077).all() and got["K"] == pytest.approx(GAIN)
-    out = tmp_path / "bracket"
-    for name in ("bracket_frames.csv", "bracket_frames.txt", "bracket.png", "focus_first.png", "focus_last.png"):
-        assert (out / name).stat().st_size > 0
-    csv = pd.read_csv(out / "bracket_frames.csv")
-    assert list(csv["file"]) == list(frames["file"]) and "clip_G1_dn" in csv
-    assert "\\label{tab:bracket}" in (out / "bracket_frames.txt").read_text()
+def test_both_steps_end_to_end_share_one_load_and_stay_within_95_columns(monkeypatch, tmp_path, capsys):
+    planes, frames = focus_bracket()
+    fake_bracket(monkeypatch, planes, list(frames["exposure_s"]))
+    loads = []
+    real_load = hdr.load_bracket
+    monkeypatch.setattr(hdr, "load_bracket", lambda paths: loads.append(1) or real_load(paths))
+
+    assert project3.main(["--output", str(tmp_path), "--bracket-dir", "x"]) == 0
+
+    assert len(loads) == 1
+    for name in ("bracket_frames.csv", "bracket_frames.txt", "ceiling.csv", "focus_ratios.csv", "bracket.png",
+                 "focus_frames.png", "focus_zoom.png"):
+        assert (tmp_path / "bracket" / name).stat().st_size > 0, name
+    for name in ("linearity.png", "linearity_fits.csv", "linearity_fits.txt", "linearity_levels.csv",
+                 "linearity_responsivity.csv"):
+        assert (tmp_path / "linearity" / name).stat().st_size > 0, name
+    assert list(pd.read_csv(tmp_path / "bracket" / "bracket_frames.csv")["file"]) == list(frames["file"])
+    assert "\\label{tab:linearity}" in (tmp_path / "linearity" / "linearity_fits.txt").read_text()
     printed = capsys.readouterr().out.splitlines()
-    assert max(len(line) for line in printed) <= 95
+    assert max(len(line) for line in printed) <= 95, max(printed, key=len)

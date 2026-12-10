@@ -2,6 +2,7 @@
 
     uv run python project3.py                # every implemented step (the one command)
     uv run python project3.py --bracket      # only: load the bracket, clip levels, focus check
+    uv run python project3.py --linearity    # only: linearity on the sill and flat white
     uv run python project3.py --help         # all options
 
 Layout follows EE513_Project1/project1.py and EE513_Project2/project2.py: defaults are named
@@ -9,10 +10,12 @@ constants at the top, and each step is a run_* function. PROJECT3_TRACKER.md tra
 DECISIONS.md the decisions and verification.
 
 Steps:
-    bracket  Load one bracket (--bracket-dir), sort it by EXIF exposure time, find the clip
-             level per frame and Bayer plane, summarize clipped and dim pixels per frame, plot
-             the bracket (notebook A, part 2), and zoom both ends against the middle frame for
-             focus.
+    bracket    Load one bracket (--bracket-dir), sort it by EXIF exposure time, report the
+               clip level and the largest values per frame and Bayer plane, summarize clipped
+               and dim pixels per frame, plot the bracket (notebook A, part 2), and check focus
+               on every frame over one fixed window (the ornament).
+    linearity  Signal vs. exposure time on patches that never clip (the window sill on both
+               sides of the branch, and the flat white), with linearity_test.py's fits.
 
 [Assignment] = Professor James McNames, "Project 3: An Applied Imaging System," EE 513,
 Portland State University, Fall 2026 (Canvas). HDR methods follow his Lecture 14 notebooks
@@ -25,7 +28,10 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
+from scipy.stats import spearmanr
 
+import linearity_test as lt   # Part 0
+import my_library.burst as bu
 import my_library.calibration as cal
 import my_library.hdr as hdr
 import my_library.hdr_figures as hfig
@@ -43,7 +49,18 @@ DEFAULT_OUTPUT = Path("output/project3")
 EXPECTED_LENS = "iPhone 16 Pro Max back camera 6.765mm f/1.78"
 # Fallback black level if calibration/ has no dark frames: Project 1's measured value (Q13).
 BLACK_LEVEL_DN = 527.45
-FOCUS_CROP = 128         # plane px per side of the focus-check window (256 x 256 sensor px)
+# Crops in full-frame sensor pixels (row, col, height, width), measured on the landscape image.
+# The ornament crop from the To Do (738, 525, 1020 x 1020) extended up and left to take in the
+# green bulb at row 340, col 506 near where the ornament hangs (tracker Q17). Adjust by eye.
+ORNAMENT_CROP = (300, 450, 1460, 1100)
+ORNAMENT_ZOOM = (1088, 876, 320, 320)    # centre of the To Do's ornament crop, shown at full size
+BULB_PROBES = [("bulb_340_506", 340, 506)]   # green bulb that should clip (tracker Q17)
+# Linearity patches that never clip. The sill (2094, 2298, 119 x 435) has one plant branch
+# across it, so it is split into halves; move the split to sit either side of the branch.
+LINEARITY_PATCHES = [("sill left", (2094, 2298, 118, 216)), ("sill right", (2094, 2516, 118, 216)),
+                     ("flat white", (668, 3684, 254, 240))]
+NEIGHBOR_RHO = -0.08     # Part 0: lag-1 noise correlation of these files (neighbor_correlation_test)
+LINEARITY_BOOT = 2000    # bootstrap resamples for the linearity CIs
 
 TODO = """
     To Do:
@@ -106,18 +123,14 @@ def fmt(x, digits=1):
     return "-" if not np.isfinite(x) else f"{x:.{digits}f}"
 
 
-def run_bracket(args):
-    """Critical-path item 3: load the bracket, clip levels, per-frame summary, bracket and focus figures.
+def load_state(args, state, verbose=True):
+    """Load the bracket and its calibration once; later steps reuse them from `state`.
 
-    Writes to <output>/bracket/: bracket_frames.csv, bracket_frames.txt (LaTeX), bracket.png,
-    focus_first.png, focus_last.png.
-
-    Returns
-    -------
-    dict with planes (N, 4, h, w) DN, frames, levels, black, K for the next steps.
+    Clip level: 4095 DN (the declared white level) for every plane, per tracker Q17. Red and
+    blue measured exactly that; green never formed a plateau, and checking it is deferred.
     """
-    out = args.output / "bracket"
-    out.mkdir(parents=True, exist_ok=True)
+    if "planes" in state:
+        return state
     paths = meta.get_image_paths(args.bracket_dir)
     if not paths:
         raise SystemExit(f"no raw files in {report.rel(args.bracket_dir)}")
@@ -127,59 +140,200 @@ def run_bracket(args):
     calib = cal.load_calibration()
     black, black_src = cal.black_levels(calib, iso, BLACK_LEVEL_DN)
     K, K_sd, K_src = hdr.conversion_gain(calib, iso, paths[0], float(np.mean(black)), white)
-    per_frame, levels = hdr.bracket_clip_levels(planes, white)
-    summary = hdr.bracket_summary(planes, frames, levels, black, K)
-
+    read_e = hdr.read_noise_e(calib, iso, paths[0], K, float(np.mean(black)), white)
+    state.update(planes=planes, frames=frames, black=black, levels=np.full(4, white), K=K,
+                 read_e=read_e, iso=iso, white=white)
     t = frames["exposure_s"].to_numpy()
-    steps = np.log2(t[1:] / t[:-1])
-    report.say(f"Bracket: {report.rel(args.bracket_dir)}, {len(frames)} frames, ISO {iso}, {lens}", indent=2, hang=4)
-    report.say(f"Shutter {hfig.shutter_label(t[0])} to {hfig.shutter_label(t[-1])}: "
-               f"{np.log2(t[-1] / t[0]):.1f} stops; spacing {steps.min():.2f} to {steps.max():.2f} stops",
-               indent=2, hang=4)
-    report.say(f"Planes {planes.shape[2]} x {planes.shape[3]} per Bayer channel; black "
-               f"{', '.join(f'{b:.2f}' for b in black)} DN ({black_src})", indent=2, hang=4)
-    report.say(f"K = {K:.4f}" + (f" +/- {K_sd:.4f}" if np.isfinite(K_sd) else "") + f" DN/e- ({K_src})",
-               indent=2, hang=4)
+    if verbose:
+        steps = np.log2(t[1:] / t[:-1])
+        report.say(f"Bracket: {report.rel(args.bracket_dir)}, {len(frames)} frames, ISO {iso}, {lens}",
+                   indent=2, hang=4)
+        report.say(f"Shutter {hfig.shutter_label(t[0])} to {hfig.shutter_label(t[-1])}: "
+                   f"{np.log2(t[-1] / t[0]):.1f} stops; spacing {steps.min():.2f} to {steps.max():.2f} stops",
+                   indent=2, hang=4)
+        report.say(f"Planes {planes.shape[2]} x {planes.shape[3]} per Bayer channel; black "
+                   f"{', '.join(f'{b:.2f}' for b in black)} DN ({black_src})", indent=2, hang=4)
+        report.say(f"K = {K:.4f}" + (f" +/- {K_sd:.4f}" if np.isfinite(K_sd) else "")
+                   + f" DN/e- ({K_src}); read noise {read_e:.2f} e-", indent=2, hang=4)
+    return state
 
-    report.banner("CHECK", "3a", "clip level per frame and Bayer plane (DN; '-' = did not clip)")
+
+def run_bracket(args, state):
+    """Critical-path item 3: clip levels and ceiling, per-frame summary, bracket and focus figures.
+
+    Writes to <output>/bracket/: bracket_frames.csv, bracket_frames.txt (LaTeX), ceiling.csv,
+    focus_ratios.csv, bracket.png, focus_frames.png (every frame, ornament crop) and
+    focus_zoom.png (every frame, centre of the ornament, full resolution).
+    """
+    out = args.output / "bracket"
+    out.mkdir(parents=True, exist_ok=True)
+    st = load_state(args, state)
+    planes, frames, black, levels, K, white = (st[k] for k in ("planes", "frames", "black", "levels", "K", "white"))
+    per_frame, found = hdr.bracket_clip_levels(planes, white)
+    summary = hdr.bracket_summary(planes, frames, levels, black, K)
+    t = frames["exposure_s"].to_numpy()
+
+    report.banner("CHECK", "3a", "clip plateau per frame and Bayer plane (DN; '-' = no plateau)")
     rows = [[hfig.shutter_label(ti), *(fmt(v, 0) for v in pf)] for ti, pf in zip(t, per_frame)]
-    rows += [None, ["bracket", *(fmt(v, 0) for v in levels)]]
+    rows += [None, ["bracket", *(fmt(v, 0) for v in found)]]
     report.table(["shutter", "R", "G1", "G2", "B"], rows)
-    report.say(f"Declared white level {white:.0f} DN. The bracket's clip levels sit "
-               f"{white - levels.max():.0f} to {white - levels.min():.0f} DN below it; pixels within "
-               f"{hdr.CLIP_MARGIN_DN} DN of a plane's level count as clipped.", indent=2, hang=4)
+    report.say(f"Using {white:.0f} DN (the declared white level) as every plane's clip level (tracker "
+               f"Q17); pixels within {hdr.CLIP_MARGIN_DN} DN of it count as clipped. A plateau needs "
+               f"{100 * hdr.CLIP_MIN_FRACTION:g}% of a plane, so a small light can clip without one: "
+               "see the next table.", indent=2, hang=4)
+
+    ceiling = hdr.ceiling_table(planes, frames, white, probes=BULB_PROBES)
+    ceiling.to_csv(out / "ceiling.csv", index=False)
+    report.banner("CHECK", "3a+", f"largest value per plane, pixels within {hdr.CLIP_MARGIN_DN} DN of "
+                  f"{white:.0f}, and the green bulb")
+    probe = BULB_PROBES[0][0]
+    report.table(["shutter", "max R", "max G1", "max G2", "max B", "near G1", "near G2", "near R+B",
+                  "bulb G"],
+                 [[hfig.shutter_label(r.exposure_s), r.max_R, r.max_G1, r.max_G2, r.max_B, r.near_G1,
+                   r.near_G2, r.near_R + r.near_B, getattr(r, probe)] for r in ceiling.itertuples()])
+    report.say(f"bulb G = largest green value within 8 plane pixels of sensor row {BULB_PROBES[0][1]}, "
+               f"col {BULB_PROBES[0][2]}.", indent=2, hang=4)
 
     report.banner("CHECK", "3b", "per frame: clipped, dim (under "
                   f"{hdr.DIM_ELECTRONS:g} e- per pixel), median signal")
     report.table(["file", "shutter", "stops", "clipped %", "dim %", "median e-"],
                  [[r.file, hfig.shutter_label(r.exposure_s), f"{r.stops:.2f}", fmt(r.clipped_pct),
                    fmt(r.dim_pct), fmt(r.median_e)] for r in summary.itertuples()])
-
-    table = summary.join(pd.DataFrame(per_frame, columns=[f"clip_{c}_dn" for c in ("R", "G1", "G2", "B")]))
+    table = summary.join(pd.DataFrame(per_frame, columns=[f"clip_{c}_dn" for c in bu.RGGB_PLANES]))
     table.to_csv(out / "bracket_frames.csv", index=False)
     lf.generate_table(
         [summary["file"].tolist(), [hfig.shutter_label(x) for x in summary["exposure_s"]],
          [f"{x:.2f}" for x in summary["stops"]], [fmt(x) for x in summary["clipped_pct"]],
          [fmt(x) for x in summary["dim_pct"]], [fmt(x) for x in summary["median_e"]]],
         ["File", "Shutter", "Stops", "Clipped (\\%)", "Dim (\\%)", "Median (e$^-$)"],
-        caption=f"The ISO {iso} bracket, shortest to longest exposure. Clipped: any Bayer plane within "
-                f"{hdr.CLIP_MARGIN_DN} DN of its measured clip level. Dim: under {hdr.DIM_ELECTRONS:g} "
+        caption=f"The ISO {st['iso']} bracket, shortest to longest exposure. Clipped: any Bayer plane within "
+                f"{hdr.CLIP_MARGIN_DN} DN of {white:.0f} DN. Dim: under {hdr.DIM_ELECTRONS:g} "
                 f"electrons per pixel, with K = {K:.3f} DN/e$^-$.",
         output_path=out / "bracket_frames.txt", VERBOSE=False, align="lrrrrr", label="tab:bracket")
-
     hfig.plot_bracket(planes, frames, levels, black, K, out / "bracket.png", show=args.show)
-    windows = {end: hfig.plot_focus_check(planes, frames, black, levels, K, end, out / f"focus_{end}.png",
-                                          size=FOCUS_CROP, show=args.show) for end in ("first", "last")}
-    report.say("Focus check (look at these before trusting the bracket): "
-               + "; ".join(f"{end} frame vs. {frames['file'].iloc[ref]} "
-                           f"({hfig.shutter_label(frames['exposure_s'].iloc[ref])}), window at sensor row "
-                           f"{2 * r}, col {2 * c}" for end, (r, c, ref) in windows.items()), indent=2, hang=4)
-    report.say(f"Wrote {report.rel(out)}/: bracket_frames.csv, bracket_frames.txt, bracket.png, "
-               "focus_first.png, focus_last.png", indent=2, hang=4)
-    return dict(planes=planes, frames=frames, levels=levels, black=black, K=K)
+
+    ratios = hdr.focus_ratios(planes, frames, black, levels, K, st["read_e"], ORNAMENT_CROP, rho=NEIGHBOR_RHO)
+    ratios.to_csv(out / "focus_ratios.csv", index=False)
+    report.banner("CHECK", "3c", "focus: sharpness of each frame vs. the next longer one (ornament crop)")
+    report.table(["frame", "shutter", "next", "pairs", "edge/noise", "ratio", "flag"],
+                 [[r.file_a, hfig.shutter_label(r.t_a), hfig.shutter_label(r.t_b), r.n_pairs,
+                   f"{fmt(r.snr_a)} / {fmt(r.snr_b)}", fmt(r.ratio, 2), r.flag] for r in ratios.itertuples()])
+    report.say(f"ratio = noise-corrected edge contrast of a frame over the next frame's, on pixels "
+               f"2 px clear of clipping and above {hdr.DIM_ELECTRONS:g} e- in both (1 = equally sharp; "
+               "pairs with edge/noise under about 2 read up to 20% low on simulated data). A frame that "
+               f"lost focus alone reads >> 1 before it and << 1 after it. 'check' = outside "
+               f"1/{hdr.FOCUS_RATIO_TOL:g} to {hdr.FOCUS_RATIO_TOL:g}; 'low SNR' = edges under "
+               f"{hdr.FOCUS_MIN_SNR:g}x the noise energy in both frames (ratio not trusted).", indent=2, hang=4)
+    flagged = ratios[ratios["flag"] == "check"]
+    report.say("Focus: " + ("no pair outside the tolerance." if flagged.empty else
+                            f"{len(flagged)} pair(s) flagged: "
+                            + ", ".join(f"{a} vs. {b}" for a, b in zip(flagged["file_a"], flagged["file_b"]))
+                            + ". Look at focus_zoom.png."), indent=2, hang=4)
+    hfig.plot_focus_frames(planes, frames, black, levels, K, ORNAMENT_CROP, out / "focus_frames.png",
+                           factor=2, ratios=ratios, show=args.show)
+    hfig.plot_focus_frames(planes, frames, black, levels, K, ORNAMENT_ZOOM, out / "focus_zoom.png",
+                           factor=1, ratios=ratios, show=args.show,
+                           title="Focus check at full resolution (one plane pixel per 2 x 2 block), "
+                                 f"sensor rows {ORNAMENT_ZOOM[0]}:{ORNAMENT_ZOOM[0] + ORNAMENT_ZOOM[2]}, "
+                                 f"cols {ORNAMENT_ZOOM[1]}:{ORNAMENT_ZOOM[1] + ORNAMENT_ZOOM[3]}")
+    report.say(f"Wrote {report.rel(out)}/: bracket_frames.csv, bracket_frames.txt, ceiling.csv, "
+               "focus_ratios.csv, bracket.png, focus_frames.png, focus_zoom.png", indent=2, hang=4)
+    return dict(ratios=ratios)
 
 
-PARTS = {"bracket": run_bracket}
+def short_verdict(verdict):
+    """linearity_test's verdict as one word for the table; the full text goes to the CSV."""
+    for key, word in (("LINEAR WITH OFFSET", "offset"), ("NOT LINEAR", "curved"),
+                      ("TOO FEW", "too few"), ("LINEAR", "linear")):
+        if str(verdict).startswith(key):
+            return word
+    return str(verdict)
+
+
+def run_linearity(args, state):
+    """Critical-path item 4: is signal proportional to exposure time on patches that never clip?
+
+    Reuses linearity_test.py (Part 0) unchanged: build_curves drops exposures above 0.9 of the
+    span or with clipped pixels, analyze_curves fits each (green plane, patch) curve with a
+    bootstrap 95% CI over exposure levels and gives a verdict, frame_ratios gives each frame's
+    responsivity signal / (k t). Only the input table is new (hdr.bracket_patch_levels).
+
+    Writes to <output>/linearity/: linearity_levels.csv, linearity_fits.csv, linearity_fits.txt
+    (LaTeX), linearity_responsivity.csv, linearity.png.
+    """
+    out = args.output / "linearity"
+    out.mkdir(parents=True, exist_ok=True)
+    st = load_state(args, state, verbose="planes" not in state)
+    levels_df = hdr.bracket_patch_levels(st["planes"], st["frames"], LINEARITY_PATCHES, st["black"], st["levels"])
+    curves = lt.build_curves(levels_df)
+    res = lt.analyze_curves(curves, n_boot=LINEARITY_BOOT)
+    fr = lt.frame_ratios(levels_df, curves, res)
+    names = [n for n, _ in LINEARITY_PATCHES]
+
+    report.banner("CHECK", "4a", "linearity per patch and green plane (95% bootstrap CI over exposures)")
+    rows = []
+    for r in res.itertuples():
+        if np.isfinite(getattr(r, "slope", np.nan)) and not np.isfinite(r.exponent):
+            rows.append([names[r.patch], f"G{r.green + 1}", r.n_points, "- (dim)",
+                         f"{r.intercept_dn:+.1f} [{r.intercept_dn_lo:+.1f}, {r.intercept_dn_hi:+.1f}]",
+                         f"{100 * r.max_resid:.2f}", "no exp."])
+            continue
+        if not np.isfinite(getattr(r, "slope", np.nan)):
+            rows.append([names[r.patch], f"G{r.green + 1}", r.n_points, "-", "-", "-", short_verdict(r.verdict)])
+            continue
+        rows.append([names[r.patch], f"G{r.green + 1}", r.n_points,
+                     f"{r.exponent:.3f} [{r.exponent_lo:.3f}, {r.exponent_hi:.3f}]",
+                     f"{r.intercept_dn:+.1f} [{r.intercept_dn_lo:+.1f}, {r.intercept_dn_hi:+.1f}]",
+                     f"{100 * r.max_resid:.2f}", short_verdict(r.verdict)])
+    report.table(["patch", "plane", "n", "exponent", "intercept (DN)", "max res %", "verdict"], rows)
+    report.say("n = exposures used (signal under 0.9 of the span, no clipped pixels). Exponent: slope of "
+               "log signal vs. log time over points above 1% of the span (1 = linear). Intercept: "
+               "black-level error in DN. max res %: largest miss of the best line through the origin, "
+               "as % of the top of the range. '- (dim)' / 'no exp.': under 3 points above 1% of the "
+               "span, so no exponent and no verdict.", indent=2, hang=4)
+
+    report.banner("CHECK", "4b", "dim end: worst relative error from the through-origin line")
+    report.table(["patch", "plane", "worst %", "at", "DN above black", "points"],
+                 [[names[r.patch], f"G{r.green + 1}", fmt(100 * r.rel_resid_max), hfig.shutter_label(r.rel_resid_t),
+                   fmt(r.rel_resid_dn, 0), int(r.rel_resid_n)]
+                  for r in res.itertuples() if np.isfinite(getattr(r, "rel_resid_max", np.nan))])
+    if len(fr):
+        d = fr[fr["green"] == 0]
+        ratio = d["ratio"].to_numpy()
+        rho_t = spearmanr(np.log(d["exposure_s"]), ratio).statistic if np.ptp(ratio) > 0 else np.nan
+        rho_ot = spearmanr(d["order"], d["exposure_s"]).statistic
+        report.say(f"Responsivity, {names[0]}, G1, {len(d)} frames at least 20 DN above black: "
+                   f"scatter {100 * ratio.std(ddof=1) / ratio.mean():.2f}% (std), Spearman rho vs. "
+                   f"exposure {rho_t:+.2f}. Capture order vs. exposure: rho {rho_ot:+.2f}, so drift "
+                   "and an exposure-dependent error " + ("cannot be told apart here."
+                                                         if abs(rho_ot) > 0.8 else "can be told apart."),
+                   indent=2, hang=4)
+
+    levels_df.to_csv(out / "linearity_levels.csv", index=False)
+    res.assign(patch_name=[names[p] for p in res["patch"]]).to_csv(out / "linearity_fits.csv", index=False)
+    fr.to_csv(out / "linearity_responsivity.csv", index=False)
+    fit = res[res["slope"].notna()] if "slope" in res else res.iloc[0:0]
+    lf.generate_table(
+        [[names[p] for p in fit["patch"]], [f"G{g + 1}" for g in fit["green"]], [str(n) for n in fit["n_points"]],
+         [f"{e:.3f} [{lo:.3f}, {hi:.3f}]" if np.isfinite(e) else "--"
+          for e, lo, hi in zip(fit["exponent"], fit["exponent_lo"], fit["exponent_hi"])],
+         [f"{e:+.1f} [{lo:+.1f}, {hi:+.1f}]" for e, lo, hi in zip(fit["intercept_dn"], fit["intercept_dn_lo"],
+                                                                  fit["intercept_dn_hi"])],
+         [f"{100 * m:.2f}" for m in fit["max_resid"]],
+         [short_verdict(v) if np.isfinite(e) else "no exponent" for v, e in zip(fit["verdict"], fit["exponent"])]],
+        ["Patch", "Plane", "$n$", "Exponent [95\\% CI]", "Intercept, DN [95\\% CI]", "Max residual (\\%)",
+         "Verdict"],
+        caption=f"Linearity of the ISO {st['iso']} bracket on patches that never clip. CIs: bootstrap over "
+                f"exposure levels ({LINEARITY_BOOT} resamples). Residual: largest miss of the best line "
+                "through the origin, as a percentage of the top of the fitted range.",
+        output_path=out / "linearity_fits.txt", VERBOSE=False, align="llrcccl", label="tab:linearity")
+    lt.plot_results(curves, res, out / "linearity.png", args.show, fr=fr)
+    report.say(f"Wrote {report.rel(out)}/: linearity.png, linearity_fits.csv, linearity_fits.txt, "
+               "linearity_levels.csv, linearity_responsivity.csv", indent=2, hang=4)
+    return dict(linearity=res)
+
+
+PARTS = {"bracket": run_bracket, "linearity": run_linearity}
 
 
 def build_parser():
@@ -188,6 +342,8 @@ def build_parser():
     steps = p.add_argument_group("steps (none given = all)")
     steps.add_argument("--bracket", action="store_true",
                        help="load the bracket, clip levels, per-frame summary, bracket and focus figures")
+    steps.add_argument("--linearity", action="store_true",
+                       help="signal vs. exposure time on the sill and flat white patches")
     p.add_argument("--bracket-dir", type=Path, default=DEFAULT_BRACKET,
                    help=f"folder of one bracket's raw files (default {DEFAULT_BRACKET})")
     p.add_argument("--output", type=Path, default=DEFAULT_OUTPUT, help=f"default {DEFAULT_OUTPUT}")
@@ -201,9 +357,10 @@ def main(argv=None):
     args = build_parser().parse_args(argv)
     args.output.mkdir(parents=True, exist_ok=True)
     chosen = [name for name in PARTS if getattr(args, name)] or list(PARTS)
+    state = {}
     for name in chosen:
         print(f"\n=================== {name} ===================")
-        PARTS[name](args)
+        state.update(PARTS[name](args, state) or {})
     return 0
 
 
