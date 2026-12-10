@@ -49,7 +49,7 @@ def plot_bracket(planes, frames, levels, black, K, path, thumb_width=400, cols=5
     """Save every frame of the bracket as a thumbnail with clipped (orange) and dim (blue) pixels.
 
     Each panel is the green planes, gamma 1/2.2, scaled so that frame's own clip level is white
-    (notebook A, part 2). Clipped: any Bayer plane within hdr.CLIP_MARGIN_DN of its clip level.
+    (notebook A, part 2). Clipped: any Bayer plane at or above hdr.clip_threshold.
     Dim: under hdr.DIM_ELECTRONS electrons per pixel. Titles give the shutter time and both
     percentages, computed at full resolution.
 
@@ -66,7 +66,7 @@ def plot_bracket(planes, frames, levels, black, K, path, thumb_width=400, cols=5
     for ax in axes.ravel():
         ax.axis("off")
     for ax, f, t in zip(axes.ravel(), planes, frames["exposure_s"]):
-        clip = hdr.clipped_mask(f, levels)
+        clip = hdr.clipped_mask(f, levels, black)
         dim = hdr.dim_mask(f, black, K, clip)
         rgb = np.repeat(bf.display_map(block_reduce(green_linear(f, black, levels), factor), 0, 1, GAMMA)[..., None],
                         3, axis=2)
@@ -114,7 +114,7 @@ def plot_focus_frames(planes, frames, black, levels, K, rect, path, factor=1, ra
         ax.axis("off")
     for k, (ax, f, t) in enumerate(zip(axes.ravel(), planes, frames["exposure_s"])):
         f = f[sl]
-        clip = hdr.clipped_mask(f, levels)
+        clip = hdr.clipped_mask(f, levels, black)
         dim = hdr.dim_mask(f, black, K, clip)
         rgb = np.repeat(bf.display_map(block_reduce(green_linear(f, black, levels), factor), 0, 1, GAMMA)[..., None],
                         3, axis=2)
@@ -125,7 +125,7 @@ def plot_focus_frames(planes, frames, black, levels, K, rect, path, factor=1, ra
         label = shutter_label(t)
         if ratios is not None and k < len(ratios):
             r = ratios.iloc[k]
-            label += f"\nvs. next: {r['ratio']:.2f} ({r['flag']})" if np.isfinite(r["ratio"]) else "\nvs. next: -"
+            label += f"\nvs. next: {r['ratio']:.2f} ({r['flag']})" if not np.isnan(r["ratio"]) else "\nvs. next: -"
         ax.set_title(label, fontsize=9)
     title = title or f"Focus check: sensor rows {rect[0]}:{rect[0] + rect[2]}, cols {rect[1]}:{rect[1] + rect[3]}"
     fig.suptitle(textwrap.fill(title + "; orange = clipped, blue = dim", int(12 * cols * inch)), fontsize=10)
@@ -150,7 +150,7 @@ def rough_rgb(frame_planes, black, white_level, factor=1, wb_from=None):
     """
     f = np.asarray(frame_planes, np.float32)
     ch = np.stack([f[0] - black[0], (f[1] - black[1] + f[2] - black[2]) / 2, f[3] - black[3]])
-    ok = ~hdr.clipped_mask(frame_planes, np.full(4, float(white_level)))
+    ok = ~hdr.clipped_mask(frame_planes, np.full(4, float(white_level)), black)
     gains = wb_from if wb_from is not None else np.array(
         [ch[1][ok].mean() / max(ch[c][ok].mean(), 1e-6) for c in range(3)])
     rgb = np.stack([block_reduce(ch[c] * gains[c], factor) for c in range(3)], axis=-1)

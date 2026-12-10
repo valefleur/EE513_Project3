@@ -362,11 +362,19 @@ Failure modes 4–7 were all found on simulated data, before any real run.
 
 **Open questions**
 - Green's clip level (tracker Q17): 4095 is used; the spread over the top 8 DN is a winter-break item.
+- **Clip threshold is now 0.99 of the span** (`hdr.CLIP_FRACTION`, `hdr.clip_threshold`), about
+  4059 DN at ISO 200, replacing notebook A's 8 DN margin everywhere (masks, ceiling table, linearity
+  patches). Green spreads over the top few DN and Part 0's clipped green patch averaged 4077 DN, so an
+  8 DN margin let saturated green through as valid. Same rule as linearity_test.py (Part 0).
+- **Focus check gates on the sharper frame only** (`hdr.focus_ratios`). Before, both frames had to
+  have edge energy above noise, so a frame blurred into its noise read "low SNR" instead of
+  "check". Now its edge term is floored at 0 and the ratio is 0 or inf, flagged "check"
+  (test_focus_ratios_flag_a_frame_whose_edges_sink_into_its_noise; fails on the old rule).
 - The crop positions, including the bulb probe (tracker Q18); `--crops` draws them (patch 007).
 - Why the focus ratios lean above 1 (tracker Q20).
 
 **Code:** `project3.py :: load_state, run_bracket, check_lens`; `my_library/hdr.py :: load_bracket,
-clip_level, bracket_clip_levels, clipped_mask, electrons_per_pixel, dim_mask, conversion_gain,
+clip_level, bracket_clip_levels, clip_threshold, clipped_mask, electrons_per_pixel, dim_mask, conversion_gain,
 read_noise_e, bracket_summary, ceiling_table, sensor_to_plane, green_rate, gradient_energy,
 focus_ratios`; `my_library/hdr_figures.py :: plot_bracket, plot_focus_frames`.
 

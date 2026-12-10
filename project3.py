@@ -130,8 +130,8 @@ def check_lens(paths, expected_lens):
 
 
 def fmt(x, digits=1):
-    """A table cell: '-' for NaN, else the number to `digits` decimals."""
-    return "-" if not np.isfinite(x) else f"{x:.{digits}f}"
+    """A table cell: '-' for NaN, else the number to `digits` decimals ('inf' for infinity)."""
+    return "-" if np.isnan(x) else f"{x:.{digits}f}"
 
 
 def load_state(args, state, verbose=True):
@@ -188,15 +188,17 @@ def run_bracket(args, state):
     rows = [[hfig.shutter_label(ti), *(fmt(v, 0) for v in pf)] for ti, pf in zip(t, per_frame)]
     rows += [None, ["bracket", *(fmt(v, 0) for v in found)]]
     report.table(["shutter", "R", "G1", "G2", "B"], rows)
+    clip_dn = hdr.clip_threshold(np.full(4, white), black)
     report.say(f"Using {white:.0f} DN (the declared white level) as every plane's clip level (tracker "
-               f"Q17); pixels within {hdr.CLIP_MARGIN_DN} DN of it count as clipped. A plateau needs "
+               f"Q17); pixels at or above {hdr.CLIP_FRACTION:g} of the span from black "
+               f"({clip_dn.min():.0f} DN) count as clipped. A plateau needs "
                f"{100 * hdr.CLIP_MIN_FRACTION:g}% of a plane, so a small light can clip without one: "
                "see the next table.", indent=2, hang=4)
 
-    ceiling = hdr.ceiling_table(planes, frames, white, probes=BULB_PROBES)
+    ceiling = hdr.ceiling_table(planes, frames, white, black, probes=BULB_PROBES)
     ceiling.to_csv(out / "ceiling.csv", index=False)
-    report.banner("CHECK", "3a+", f"largest value per plane, pixels within {hdr.CLIP_MARGIN_DN} DN of "
-                  f"{white:.0f}, and the green bulb")
+    report.banner("CHECK", "3a+", f"largest value per plane, pixels at or above {clip_dn.min():.0f} DN, "
+                  "and the green bulb")
     probe = BULB_PROBES[0][0]
     report.table(["shutter", "max R", "max G1", "max G2", "max B", "near G1", "near G2", "near R+B",
                   "bulb G"],
@@ -217,8 +219,8 @@ def run_bracket(args, state):
          [f"{x:.2f}" for x in summary["stops"]], [fmt(x) for x in summary["clipped_pct"]],
          [fmt(x) for x in summary["dim_pct"]], [fmt(x) for x in summary["median_e"]]],
         ["File", "Shutter", "Stops", "Clipped (\\%)", "Dim (\\%)", "Median (e$^-$)"],
-        caption=f"The ISO {st['iso']} bracket, shortest to longest exposure. Clipped: any Bayer plane within "
-                f"{hdr.CLIP_MARGIN_DN} DN of {white:.0f} DN. Dim: under {hdr.DIM_ELECTRONS:g} "
+        caption=f"The ISO {st['iso']} bracket, shortest to longest exposure. Clipped: any Bayer plane at or above "
+                f"{hdr.CLIP_FRACTION:g} of the span from black to {white:.0f} DN. Dim: under {hdr.DIM_ELECTRONS:g} "
                 f"electrons per pixel, with K = {K:.3f} DN/e$^-$.",
         output_path=out / "bracket_frames.txt", VERBOSE=False, align="lrrrrr", label="tab:bracket")
     hfig.plot_bracket(planes, frames, levels, black, K, out / "bracket.png", show=args.show)
@@ -361,7 +363,7 @@ def run_crops(args, state):
     st = load_state(args, state, verbose="planes" not in state)
     planes, frames, black, levels = (st[k] for k in ("planes", "frames", "black", "levels"))
     crops = named_crops()
-    clipped = [hdr.clipped_mask(f, levels) for f in planes]
+    clipped = [hdr.clipped_mask(f, levels, black) for f in planes]
     share = np.array([c.mean() for c in clipped])
     overview = int(np.flatnonzero(share <= 0.005).max()) if (share <= 0.005).any() else int(share.argmin())
     pick, rows = {}, []

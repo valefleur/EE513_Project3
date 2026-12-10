@@ -24,7 +24,7 @@ import my_library.burst as bu
 import my_library.image_metadata as meta
 
 CLIP_MIN_FRACTION = 1e-3   # notebook A: a plateau holding under 0.1% of the pixels is not clipping
-CLIP_MARGIN_DN = 8         # notebook A: within 8 DN of the clip level counts as clipped
+CLIP_FRACTION = 0.99       # at or above 0.99 of the span (black to clip level) counts as clipped
 DIM_ELECTRONS = 10.0       # notebook A: under 10 e- per pixel the SNR is under about 2 (shot + read)
 FOCUS_RATIO_TOL = 1.25     # a sharpness ratio outside [1/1.25, 1.25] flags a pair (focus_ratios)
 FOCUS_MIN_SNR = 0.5        # sharper frame below this edge-to-noise energy: ratio reported as low SNR
@@ -125,22 +125,49 @@ def bracket_clip_levels(planes, white_level):
     return per_frame, np.array(levels, dtype=float)
 
 
-def clipped_mask(frame_planes, levels, margin=CLIP_MARGIN_DN):
-    """Pixels (2 x 2 Bayer blocks) where any of the four planes is within `margin` of its clip level.
+def clip_threshold(levels, black, fraction=CLIP_FRACTION):
+    """The DN at or above which a pixel counts as clipped, per plane: black + fraction (level - black).
 
-    One clipped plane is enough: its color is wrong there, so the merge must not use that frame
-    at that block (notebook A marks a block by the largest of its four values).
+    One fraction of the span, used everywhere a pixel is judged clipped (masks, the ceiling
+    table, the linearity patches), so every step agrees on which pixels are clipped. 0.99 is
+    linearity_test.py's rule (Part 0, failure mode 1). A fixed 8 DN margin (notebook A) was used
+    before; it fits a sensor that clips on one value, but green here spreads over the top few DN
+    without a plateau and Part 0's clipped green patch averaged about 4077 DN, 18 DN below the
+    4095 ceiling (tracker Q17). At ISO 200 (span about 3568 DN) 0.99 puts the threshold about
+    36 DN below the clip level. Cost: a pixel at 99-99.9% of the span is dropped from that frame,
+    which the next shorter frame of the bracket covers.
 
     Parameters
     ----------
-    frame_planes : (4, h, w) raw DN.  levels : (4,) clip level per plane, DN.  margin : DN.
+    levels : (4,) clip level per plane, DN.  black : (4,) black level per plane, DN.
+    fraction : float, share of the span.
+
+    Returns
+    -------
+    float array (4,), DN.
+    """
+    b = np.asarray(black, float)
+    return b + fraction * (np.asarray(levels, float) - b)
+
+
+def clipped_mask(frame_planes, levels, black, fraction=CLIP_FRACTION):
+    """Pixels (2 x 2 Bayer blocks) where any of the four planes is at or above its clip threshold.
+
+    One clipped plane is enough: its color is wrong there, so the merge must not use that frame
+    at that block (notebook A marks a block by the largest of its four values). The threshold is
+    clip_threshold: `fraction` of the way from black to the clip level.
+
+    Parameters
+    ----------
+    frame_planes : (4, h, w) raw DN.  levels : (4,) clip level per plane, DN.
+    black : (4,) black level per plane, DN.  fraction : float, share of the span.
 
     Returns
     -------
     bool array (h, w).
     """
-    lv = np.asarray(levels, float).reshape(4, 1, 1)
-    return np.any(np.asarray(frame_planes, float) >= lv - margin, axis=0)
+    th = clip_threshold(levels, black, fraction).reshape(4, 1, 1)
+    return np.any(np.asarray(frame_planes, float) >= th, axis=0)
 
 
 def electrons_per_pixel(frame_planes, black, K):
@@ -235,7 +262,7 @@ def bracket_summary(planes, frames, levels, black, K):
     rows = []
     t_max = frames["exposure_s"].max()
     for f, (_, meta_row) in zip(planes, frames.iterrows()):
-        clip = clipped_mask(f, levels)
+        clip = clipped_mask(f, levels, black)
         e = electrons_per_pixel(f, black, K)
         dim = (e < DIM_ELECTRONS) & ~clip
         rows.append(dict(file=meta_row["file"], exposure_s=meta_row["exposure_s"],
@@ -263,8 +290,8 @@ def sensor_to_plane(rect):
     return np.s_[r:r + h], np.s_[c:c + w]
 
 
-def ceiling_table(planes, frames, white_level, margin=CLIP_MARGIN_DN, probes=()):
-    """Largest value per frame and Bayer plane, and how many pixels sit within `margin` of white.
+def ceiling_table(planes, frames, white_level, black, fraction=CLIP_FRACTION, probes=()):
+    """Largest value per frame and Bayer plane, and how many pixels count as clipped against white.
 
     The plateau rule in clip_level needs 0.1% of a plane (about 3000 pixels) on one value, so a
     single small light that clips is invisible to it. This table shows such lights directly
@@ -274,6 +301,7 @@ def ceiling_table(planes, frames, white_level, margin=CLIP_MARGIN_DN, probes=())
     Parameters
     ----------
     planes : (N, 4, h, w) DN.  frames : DataFrame from load_bracket.  white_level : DN.
+    black : (4,) DN.  fraction : share of the span (clip_threshold).
     probes : sequence of (name, sensor_row, sensor_col).
 
     Returns
@@ -282,12 +310,13 @@ def ceiling_table(planes, frames, white_level, margin=CLIP_MARGIN_DN, probes=())
     one column per probe.
     """
     names = list(bu.RGGB_PLANES)
+    th = clip_threshold(np.full(4, float(white_level)), black, fraction)
     rows = []
     for f, t in zip(planes, frames["exposure_s"]):
         row = dict(exposure_s=float(t))
-        for c, plane in zip(names, f):
+        for c, plane, th_c in zip(names, f, th):
             row[f"max_{c}"] = int(plane.max())
-            row[f"near_{c}"] = int((plane >= white_level - margin).sum())
+            row[f"near_{c}"] = int((plane >= th_c).sum())
         for name, sr, sc in probes:
             r, c0 = sr // 2, sc // 2
             win = f[1:3, max(r - 8, 0):r + 9, max(c0 - 8, 0):c0 + 9]
@@ -313,7 +342,7 @@ def bracket_patch_levels(planes, frames, patches, black, levels):
     Returns
     -------
     DataFrame with file, exposure_s, iso, green (0 = G1, 1 = G2), patch (index into patches),
-    patch_name, level, clip_frac (share at or above 0.99), black_dn, saturation_dn, order.
+    patch_name, level, clip_frac (share at or above CLIP_FRACTION), black_dn, saturation_dn, order.
     """
     rows = []
     for f, (_, m) in zip(planes, frames.iterrows()):
@@ -323,7 +352,7 @@ def bracket_patch_levels(planes, frames, patches, black, levels):
                 patch = (f[plane_index][sensor_to_plane(rect)].astype(np.float64) - black[plane_index]) / span
                 rows.append(dict(file=m["file"], exposure_s=m["exposure_s"], iso=m["iso"], green=green,
                                  patch=k, patch_name=name, level=float(patch.mean()),
-                                 clip_frac=float((patch >= 0.99).mean()),
+                                 clip_frac=float((patch >= CLIP_FRACTION).mean()),
                                  black_dn=float(black[plane_index]), saturation_dn=float(levels[plane_index])))
     df = pd.DataFrame(rows)
     rank = {name: i for i, name in enumerate(sorted(df["file"].unique()))}
@@ -405,8 +434,10 @@ def focus_ratios(planes, frames, black, levels, K, read_e, rect, min_e=DIM_ELECT
     flag: "low SNR" if neither frame's edge energy reaches FOCUS_MIN_SNR times its noise (the
     ratio then wanders by about 10% on the course sensor model); "check" if the ratio is outside
     [1/FOCUS_RATIO_TOL, FOCUS_RATIO_TOL]; "ok" otherwise. The gate uses the sharper frame of the
-    pair: blur lowers the blurred frame's own edge energy, so gating on the weaker frame would
-    file the very failure being looked for as "low SNR" (found in a test).
+    pair only: blur lowers the blurred frame's own edge energy, so gating on the weaker frame would
+    file the very failure being looked for as "low SNR" (found in a test). If the blurred frame's
+    edge energy falls to or below its noise, its edge term is taken as 0, so the ratio is 0 (or
+    inf), flagged "check".
 
     Parameters
     ----------
@@ -418,8 +449,8 @@ def focus_ratios(planes, frames, black, levels, K, read_e, rect, min_e=DIM_ELECT
     Returns
     -------
     DataFrame, one row per pair: file_a, t_a, file_b, t_b, n_pairs, snr_a, snr_b (scene gradient
-    energy over noise energy in each frame), ratio (NaN if too few pairs or if either frame's
-    gradients are not above its noise), flag.
+    energy over noise energy in each frame), ratio (NaN if too few pairs or if neither frame's
+    edges reach FOCUS_MIN_SNR; 0 or inf if one frame's edges sink into its noise), flag.
     """
     sl = sensor_to_plane(rect)
     t = frames["exposure_s"].to_numpy()
@@ -432,7 +463,7 @@ def focus_ratios(planes, frames, black, levels, K, read_e, rect, min_e=DIM_ELECT
         lev_a, lev_b = cv2.blur(rate_a, (5, 5)), cv2.blur(rate_b, (5, 5))
         weight = (lev_a + lev_b) / 2
         # Stay 2 px clear of clipping: the 5 x 5 level would average in capped values there.
-        clipped = (clipped_mask(f_a, levels) | clipped_mask(f_b, levels)).astype(np.uint8)
+        clipped = (clipped_mask(f_a, levels, black) | clipped_mask(f_b, levels, black)).astype(np.uint8)
         near_clip = cv2.dilate(clipped, np.ones((5, 5), np.uint8)).astype(bool)
         both = (~near_clip & (electrons_per_pixel(f_a, black, K) >= min_e)
                 & (electrons_per_pixel(f_b, black, K) >= min_e) & (lev_a > 0) & (lev_b > 0))
@@ -440,15 +471,15 @@ def focus_ratios(planes, frames, black, levels, K, read_e, rect, min_e=DIM_ELECT
             gradient_energy(rate, (K * np.clip(lev, 0, None) * tj + (K * read_e) ** 2 + 1 / 12) / 2 / tj ** 2,
                             lev, weight, both, rho)
             for rate, lev, tj in ((rate_a, lev_a, t[k]), (rate_b, lev_b, t[k + 1])))
-        ok = n >= min_pairs and ga > na and gb > nb
-        snr_a, snr_b = ((ga - na) / na, (gb - nb) / nb) if n else (np.nan, np.nan)
-        ratio = (ga - na) / (gb - nb) if ok else np.nan
-        if not ok or max(snr_a, snr_b) < FOCUS_MIN_SNR:
-            flag = "low SNR"
-        elif not 1 / FOCUS_RATIO_TOL <= ratio <= FOCUS_RATIO_TOL:
-            flag = "check"
+        edge_a, edge_b = ga - na, gb - nb      # edge energy above noise; <= 0 means no edges left
+        snr_a, snr_b = (edge_a / na, edge_b / nb) if n else (np.nan, np.nan)
+        # Gate on the SHARPER frame only. A frame blurred until its edges sink into its noise
+        # (edge <= 0) is the failure being looked for, so its ratio is 0 (or inf) and flagged.
+        if n < min_pairs or not max(snr_a, snr_b) >= FOCUS_MIN_SNR:
+            ratio, flag = np.nan, "low SNR"
         else:
-            flag = "ok"
+            ratio = max(edge_a, 0.0) / edge_b if edge_b > 0 else np.inf
+            flag = "ok" if 1 / FOCUS_RATIO_TOL <= ratio <= FOCUS_RATIO_TOL else "check"
         rows.append(dict(file_a=frames["file"].iloc[k], t_a=t[k], file_b=frames["file"].iloc[k + 1],
                          t_b=t[k + 1], n_pairs=n, snr_a=snr_a, snr_b=snr_b, ratio=ratio, flag=flag))
     return pd.DataFrame(rows)

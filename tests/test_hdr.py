@@ -87,12 +87,16 @@ def test_bracket_clip_levels_use_the_frames_that_clip_and_fall_back_to_white():
 
 # ---------------------------------------------------------------- masks and electrons
 
-def test_one_clipped_plane_marks_the_block_and_the_margin_counts():
+def test_one_clipped_plane_marks_the_block_and_the_threshold_is_a_fraction_of_the_span():
+    black, white = np.full(4, 527.5), np.full(4, 4095.0)
+    th = hdr.clip_threshold(white, black)
+    assert th == pytest.approx(527.5 + hdr.CLIP_FRACTION * (4095 - 527.5))      # about 4059 DN
     f = np.full((4, 2, 3), 1000, np.uint16)
-    f[3, 0, 0] = 4090                       # B only, within 8 DN of 4095
-    f[1, 1, 2] = 4080                       # G1, 15 DN below: not clipped
-    m = hdr.clipped_mask(f, np.full(4, 4095.0))
-    assert m.tolist() == [[True, False, False], [False, False, False]]
+    f[3, 0, 0] = 4090                       # B only, near the ceiling
+    f[1, 1, 2] = 4077                       # G1 at Part 0's clipped-patch mean: clipped (8 DN margin missed it)
+    f[2, 0, 2] = int(th[2]) - 1             # G2 just below the threshold: not clipped
+    m = hdr.clipped_mask(f, white, black)
+    assert m.tolist() == [[True, False, False], [False, False, True]]
 
 
 def test_electrons_and_dim_mask_from_known_dn():
@@ -110,7 +114,7 @@ def test_summary_matches_the_sensor_model_in_closed_form():
     L = light_map(h=200, w=300, seed=3)
     planes = synthetic_bracket(L, seed=4)
     s = hdr.bracket_summary(planes, frames_table(), np.full(4, float(psu.WHITE_LEVEL)), BLACK4, GAIN)
-    threshold = 1 - hdr.CLIP_MARGIN_DN / (GAIN * psu.FULL_WELL)
+    threshold = hdr.CLIP_FRACTION           # (DN - black) / span >= fraction  <=>  L t >= fraction
     for t, row in zip(TIMES, s.itertuples()):
         expect_clip = 100 * np.mean(L[0] * t >= threshold)
         expect_median = np.median(np.minimum(L[0] * t, 1.0)) * psu.FULL_WELL
@@ -179,8 +183,9 @@ def test_sensor_to_plane_halves_every_number():
 def test_ceiling_table_counts_pixels_near_white_and_probes_a_bulb():
     f = np.full((1, 4, 20, 20), 1000, np.uint16)
     f[0, 1, 5, 5] = 4095                       # one clipped G1 pixel at plane (5, 5) = sensor (10, 10)
-    f[0, 3, 0, :3] = 4090                      # three B pixels within 8 DN
-    t = hdr.ceiling_table(f, frames_table(times=[1.0]), 4095, probes=[("bulb", 12, 12)])
+    f[0, 3, 0, :3] = 4090                      # three B pixels above the clip threshold
+    f[0, 0, 0, :2] = 4000                      # two R pixels below it (about 4059 DN)
+    t = hdr.ceiling_table(f, frames_table(times=[1.0]), 4095, np.full(4, 527.5), probes=[("bulb", 12, 12)])
     r = t.iloc[0]
     assert (r.max_G1, r.near_G1, r.near_B, r.near_R, r.bulb) == (4095, 1, 3, 0, 4095)
 
@@ -271,6 +276,24 @@ def test_focus_ratios_flag_a_blurred_frame_from_both_sides():
     assert r.loc[3, "flag"] == "check" and r.loc[3, "ratio"] > 2
     assert r.loc[4, "flag"] == "check" and r.loc[4, "ratio"] < 0.5
     assert (r.drop(index=[3, 4])["flag"] != "check").all()
+
+
+def test_focus_ratios_flag_a_frame_whose_edges_sink_into_its_noise():
+    """A frame with no edges at all (flat light): its edge energy is about 0, at times below its noise
+    term. That is the worst focus failure, so both pairs must read 'check', not 'low SNR' (gating on
+    the weaker frame did that). Seed 2 gives an edge energy below the noise term (the 0 ratio)."""
+    L = textured_light()
+    times = [2.0 ** -k for k in range(8, -1, -1)]
+    seen_below_noise = False
+    for seed in range(3):
+        rng = np.random.default_rng(seed)
+        planes = np.stack([psu.expose_and_digitize(np.stack([np.full_like(L, L.mean()) if i == 4 else L] * 4), rng,
+                                                   exposure=t).astype(np.uint16) for i, t in enumerate(times)])
+        r = focus(planes, frames_table(times))
+        assert (r.loc[[3, 4], "flag"] == "check").all()
+        assert r.loc[3, "ratio"] > 10 and r.loc[4, "ratio"] < 0.1
+        seen_below_noise |= bool(r.loc[4, "snr_a"] <= 0)
+    assert seen_below_noise
 
 
 # ---------------------------------------------------------------- the steps, end to end
