@@ -185,11 +185,12 @@ scene (registered to the bracket; all three registration checks passed):
 
 | Band (by brightness) | Merge brightness bias, flat areas | Merge noise / model, flat areas | Single frame noise / model, flat areas (control) |
 | :------------------- | --------------------------------: | ------------------------------: | -----------------------------------------------: |
-| Darkest 25%          |                            +0.14% |               1.68 [1.56, 1.82] |                                1.03 [1.02, 1.04] |
-| 25–50%               |                            −0.23% |               1.87 [1.75, 2.04] |                                1.07 [1.05, 1.08] |
-| 50–75%               |                            −0.18% |               3.58 [2.25, 4.46] |                                1.16 [1.12, 1.21] |
+| Darkest 25%          |             +0.14% [+0.07, +0.21] |               1.68 [1.56, 1.82] |                                1.03 [1.02, 1.04] |
+| 25–50%               |             −0.23% [−0.32, −0.15] |               1.87 [1.75, 2.04] |                                1.07 [1.05, 1.08] |
+| 50–75%               |             −0.18% [−0.30, −0.06] |               3.58 [2.25, 4.46] |                                1.16 [1.12, 1.21] |
 
-The merge's brightness is right to within a quarter of a percent. Its noise is not as low as
+The merge's brightness is right to within a quarter of a percent (95% intervals within 0.32%;
+none includes zero, so the small biases are real). Its noise is not as low as
 predicted: 1.7–1.9 times the model in the darker half of the scene, where misalignment can't
 matter, while a single frame measured the same way matches its model to within 3–7% there. So the comparison is sound and the merge
 adds noise its model misses. The dynamic-range numbers above are therefore best read as an upper

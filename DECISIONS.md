@@ -1150,7 +1150,8 @@ Where this pipeline could show something that was not in the scene, and how I ch
    can take a color that was never there. Check: the chi map (`11c_chi_map.png`) marks every block
    where some frame is more than 5 noise sd from the merge; the merged brightness agrees with a
    30-frame tripod average to +0.26 to +0.84% per band on all blocks in the darkest 99% (7d), and
-   to at most 0.25% on flat blocks in the darkest 75% (7e). The brightest 1% reads +2.9% (7d).
+   to at most 0.25% on flat blocks in the darkest 75% (7e; 95% intervals within 0.32%, none
+   including zero). The brightest 1% reads +2.9% (7d).
 2. **Alignment.** A sub-pixel error doubles edges, and bilinear resampling softens them.
    Check: two estimators agree within 0.19 px on every pair (5a); the reference registration
    passes three checks (7c); edges light up in the chi map when alignment is off.

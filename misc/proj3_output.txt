@@ -519,7 +519,7 @@ all images from the same camera: ('iPhone 16 Pro Max back camera 6.765mm f/1.78'
     APC_1249.dng      1/4 s               19.3                 18.9
     APC_1251.dng      1/2 s               30.2                 33.5
     APC_1253.dng        1 s               36.5                 41.5
-  15 aligned frames, 4030 x 3022, fused in 79 s (12 pyramid levels). share: mean of the
+  15 aligned frames, 4030 x 3022, fused in 81 s (12 pyramid levels). share: mean of the
       normalized weight W_j; largest: pixels where frame j has the largest weight. Weights:
       contrast x saturation x well-exposedness, white balance 'led'.
 
@@ -527,8 +527,8 @@ all images from the same camera: ('iPhone 16 Pro Max back camera 6.765mm f/1.78'
   =======================================================================
     our weights        mean |diff|  99% |diff|  max |diff|  PSNR dB
     -----------------  -----------  ----------  ----------  -------
-    OpenCV's settings       0.0091      0.0251      0.1876     39.7
-    notebook's (used)       0.0025      0.0158      0.2028     47.2
+    OpenCV's settings       0.0000      0.0000      0.0000    140.7
+    notebook's (used)       0.0092      0.0238      0.1956     39.6
   Display values 0..1. OpenCV's settings: no blur before the Laplacian, no 0.01 floor; the same
       pyramid depth as OpenCV. The notebook's 1 px blur and floor keep noise from counting as
       detail, so the used fusion differs from OpenCV by design, mostly in flat dark areas.

@@ -299,7 +299,7 @@ all images from the same camera: ('iPhone 16 Pro Max back camera 6.765mm f/1.78'
     APC_1249.dng      1/4 s               19.3                 18.9
     APC_1251.dng      1/2 s               30.2                 33.5
     APC_1253.dng        1 s               36.5                 41.5
-  15 aligned frames, 4030 x 3022, fused in 79 s (12 pyramid levels). share: mean of the
+  15 aligned frames, 4030 x 3022, fused in 76 s (12 pyramid levels). share: mean of the
       normalized weight W_j; largest: pixels where frame j has the largest weight. Weights:
       contrast x saturation x well-exposedness, white balance 'led'.
 
@@ -307,8 +307,8 @@ all images from the same camera: ('iPhone 16 Pro Max back camera 6.765mm f/1.78'
   =======================================================================
     our weights        mean |diff|  99% |diff|  max |diff|  PSNR dB
     -----------------  -----------  ----------  ----------  -------
-    OpenCV's settings       0.0091      0.0251      0.1876     39.7
-    notebook's (used)       0.0025      0.0158      0.2028     47.2
+    OpenCV's settings       0.0000      0.0000      0.0000    140.6
+    notebook's (used)       0.0092      0.0238      0.1956     39.6
   Display values 0..1. OpenCV's settings: no blur before the Laplacian, no 0.01 floor; the same
       pyramid depth as OpenCV. The notebook's 1 px blur and floor keep noise from counting as
       detail, so the used fusion differs from OpenCV by design, mostly in flat dark areas.
@@ -326,7 +326,7 @@ all images from the same camera: ('iPhone 16 Pro Max back camera 6.765mm f/1.78'
     4                           -0.8               46.7                 55.7
     5                           +1.1               25.2                 21.6
     6                           +3.0                3.3                  1.0
-  6 virtual exposures 2 stops apart, s = 0.00022 per DN/s (log-average at 0.18); fused in 22 s
+  6 virtual exposures 2 stops apart, s = 0.00022 per DN/s (log-average at 0.18); fused in 19 s
       with the weights of check 9a. A virtual exposure is the radiance map scaled, clipped at 1
       and gamma-encoded: the merge's low noise, no misalignment between exposures.
 

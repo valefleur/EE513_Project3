@@ -1000,6 +1000,9 @@ share of green within 20 DN of that maximum, in the 3a table. Add it?
   rounding on the real bracket (0.0000, 140.6 dB); the notebook's weights differ by 0.0092
   (39.6 dB). README, tracker and DECISIONS updated; the fusion output's 6a/6b tables match the
   merge output already cited, so nothing else changed.
+- 2026-12-10: Patch 045: the flat-block brightness bias (7e) now carries its 95% intervals
+  (`07_reference_check_flat.csv`): +0.14 [+0.07, +0.21], −0.23 [−0.32, −0.15], −0.18 [−0.30,
+  −0.06]%. The point estimates stay within 0.25%, the intervals within 0.32%, none includes zero.
 
 ## Patch log
 
@@ -1051,5 +1054,6 @@ from the command line. Earlier patches all came out as `0001-...`.
 | 040  | README numbers brought up to the latest full run (7e table, 6c, 8a, simulated window, captions) | `86ad5db` |
 | 041  | Stale numbers outside the README: tracker table and Q27, DECISIONS Parts 4, 6, 8, `local_tonemap_fusion` docstring | `86ad5db` |
 | 042  | README: five inaccurate statements corrected | `36aa724` |
-| 043  | 9b feeds OpenCV RGB; capture log's stop size; speed rerun numbers in README, tracker, DECISIONS | `401a320` |
-| 044  | 9b rerun numbers (fusion output after 043) in README, tracker, DECISIONS | this patch |
+| 043  | 9b feeds OpenCV RGB; capture log's stop size; speed rerun numbers in README, tracker, DECISIONS | `fd16318` |
+| 044  | 9b rerun numbers (fusion output after 043) in README, tracker, DECISIONS | `fd16318` |
+| 045  | Flat-block bias intervals (7e) in README and DECISIONS | this patch |
