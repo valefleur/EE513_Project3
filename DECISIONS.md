@@ -897,8 +897,8 @@ aligned_clipped_masks, merge_taper, merge_radiance, frame_consistency, radiance_
   > the dark areas and the very bright areas have some detail, but not enough to be distracting or
   > look off. The balance of colors reflecting off the ornament is more subtle, richer and more
   > aesthetically pleasing. That said, the local tone mapping is computationally expensive and
-  > took 50% of the time in the "shipped, end to end" pipeline, 15.99 ± 0.98 sec out of 31.83
-  > ± 1.04 sec. In contrast, global tone mapping took 0.31 ± 0.05 sec -- not even a
+  > took 52% of the time in the "shipped, end to end" pipeline, 17.03 ± 2.00 sec out of 32.70
+  > ± 1.97 sec. In contrast, global tone mapping took 0.32 ± 0.08 sec -- not even a
   > competition. Depending on the application, global tone mapping may be the right choice.
 
   Supporting numbers: detail kept in the brightest 1%, 0.36 local vs. 0.25 Reinhard; range kept
@@ -906,8 +906,8 @@ aligned_clipped_masks, merge_taper, merge_radiance, frame_consistency, radiance_
   shadow noise (detail 1.90 in the darkest quarter) and smooths some bead texture that Reinhard
   or the best single frame shows.
 
-- **Rejected for shipping:** Reinhard global, except where speed matters more than the look (0.31
-  s against 15.99 s).
+- **Rejected for shipping:** Reinhard global, except where speed matters more than the look (0.32
+  s against 17.03 s).
 - **Verification (planned):** full-resolution crops of the lights, not downsampled figures.
 
 ### Local (critical path 10, patch 025, `--localtone`)
@@ -956,9 +956,19 @@ aligned_clipped_masks, merge_taper, merge_radiance, frame_consistency, radiance_
   floor in the contrast term, so sensor noise in dark areas counts as detail and pulls weight
   toward noisy frames.
 - **Verification (tested):** pyramid rebuild exact to float32 rounding; with OpenCV's settings the
-  fusion matches `createMergeMertens` (mean |diff| < 0.002, max < 0.02, display 0–1); weight terms
+  fusion matches `createMergeMertens` (mean |diff| < 1e-4, max < 1e-3, display 0–1); weight terms
   at known values; one image fuses to itself; the best-exposed frame gets the most weight; end to
-  end on a simulated bracket. **Real data:** 9b repeats the OpenCV comparison at 1/4 size.
+  end on a simulated bracket. **Real data:** 9b repeats the OpenCV comparison at 1/4 size: OpenCV's
+  settings match to float rounding (PSNR 140.6 dB); the notebook's weights used differ by a mean
+  |diff| of 0.0092 (39.6 dB), the difference by design.
+- **Found (patch 043): 9b fed OpenCV BGR, which it does not want here.** `MergeMertens` computes
+  its contrast term on `RGB2GRAY` luma, so BGR input swaps red and blue there. On the colored real
+  bracket that alone read 0.0091 (OpenCV's settings) and made the notebook's weights look closer
+  (0.0025), the opposite of "differs by design". Fed RGB, OpenCV's settings match to float
+  rounding (test: mean 3e-6, max 2e-4; the old test passed only because its bracket is mildly
+  colored and its tolerance 0.002 was loose). The test now feeds RGB at 1e-4, and a second test
+  shows BGR breaking the match on a strongly colored bracket. Rerun (patch 044): 0.0000 / 140.6 dB
+  with OpenCV's settings, 0.0092 / 39.6 dB with the notebook's weights, now in the expected order.
 - **Known limitation:** the saturation term is 0 on gray and white areas, so all weights there
   are 1e-12 and the blend is a plain average (as in Mertens and OpenCV). Found while building
   the local tone map, which leaves it out.
@@ -1097,11 +1107,12 @@ figure `hdr_figures.plot_noise_dr`.
 - **Verification (tested):** with a fake clock, the first run is discarded, the stage times and
   totals are exact and the context is shared within a run; on the sample, the shipped total is
   the sum of its stages.
-- **Result (reshoot, 5 runs after one discarded):** shipped pipeline, load to local tone map,
-  31.83 ± 1.04 s for 15 frames of 4030 × 3022 px on an Apple M1 (8 logical cores), CPU only.
-  Slowest stage: the local tone map, 15.99 ± 0.98 s (50%); then align 5.30 (17%), load 5.18
-  (16%), merge + color 4.33 (14%), clip masks 1.03 (3%). Global tone map 0.31 s. Mertens baseline
-  end to end 81.48 ± 3.07 s (its fusion alone 69.97 s). Optional after the scope change.
+- **Result (reshoot, 5 runs after one discarded; rerun after patch 035, `36aa724`):** shipped
+  pipeline, load to local tone map, 32.70 ± 1.97 s for 15 frames of 4030 × 3022 px on an Apple M1
+  (8 logical cores), CPU only. Slowest stage: the local tone map, 17.03 ± 2.00 s (52%); then load
+  5.26 (16%), merge + color 4.76 (15%, now with the exposure-time measurement), align 4.63 (14%),
+  clip masks 1.02 (3%). Global tone map 0.32 s. Mertens baseline end to end 82.85 ± 4.38 s (its
+  fusion alone 71.93 s). Optional after the scope change.
 - **Result (one-command reproduction):** `uv run python project3.py --data sample` on a clean
   checkout of `bf63d6a` runs every sample step on the committed ornament zoom in about 40 s, no
   warnings, stdout within 95 characters (checked by Claude Opus 5.5 on Dec 10).

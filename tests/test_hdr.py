@@ -1135,13 +1135,30 @@ def test_laplacian_pyramid_rebuilds_the_image_exactly():
 
 
 def test_exposure_fusion_matches_opencv_merge_mertens():
-    """With OpenCV's settings (no blur, no floor, its pyramid depth) the fusion is cv2.createMergeMertens."""
+    """With OpenCV's settings (no blur, no floor, its pyramid depth) the fusion is cv2.createMergeMertens,
+    to float rounding, when OpenCV gets RGB order (its contrast term uses RGB2GRAY)."""
     imgs = _color_bracket()
-    cv_out = cv2.createMergeMertens(1.0, 1.0, 1.0).process(
-        [np.ascontiguousarray(i[..., ::-1] * 255) for i in imgs])[..., ::-1]
+    cv_out = cv2.createMergeMertens(1.0, 1.0, 1.0).process([np.ascontiguousarray(i * 255) for i in imgs])
     ours = hdr.exposure_fusion(lambda j: imgs[j], len(imgs), blur=0, floor=0)["fused"]
     d = np.abs(np.clip(cv_out, 0, 1) - ours)
-    assert d.mean() < 0.002 and d.max() < 0.02
+    assert d.mean() < 1e-4 and d.max() < 1e-3
+
+
+def test_opencv_merge_mertens_wants_rgb_order():
+    """The trap check 9b fell into: fed BGR (OpenCV's usual order), MergeMertens computes its contrast
+    term on a luma with red and blue swapped. On a strongly colored bracket that alone differs by
+    about 0.009 (the real bracket's 9b read 0.0091); fed RGB it matches."""
+    rng = np.random.default_rng(0)
+    base = cv2.GaussianBlur(rng.random((200, 240, 3)).astype(np.float32), (0, 0), 3)
+    base = (base - base.min()) / (base.max() - base.min())
+    col = np.float32([1.0, 0.5, 0.15])                         # red far above blue
+    imgs = [np.clip(base * col * g + 0.03 * rng.standard_normal(base.shape).astype(np.float32), 0, 1)
+            for g in (0.3, 0.8, 2.0, 5.0)]
+    ours = hdr.exposure_fusion(lambda j: imgs[j], len(imgs), blur=0, floor=0)["fused"]
+    merge = cv2.createMergeMertens(1.0, 1.0, 1.0)
+    rgb = np.clip(merge.process([np.ascontiguousarray(i * 255) for i in imgs]), 0, 1)
+    bgr = np.clip(merge.process([np.ascontiguousarray(i[..., ::-1] * 255) for i in imgs])[..., ::-1], 0, 1)
+    assert np.abs(rgb - ours).mean() < 1e-4 and np.abs(bgr - ours).mean() > 0.005
 
 
 def test_mertens_weight_terms_and_one_image_fusion():

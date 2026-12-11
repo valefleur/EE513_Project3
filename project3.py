@@ -1289,8 +1289,9 @@ def run_fusion(args, state):
     # 9b: OpenCV's MergeMertens on a shrunk copy
     small = [cv2.resize(develop(j), None, fx=1 / FUSION_CHECK_SCALE, fy=1 / FUSION_CHECK_SCALE,
                         interpolation=cv2.INTER_AREA) for j in range(len(aligned))]
-    cv_out = cv2.createMergeMertens(1.0, 1.0, 1.0).process(
-        [np.ascontiguousarray(im[..., ::-1] * 255) for im in small])[..., ::-1]
+    # RGB order, not OpenCV's usual BGR: MergeMertens' contrast term converts with RGB2GRAY, so BGR
+    # input swaps red and blue in its luma (mean |diff| 0.009 on this colored bracket, from that alone).
+    cv_out = cv2.createMergeMertens(1.0, 1.0, 1.0).process([np.ascontiguousarray(im * 255) for im in small])
     cv_out = np.clip(cv_out, 0, 1)
     rows = []
     for name, kw in (("OpenCV's settings", dict(blur=0, floor=0)), ("notebook's (used)", {})):

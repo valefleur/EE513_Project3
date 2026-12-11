@@ -160,9 +160,9 @@ pixels after demosaicing), ISO 200, iPhone 16 Pro Max main camera. Brackets are 
 | Output                             | Dynamic range, SNR ≥ 1 (stops) | Dynamic range, SNR ≥ 10 (stops) | Usable share of the scene | Fine detail kept, brightest 1% | Fine detail kept, darkest 25% | Range kept |             Time (s) |
 | :--------------------------------- | -----------------------------: | ------------------------------: | ------------------------: | -----------------------------: | ----------------------------: | ---------: | -------------------: |
 | Best single frame (1 s)            |           10.35 [10.33, 10.37] |               5.38 [5.36, 5.39] |                     93.2% |              0.23 [0.21, 0.24] |             1.13 [1.12, 1.14] |       0.59 |                  n/a |
-| Mertens fusion (baseline)          |              n/a (no radiance) |                             n/a |                       n/a |              0.37 [0.35, 0.40] |             1.59 [1.57, 1.62] |       0.74 |           81.5 ± 3.1 |
-| Merged + global (Reinhard)         |           23.91 [23.89, 23.93] |            19.40 [19.38, 19.41] |                     99.8% |              0.25 [0.24, 0.27] |             0.91 [0.91, 0.92] |       0.60 | 16.2 (sum of stages) |
-| **Merged + local (what I'd ship)** |           23.91 [23.89, 23.93] |            19.40 [19.38, 19.41] |                     99.8% |              0.36 [0.34, 0.39] |             1.90 [1.85, 1.95] |       0.74 |           31.8 ± 1.0 |
+| Mertens fusion (baseline)          |              n/a (no radiance) |                             n/a |                       n/a |              0.37 [0.35, 0.40] |             1.59 [1.57, 1.62] |       0.74 |           82.9 ± 4.4 |
+| Merged + global (Reinhard)         |           23.91 [23.89, 23.93] |            19.40 [19.38, 19.41] |                     99.8% |              0.25 [0.24, 0.27] |             0.91 [0.91, 0.92] |       0.60 | 16.0 (sum of stages) |
+| **Merged + local (what I'd ship)** |           23.91 [23.89, 23.93] |            19.40 [19.38, 19.41] |                     99.8% |              0.36 [0.34, 0.39] |             1.90 [1.85, 1.95] |       0.74 |           32.7 ± 2.0 |
 
 How to read it:
 
@@ -214,14 +214,14 @@ Raw signal against shutter time, six curves on patches that never clip: exponent
 intercepts within 0.04 DN of zero, largest residual 0.17%. This is the assumption the whole merge
 rests on, and it holds.
 
-| Patch (green plane) | Exponent [95% CI] | Intercept, DN [95% CI] | Largest miss of a line through the origin |
-| :-- | --: | --: | --: |
-| Sill left (G1) | 1.003 [1.002, 1.013] | +0.031 [+0.012, +0.051] | 0.12% |
-| Sill right (G1) | 1.000 [0.993, 1.008] | +0.023 [+0.000, +0.048] | 0.10% |
-| White card (G1) | 1.002 [1.000, 1.009] | +0.038 [+0.016, +0.062] | 0.16% |
-| Sill left (G2) | 1.003 [1.003, 1.013] | +0.028 [+0.009, +0.048] | 0.17% |
-| Sill right (G2) | 1.000 [0.993, 1.009] | +0.023 [−0.001, +0.048] | 0.11% |
-| White card (G2) | 1.002 [1.000, 1.009] | +0.040 [+0.018, +0.064] | 0.16% |
+| Patch (green plane) |    Exponent [95% CI] |  Intercept, DN [95% CI] | Largest miss of a line through the origin |
+| :------------------ | -------------------: | ----------------------: | ----------------------------------------: |
+| Sill left (G1)      | 1.003 [1.002, 1.013] | +0.031 [+0.012, +0.051] |                                     0.12% |
+| Sill right (G1)     | 1.000 [0.993, 1.008] | +0.023 [+0.000, +0.048] |                                     0.10% |
+| White card (G1)     | 1.002 [1.000, 1.009] | +0.038 [+0.016, +0.062] |                                     0.16% |
+| Sill left (G2)      | 1.003 [1.003, 1.013] | +0.028 [+0.009, +0.048] |                                     0.17% |
+| Sill right (G2)     | 1.000 [0.993, 1.009] | +0.023 [−0.001, +0.048] |                                     0.11% |
+| White card (G2)     | 1.002 [1.000, 1.009] | +0.040 [+0.018, +0.064] |                                     0.16% |
 
 An exponent of 1 means signal is proportional to shutter time; an intercept near 0 DN means the
 black level is right (the slides' first suspect when the line misses the origin). Each fit uses
@@ -233,10 +233,12 @@ all 15 frames that leave the patch unclipped, weighted by their expected noise.
 
 #### Touching the phone moves it, and the merge has to undo that
 
-Between the first and last frame the tripod drifted 8 plane pixels (16 sensor pixels), in small
-steps each time I changed the shutter speed, with less than 0.06° of rotation. Without alignment
+Between the first and last frame the tripod drifted 8 plane pixels (16 sensor pixels), a step each
+time I changed the shutter speed, most of it at the short end (4.6 plane pixels between 1/10000 s
+and 1/1000 s), with less than 0.06° of rotation. Without alignment
 every edge in the merge would be drawn several times.
 <img width="1200" alt="05_alignment" src="https://github.com/user-attachments/assets/71e61f43-6fdd-44ce-a19b-1175fb20af14" />
+
 > Each frame's shift against the 1 s frame (the last of the bracket), which the others are aligned to.
 
 #### Merging recovers about 13.5 stops, on paper
@@ -250,12 +252,12 @@ Weighting matters, a little. Predicted noise of the merge in each brightness ban
 notebook's simpler merge (total signal / total time) and the best single frame alone:
 
 | Brightness band | Light (e⁻/s) | Inverse-variance merge | Notebook merge, Σz / ΣΔt | Best single frame |
-| :-- | --: | --: | --: | --: |
-| Darkest 25% | 317 | 4.13% | 4.34% | 5.70% |
-| 25–50% | 612 | 2.93% | 3.00% | 4.08% |
-| 50–75% | 879 | 2.43% | 2.47% | 3.40% |
-| 75–99% | 1,679 | 1.82% | 1.84% | 2.55% |
-| Brightest 1% | 21,607 | 1.41% | 1.41% | 2.00% |
+| :-------------- | -----------: | ---------------------: | -----------------------: | ----------------: |
+| Darkest 25%     |          317 |                  4.13% |                    4.34% |             5.70% |
+| 25–50%          |          612 |                  2.93% |                    3.00% |             4.08% |
+| 50–75%          |          879 |                  2.43% |                    2.47% |             3.40% |
+| 75–99%          |        1,679 |                  1.82% |                    1.84% |             2.55% |
+| Brightest 1%    |       21,607 |                  1.41% |                    1.41% |             2.00% |
 
 These are predictions from the noise model (sd / signal, median per band). The longest unclipped
 frame holds twice the light of the next, so it dominates either way and the weighting only gains
@@ -266,30 +268,29 @@ noise (table above) is 1.7–1.9 times these in the darker half.
 
 > SNR against brightness for one frame and for the merge, with the SNR = 1 and SNR = 10 lines.
 
-
 #### Shutter speeds are close to what EXIF says
 
 Each pair of neighboring frames was compared on the pixels both record well: the measured
 exposure ratios are within −1.8% to +0.5% of what EXIF reports. The four shortest frames
 (1/10000 s to 1/2000 s) read +1.5% (interval −2.2% to +5.4%), consistent with EXIF.
 
-| Neighboring frames | EXIF ratio | Measured ratio [95% CI] | Difference | Blocks compared |
-| :-- | --: | --: | --: | --: |
-| 1/2000 s → 1/1000 s | 2.000 | 1.985 [1.939, 2.023] | −0.76% | 261 |
-| 1/1000 s → 1/500 s | 2.000 | 2.000 [1.970, 2.051] | −0.00% | 376 |
-| 1/500 s → 1/250 s | 2.000 | 1.964 [1.929, 2.008] | −1.80% | 357 |
-| 1/250 s → 1/125 s | 2.000 | 1.996 [1.976, 2.020] | −0.18% | 621 |
-| 1/125 s → 1/60 s | 2.083 | 2.095 [2.087, 2.104] | +0.54% | 3,468 |
-| 1/60 s → 1/30 s | 2.000 | 1.990 [1.986, 1.993] | −0.50% | 16,849 |
-| 1/30 s → 1/15 s | 2.000 | 2.010 [2.009, 2.012] | +0.50% | 40,080 |
-| 1/15 s → 1/8 s | 1.875 | 1.879 [1.878, 1.880] | +0.20% | 109,264 |
-| 1/8 s → 1/4 s | 2.000 | 2.005 [2.004, 2.006] | +0.24% | 296,042 |
-| 1/4 s → 1/2 s | 2.000 | 2.006 [2.006, 2.007] | +0.31% | 1,001,889 |
-| 1/2 s → 1 s | 2.000 | 2.000 [1.999, 2.000] | −0.03% | 2,198,992 |
+| Neighboring frames  | EXIF ratio | Measured ratio [95% CI] | Difference | Blocks compared |
+| :------------------ | ---------: | ----------------------: | ---------: | --------------: |
+| 1/2000 s → 1/1000 s |      2.000 |    1.985 [1.939, 2.023] |     −0.76% |             261 |
+| 1/1000 s → 1/500 s  |      2.000 |    2.000 [1.970, 2.051] |     −0.00% |             376 |
+| 1/500 s → 1/250 s   |      2.000 |    1.964 [1.929, 2.008] |     −1.80% |             357 |
+| 1/250 s → 1/125 s   |      2.000 |    1.996 [1.976, 2.020] |     −0.18% |             621 |
+| 1/125 s → 1/60 s    |      2.083 |    2.095 [2.087, 2.104] |     +0.54% |           3,468 |
+| 1/60 s → 1/30 s     |      2.000 |    1.990 [1.986, 1.993] |     −0.50% |          16,849 |
+| 1/30 s → 1/15 s     |      2.000 |    2.010 [2.009, 2.012] |     +0.50% |          40,080 |
+| 1/15 s → 1/8 s      |      1.875 |    1.879 [1.878, 1.880] |     +0.20% |         109,264 |
+| 1/8 s → 1/4 s       |      2.000 |    2.005 [2.004, 2.006] |     +0.24% |         296,042 |
+| 1/4 s → 1/2 s       |      2.000 |    2.006 [2.006, 2.007] |     +0.31% |       1,001,889 |
+| 1/2 s → 1 s         |      2.000 |    2.000 [1.999, 2.000] |     −0.03% |       2,198,992 |
 
-The three shortest pairs share too few well-exposed blocks, so EXIF is used there. Two steps are
-not exact doublings (1/125 → 1/60 s is 125/60 = 2.083, and 1/15 → 1/8 s is 15/8 = 1.875), and the
-measurement picks up both to within 0.6%.
+The three shortest pairs share too few well-exposed blocks, so EXIF is used there. Three steps
+are not exact doublings (1/10000 → 1/8000 s is 1.25, 1/125 → 1/60 s is 125/60 = 2.083, and 1/15 →
+1/8 s is 15/8 = 1.875); the measurement picks up the two it can measure to within 0.6%.
 
 #### One curve can't show both the bulbs and the room
 
@@ -298,11 +299,11 @@ Two linear scalings of the same radiance map, one set for the bulbs and one for 
 brightest 0.1% of the scene: the bulbs and the ornament's highlights flatten out. The local tone
 map keeps 0.36 of the fine detail in the brightest 1%, against 0.25 for Reinhard.
 
-| Curve | Pixels lost to black | Lost to white | A color channel at 255 | Local contrast kept at the median | At the brightest 0.1% |
-| :-- | --: | --: | --: | --: | --: |
-| Linear, set for the lights | 0.00% | 0.01% | 0.27% | 1.00 | 1.00 |
-| Linear, set for the room | 0.00% | 1.25% | 30.25% | 1.00 | 0.00 |
-| Reinhard *sY* / (1 + *sY*) | 0.00% | 0.00% | 19.56% | 0.85 | 0.05 |
+| Curve                      | Pixels lost to black | Lost to white | A color channel at 255 | Local contrast kept at the median | At the brightest 0.1% |
+| :------------------------- | -------------------: | ------------: | ---------------------: | --------------------------------: | --------------------: |
+| Linear, set for the lights |                0.00% |         0.01% |                  0.27% |                              1.00 |                  1.00 |
+| Linear, set for the room   |                0.00% |         1.25% |                 30.25% |                              1.00 |                  0.00 |
+| Reinhard _sY_ / (1 + _sY_) |                0.00% |         0.00% |                 19.56% |                              0.85 |                  0.05 |
 
 Set for the room, 30% of the pixels have a color channel blown out. Reinhard's curve never lets
 anything reach white, but it keeps only 5% of the contrast at the top, and a bright colored light
@@ -314,18 +315,19 @@ black.
 
 > Linear for the lights, linear for the room, Reinhard, and the three curves.
 
-
 <img width="800" alt="10_virtual_exposures_ornament" src="https://github.com/user-attachments/assets/c15b7eed-7ffe-4230-a9db-373b7d912d2d" />
 
 > The virtual exposures the local tone map blends, and the result on the right.
-
 
 #### Exposure fusion is a good-looking shortcut, but it measures nothing
 
 Mertens fusion keeps as much fine detail as the local tone map (0.37 vs. 0.36 in the brightest
 1%) and compresses the range the same (0.74), but it never builds a radiance map, so it can't say
-how bright anything was or how much range it captured. It also took 2.6 times as long here. Its
-output matches OpenCV's `createMergeMertens` to a mean difference of 0.009 on a 0–1 scale.
+how bright anything was or how much range it captured. It also took 2.5 times as long here. With
+OpenCV's weight settings it reproduces OpenCV's `createMergeMertens` on this bracket to float
+rounding (PSNR 141 dB at 1/4 size); the notebook's weights it uses differ by design (mean
+difference 0.009 on a 0–1 scale, 39.6 dB), mostly in flat dark areas. OpenCV wants RGB order here,
+not its usual BGR; fed BGR, the first run of this check compared against the wrong image.
 
 While building the local tone map I found a weakness in Mertens' weights: the saturation term is
 zero on anything gray or white, which makes every weight there zero and turns the blend into a
@@ -338,19 +340,17 @@ curve: 0.15).
 > A plot showing which frame each pixel comes from, and three ways of blending: pixel by pixel,
 > smoothed weights, band by band. Note the halo effect on the light in the pixel by pixel fusion.
 
-
 #### Which tone map I would ship
 
 The local one. It shows better color and more information in the dark areas, and the very bright
 areas keep some detail without looking off. The colors reflecting off the ornament come out more
-subtle and richer. It is the expensive stage, though: 16.0 ± 1.0 s of the 31.8 ± 1.0 s pipeline,
-against 0.31 ± 0.05 s for Reinhard's curve, so for some applications the global tone map is the
+subtle and richer. It is the expensive stage, though: 17.0 ± 2.0 s of the 32.7 ± 2.0 s pipeline,
+against 0.32 ± 0.08 s for Reinhard's curve, so for some applications the global tone map is the
 right choice.
 
 <img width="800" alt="10_localtone_crops" src="https://github.com/user-attachments/assets/13676c39-7799-4170-b88f-03bdb1650e65" />
 
 > Global with Reinhard vs. local vs. Mertens on the ornament crops.
-
 
 ## Failure analysis and fabrication
 
@@ -364,11 +364,10 @@ window, where 17.9% of the blocks disagree.
 
 > The best single frame, Mertens fusion, the global tone map using Reinhard's, the local tone map,
 > and the disagreement map side by side. Movement is really only seen in the light; the same
-> object's movement is hidden in the shadows. Probably because of the Fourier shift, but the merged
-> and local tone mapped crop has less ghosting than the single best frame, though there was minimal
-> ghosting in the first place. The red hue in the dark background shadows is actually part of the
-> scene -- a streetlight is filtering through red maple trees in the back background.
-
+> object's movement is hidden in the shadows. The merged and local tone mapped crop has less
+> ghosting than the single best frame, though there was minimal ghosting in the first place.
+> The red hue in the dark background shadows is actually part of the scene -- a streetlight
+> is filtering through red maple trees in the back background.
 
 Where this pipeline could show something that was not in the scene, and how I checked:
 
@@ -397,7 +396,7 @@ this will shoot their own frames, so the procedure matters more than the files.
 | :----------------- | :--------------------------------------------------- | -----: | :-- | :------------------------------------------------------------------------------------------------- | :--------------------------------------------------------------------------------------------------------------------------- |
 | HDR bracket (used) | `Reshoot_ISO200/Bracket1`                            |     15 | 200 | 1/10000, 1/8000, 1/4000, 1/2000, 1/1000, 1/500, 1/250, 1/125, 1/60, 1/30, 1/15, 1/8, 1/4, 1/2, 1 s | Shortest to longest, about one stop apart (two at the short end), one shot per speed. `APC_1224`–`APC_1253`                  |
 | Spare bracket      | `Reshoot_ISO200/Bracket2`                            |     15 | 200 | same                                                                                               | The second shot at each speed, kept in case                                                                                  |
-| Tripod reference   | `Reshoot_ISO200/Burst_125ths`                        |     30 | 200 | 1/8 s                                                                                              | Burst for the many-frame average the merge is checked against. `APC_1285`–`APC_1314`                                          |
+| Tripod reference   | `Reshoot_ISO200/Burst_125ths`                        |     30 | 200 | 1/8 s                                                                                              | Burst for the many-frame average the merge is checked against. `APC_1285`–`APC_1314`                                         |
 | Second burst       | `Reshoot_ISO200/Burst_25ths`                         |     30 | 200 | 1/4 s                                                                                              | Not used in the reported results                                                                                             |
 | First bracket      | `Bracket_Dark_ISO200`                                |     15 | 200 | 1/10000–1 s                                                                                        | Shot in reverse order; replaced by the reshoot after the tripod and phone moved and the white card was missing for its burst |
 | Linearity          | `linearity`                                          |     53 | 200 | 22 speeds, 1/10000–1/2 s                                                                           | White paper over the lens, one non-LED, non-dimming bulb; shot Nov 28                                                        |
@@ -416,7 +415,7 @@ a person in the background of the 1/4 s burst.
 
 - Lightroom camera in Professional mode, HDR off, DNG. Confirmed.
 - ISO 200 for every frame; shutter set by hand for each frame.
-- Focus: Locked with Lightroom's focus lock feature and the pipeline's focus check compares the bracket's first and last frames anyway.
+- Focus: Locked with Lightroom's focus lock feature, and the pipeline's focus check (3c) compares each frame's sharpness with the next longer one's anyway.
 - White balance: Locked, and ignored anyway.
 - Tripod, and how the shutter was pressed: Used a bluetooth trigger and a telescoping tripod, which probably added to the shifting.
   Changing the shutter speed meant touching the phone, which moved it up to 16 sensor pixels

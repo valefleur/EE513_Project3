@@ -41,9 +41,9 @@ pass; the one-command reproduction runs on a clean checkout in about 40 s.
 | 7e flat blocks only | Bias −0.23 to +0.14% (darker three bands); noise 1.68 and 1.87x the model in the darker half, 3.6–25x brighter (few flat blocks). |
 | 7f control | The 1/8 s frame alone: 1.03–1.20x its model on flat blocks in every band. The comparison is sound; the merge adds noise its model misses (Q27). |
 | 8a global tone map | Reinhard keeps slope 0.85 at the median, 0.051 at the 99.9th percentile; nothing burns to white; 19.6% of pixels have a channel at 255 (Q24). |
-| 9b fusion vs. OpenCV | Mean \|diff\| 0.0091 with OpenCV's settings (PSNR 39.7 dB), 0.0025 with the notebook's weights used (47.2 dB). |
+| 9b fusion vs. OpenCV | Mean \|diff\| 0.0000 with OpenCV's settings (PSNR 140.6 dB, float rounding), 0.0092 with the notebook's weights used (39.6 dB). Rerun after patch 043 fed OpenCV RGB; the earlier 0.0091 / 0.0025 were against OpenCV fed BGR. |
 | 10b local vs. global | Detail kept, brightest 1%: 0.36 local vs. 0.25 Reinhard; darkest quarter 1.90 vs. 0.91 (noise lifted); range kept 0.74 vs. 0.60. |
-| 11a speed (optional) | Shipped (load → local tone map) 31.83 ± 1.04 s, 5 runs, 15 frames of 4030 × 3022 px, Apple M1, CPU; slowest the local tone map, 15.99 s (50%). Mertens baseline end to end 81.48 ± 3.07 s. |
+| 11a speed (optional) | Shipped (load → local tone map) 32.70 ± 1.97 s, 5 runs, 15 frames of 4030 × 3022 px, Apple M1, CPU; slowest the local tone map, 17.03 s (52%). Mertens baseline end to end 82.85 ± 4.38 s. Rerun after patch 035 (`36aa724`). |
 | 11b results table | Best single frame / Mertens / merged + global / merged + local. Detail, brightest 1%: 0.23 / 0.37 / 0.25 / 0.36; darkest quarter 1.13 / 1.59 / 0.91 / 1.90; range kept 0.59 / 0.74 / 0.60 / 0.74; usable 93.2 / n/a / 99.8 / 99.8%. |
 | 11c failure windows | Frames disagree at (960, 3328), the wind chime: 17.9% of blocks with \|chi\| > 5 (cleared for the README). Brightest light at (1216, 896); noisiest shadows at (2752, 3456). Looked at: DECISIONS Part 8. |
 
@@ -179,7 +179,9 @@ finished and honestly evaluated beats an ambitious one at 60%.
    against `cv2.createMergeMertens` at 1/4 size. `fusion.png` (largest weight, pixel by pixel,
    smoothed, band by band; ornament zoom row), `fused.png`, `fusion_<crop>.png`,
    `compare_<crop>.png` (Reinhard vs. fused) and `fusion_crops.png` (patch 022), for the README.
-   **Run:** matches OpenCV to a mean \|diff\| of 0.0094 (9b).
+   **Run:** with OpenCV's settings, matches OpenCV to float rounding (PSNR 140.6 dB); the
+   notebook's weights used differ by a mean \|diff\| of 0.0092 (39.6 dB) (9b, rerun after patch
+   043). Fused in 71 s.
 10. ✅ **[[Local tone mapping]]** (patch 025, `--localtone`): the radiance map exposed 2 stops
     apart in software (from the lights at mid-gray to the shadows at mid-gray) and fused band by
     band with critical path 9's code, contrast × well-exposedness (no saturation term). 10a: the
@@ -800,14 +802,14 @@ share of green within 20 DN of that maximum, in the 3a table. Add it?
 - **The local tone map keeps more detail in the lights, and the whole pipeline runs in 39% of the
   baseline's time.** In the
   brightest 1%, 0.36 of the fine-scale contrast against 0.25 for Reinhard (11b); the shipped
-  pipeline takes 31.83 ± 1.04 s for 15 frames of 12 MP on an M1, half of it the local tone map
-  (11a), against 81.48 ± 3.07 s for the Mertens baseline.
+  pipeline takes 32.70 ± 1.97 s for 15 frames of 12 MP on an M1, half of it the local tone map
+  (11a), against 82.85 ± 4.38 s for the Mertens baseline.
 - **Exposure fusion's saturation term fails on white**: it zeroes every weight on a gray or white
   area, so the blend becomes a plain average and clipped exposures win (found building the local
   tone map; simulated window 0.45 of its texture kept vs. 0.66 without the term, after patch 036).
 - Which tone map I would ship: **the local one** (better color and information in the dark areas,
   some detail in the brightest, a richer balance of colors on the ornament), at the price of
-  15.99 ± 0.98 s of the 31.83 ± 1.04 s pipeline against 0.31 s for Reinhard; global may be right
+  17.03 ± 2.00 s of the 32.70 ± 1.97 s pipeline against 0.32 s for Reinhard; global may be right
   where speed matters (DECISIONS Part 4).
 - 2026-12-09: Tracker created from the `project3.py` To Do, the assignment and the proposal.
 - 2026-12-09: Project 2 library, calibration files and library tests synced; 219 tests pass.
@@ -988,6 +990,16 @@ share of green within 20 DN of that maximum, in the 3a table. Add it?
   `local_tonemap_fusion` docstring. 7e now reads 1.68 and 1.87x the model (was 1.62 and 1.80);
   the simulated window keeps 0.45 / 0.66 of its texture with / without Mertens' saturation term
   since patch 036 (was 0.19 / 0.77). Earlier dated entries above are left as they were.
+- 2026-12-10: Patch 042: five README statements corrected (focus check, exposure steps, fusion vs.
+  OpenCV, tripod drift, a caption's Fourier-shift guess). Patch 043: check 9b fed OpenCV BGR, but
+  `MergeMertens` takes RGB (its contrast uses RGB2GRAY), so its 0.0091 / 0.0025 were against a
+  red-blue-swapped OpenCV; fixed, test tightened to float rounding, a test for the trap; the
+  capture log's "2 stops per exposure" corrected to 1; speed numbers from the rerun after patch
+  035 (32.70 ± 1.97 s shipped, 82.85 ± 4.38 s baseline) in README, tracker and DECISIONS.
+- 2026-12-10: Patch 044: 9b rerun after 043. OpenCV's settings now match OpenCV to float
+  rounding on the real bracket (0.0000, 140.6 dB); the notebook's weights differ by 0.0092
+  (39.6 dB). README, tracker and DECISIONS updated; the fusion output's 6a/6b tables match the
+  merge output already cited, so nothing else changed.
 
 ## Patch log
 
@@ -1036,5 +1048,8 @@ from the command line. Earlier patches all came out as `0001-...`.
 | 037  | Tracker and DECISIONS: rerun results, 7f, failures looked at, Q27, Q28 | pending |
 | 038  | Which tone map I would ship (local), in DECISIONS Part 4 | this patch (on 037) |
 | 039  | Part 8 fabrication numbers (7d, 7e); README tripod-reference file range (`APC_1285`–`APC_1314`) | `22e6419` |
-| 040  | README numbers brought up to the latest full run (7e table, 6c, 8a, simulated window, captions) | pending |
-| 041  | Stale numbers outside the README: tracker table and Q27, DECISIONS Parts 4, 6, 8, `local_tonemap_fusion` docstring | this patch (on 040) |
+| 040  | README numbers brought up to the latest full run (7e table, 6c, 8a, simulated window, captions) | `86ad5db` |
+| 041  | Stale numbers outside the README: tracker table and Q27, DECISIONS Parts 4, 6, 8, `local_tonemap_fusion` docstring | `86ad5db` |
+| 042  | README: five inaccurate statements corrected | `36aa724` |
+| 043  | 9b feeds OpenCV RGB; capture log's stop size; speed rerun numbers in README, tracker, DECISIONS | `401a320` |
+| 044  | 9b rerun numbers (fusion output after 043) in README, tracker, DECISIONS | this patch |
