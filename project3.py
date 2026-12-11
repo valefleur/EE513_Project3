@@ -17,7 +17,8 @@ DECISIONS.md the decisions and verification.
 Steps:
     bracket    Load one bracket (--bracket-dir), sort it by EXIF exposure time, report the
                clip level and the largest values per frame and Bayer plane, summarize clipped
-               and dim pixels per frame, plot the bracket (notebook A, part 2), and check focus
+               and dim pixels per frame, plot the bracket (Prof. McNames' notebook A, part 2), and
+               check focus
                on every frame over one fixed window (the ornament).
     linearity  Signal vs. exposure time on patches that never clip (the window sill on both
                sides of the branch, and the flat white), with linearity_test.py's fits.
@@ -37,7 +38,10 @@ Steps:
 
 [Assignment] = Professor James McNames, "Project 3: An Applied Imaging System," EE 513,
 Portland State University, Fall 2026 (Canvas). HDR methods follow his Lecture 14 notebooks
-(14_computational_photography_a.ipynb and _b.ipynb), credited in my_library/hdr.py.
+(14_computational_photography_a.ipynb and _b.ipynb), credited function by function in
+my_library/hdr.py and my_library/hdr_figures.py; the literature behind them (Debevec and Malik
+1997, Reinhard et al. 2002, Burt and Adelson 1983, Mertens et al. 2007, Janesick 2007) is cited
+there and in the README.
 Written with help from Claude Opus 5.5 (Anthropic).
 """
 import argparse
@@ -243,6 +247,10 @@ def load_state(args, state, verbose=True):
 def run_bracket(args, state):
     """Critical-path item 3: clip levels and ceiling, per-frame summary, bracket and focus figures.
 
+    Clip level, clipped / dim marking and the bracket figure adapted from Prof. James McNames'
+    notebook A (clip_level, part 2's marked); the focus check follows his advice in the
+    assignment to zoom into frames from both ends of the bracket.
+
     Writes to <output>/03_bracket/, each name prefixed 03_: bracket_frames.csv, bracket_frames.txt (LaTeX), ceiling.csv,
     focus_ratios.csv, bracket.png, focus_frames.png (every frame, ornament crop) and
     focus_zoom.png (every frame, centre of the ornament, full resolution).
@@ -357,6 +365,9 @@ def short_verdict(verdict):
 
 def run_linearity(args, state):
     """Critical-path item 4: is signal proportional to exposure time on patches that never clip?
+
+    The check Prof. James McNames recommends in the assignment: signal against exposure time on
+    a patch that never clips should be a straight line through the origin.
 
     Reuses linearity_test.py (Part 0): build_curves drops exposures above 0.9 of the span or with
     clipped pixels, analyze_curves fits each (green plane, patch) curve, weighted by the photon
@@ -503,7 +514,8 @@ def run_align(args, state):
     (hdr.alignment_reference), so it is not resampled. Each frame
     is measured against its one-stop neighbor (hdr.bracket_shifts) and the steps are chained out
     from the reference. Checks: Project 2's phase correlation on the same pair, rotation from the
-    four quadrants, and the residual before and after. The shifts are kept in `state` for the
+    four quadrants, and the residual before and after. Chaining neighbors toward a reference
+    follows Prof. James McNames' load_bracket (notebook A). The shifts are kept in `state` for the
     merge, which undoes them with burst.undo_shift on all four planes.
 
     Writes to <output>/05_align/, each name prefixed 05_: alignment_pairs.csv, alignment_shifts.csv, alignment.txt (LaTeX),

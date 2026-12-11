@@ -1003,6 +1003,12 @@ share of green within 20 DN of that maximum, in the 3a table. Add it?
 - 2026-12-10: Patch 045: the flat-block brightness bias (7e) now carries its 95% intervals
   (`07_reference_check_flat.csv`): +0.14 [+0.07, +0.21], −0.23 [−0.32, −0.15], −0.18 [−0.30,
   −0.06]%. The point estimates stay within 0.25%, the intervals within 0.32%, none includes zero.
+- 2026-12-10: Patch 046: attribution audit against notebook A, cell by cell. Credit added where it
+  was missing (load_bracket, electrons_per_pixel, bracket_summary, bracket_shifts' chaining,
+  log_average, merged_snr, window_scores, pick_window, virtual exposures, and the figures for
+  parts 2, 4, 6 and 7) or vague ("notebook A" without his name); the papers in the README cited
+  in the functions that implement them (Debevec and Malik, Reinhard et al., Burt and Adelson,
+  Mertens et al., Janesick). Module attributions list every adapted function. Docstrings only.
 
 ## Patch log
 
@@ -1056,4 +1062,5 @@ from the command line. Earlier patches all came out as `0001-...`.
 | 042  | README: five inaccurate statements corrected | `36aa724` |
 | 043  | 9b feeds OpenCV RGB; capture log's stop size; speed rerun numbers in README, tracker, DECISIONS | `fd16318` |
 | 044  | 9b rerun numbers (fusion output after 043) in README, tracker, DECISIONS | `fd16318` |
-| 045  | Flat-block bias intervals (7e) in README and DECISIONS | this patch |
+| 045  | Flat-block bias intervals (7e) in README and DECISIONS | `886686f` |
+| 046  | Attribution audit: Prof. McNames' notebook A and the cited papers credited in every function that uses them | this patch |

@@ -9,10 +9,22 @@ dim (z buried in read noise); the merge (later items) combines the frames that a
 Symbols follow Prof. James McNames' Lecture 14 slides and 14_computational_photography_a.ipynb:
 E is light in electrons per second, Δt_j the exposure time, z_ij the raw value.
 
-Attribution: clip_level and the clipped / dim marking are adapted from Professor James McNames'
-14_computational_photography_a.ipynb (EE 513, Portland State University, Fall 2026), functions
-clip_level and marked, extended here to the four Bayer planes and to per-frame reporting.
-Written with help from Claude Opus 5.5 (Anthropic).
+Attribution: adapted from Professor James McNames' 14_computational_photography_a.ipynb (EE 513,
+Portland State University, Fall 2026), extended here to the four Bayer planes, color and
+per-frame reporting; each function's docstring says what it takes:
+    setup cell (read_dng, load_bracket, clip_level): load_bracket, electrons_per_pixel,
+        conversion_gain, read_noise_e, clip_level, bracket_shifts (chaining to a reference);
+    part 1 (pyramids): gaussian_pyramid, laplacian_pyramid, collapse;
+    part 2 (marked): clipped_mask, clip_threshold, dim_mask, bracket_summary;
+    part 3 (merge, merged noise): merge_radiance, merge_taper, merged_snr;
+    part 4 (Reinhard, linear panels): log_average, reinhard_global, linear_display;
+    parts 5-6 (fusion): mertens_weight, exposure_fusion, frame_display, local_tonemap_fusion,
+        virtual_exposure;
+    parts 6-7 (choosing a window): window_scores, pick_window.
+psu_imaging (his course library) supplies the sRGB curve. Methods from the literature are cited
+where used: Debevec and Malik 1997 (radiance map), Reinhard et al. 2002 (global tone map), Burt
+and Adelson 1983 (Laplacian pyramid), Mertens et al. 2007 (exposure fusion), Janesick 2007
+(photon transfer). Written with help from Claude Opus 5.5 (Anthropic).
 """
 import os
 import platform
@@ -46,6 +58,9 @@ FOCUS_MIN_SNR = 0.5        # sharper frame below this edge-to-noise energy: rati
 
 def load_bracket(paths):
     """Read a bracket of raw files as Bayer planes in DN, sorted from shortest to longest exposure.
+
+    Adapted from Prof. James McNames' load_bracket and read_dng (notebook A): read every frame and
+    sort by exposure time. Kept here as the four Bayer planes in DN, not summed 2 x 2 blocks.
 
     Exposure time and ISO come from each file's EXIF (meta.raw_metadata); the planes from
     bu.load_rggb_planes_dn (cropped to RGGB, nothing subtracted). Raises ValueError if the
@@ -251,6 +266,9 @@ def ladder_clipped_masks(planes, frames, levels, black, K, read_e, fraction=CLIP
 def electrons_per_pixel(frame_planes, black, K):
     """Mean signal per pixel of each 2 x 2 block, in electrons: mean_c (DN_c - black_c) / K.
 
+    As Prof. James McNames' read_dng (notebook A), which gives each 2 x 2 block's black-subtracted
+    sum divided by K; here the mean of the four, per pixel.
+
     With K from a per-pixel photon transfer curve on these files (K_PTC), these are
     noise-equivalent electrons: the Poisson count with the same per-pixel SNR as the file. The
     files' noise is filtered (neighbor correlation about -0.08), so K_PTC = K_true / S with S
@@ -272,7 +290,8 @@ def electrons_per_pixel(frame_planes, black, K):
 
 
 def dim_mask(frame_planes, black, K, clipped, threshold_e=DIM_ELECTRONS):
-    """Unclipped blocks with under `threshold_e` electrons per pixel (notebook A's blue pixels).
+    """Unclipped blocks with under `threshold_e` electrons per pixel (Prof. James McNames' notebook A,
+    part 2: marked's blue pixels, under 10 electrons).
 
     At 10 e- with about 2.9 e- read noise (ISO 200, Project 2 PTC), SNR = 10 / sqrt(10 + 2.9^2)
     ≈ 2.3, so these blocks add little to the merge.
@@ -287,7 +306,8 @@ def dim_mask(frame_planes, black, K, clipped, threshold_e=DIM_ELECTRONS):
 def conversion_gain(cal, iso, path, black, white):
     """Conversion gain K (DN per electron) for an ISO, and where it came from.
 
-    Measured first: the photon transfer row for exactly this ISO in calibration/noise_model.csv
+    Measured first, by the photon transfer method (Janesick 2007): the row for exactly this ISO in
+    calibration/noise_model.csv
     (Project 2: ISO 200, K = 0.790 DN/e-). No nearest-ISO substitute, because K scales with
     analog gain. Otherwise the file's own DNG NoiseProfile, read as in Prof. McNames' read_dng
     (notebook A): K = S (white - black), the camera's model rather than a measurement.
@@ -316,7 +336,8 @@ def read_noise_e(cal, iso, path, K, black, white):
 
     Measured: read_e from the photon transfer row for exactly this ISO (Project 2: 2.87 e- at
     ISO 200). Otherwise the NoiseProfile's O term (variance at zero signal, as a fraction of the
-    span squared): sigma_DN = sqrt(O) (white - black), divided by K.
+    span squared): sigma_DN = sqrt(O) (white - black), divided by K, as in Prof. James McNames'
+    read_dng (notebook A). Read noise from the photon transfer curve: Janesick 2007.
 
     Returns
     -------
@@ -333,6 +354,9 @@ def read_noise_e(cal, iso, path, K, black, white):
 
 def bracket_summary(planes, frames, levels, black, K, clipped=None):
     """One row per frame: exposure, stops below the longest, fractions clipped and dim, median signal.
+
+    Adapted from Prof. James McNames' notebook A, part 2 (percent clipped and dim per exposure,
+    and the stops the bracket spans).
 
     Parameters
     ----------
@@ -720,7 +744,9 @@ def bracket_shifts(planes, frames, black, levels, K, ref_index):
     against its neighbor k (one stop apart here) on common_range_pair images, with
     cross_correlation_shift. The pair shifts are summed outward from
     `ref_index`, so each frame's shift is the sum of the steps between it and the reference;
-    independent per-step errors grow like sqrt(number of steps).
+    independent per-step errors grow like sqrt(number of steps). The chaining follows Prof. James
+    McNames' load_bracket (notebook A), which chains each frame's warp onto its neighbor's toward
+    the reference; here the steps are translations by cross-correlation, not SIFT homographies.
 
     Checks per pair: Project 2's burst.estimate_shift (Hann-windowed phase correlation, a
     different estimator and implementation; method per Prof. McNames' HW7), rotation from the
@@ -1023,7 +1049,9 @@ def merge_radiance(aligned, frames, black, levels, clipped, K, read_e, method="i
     """Weighted merge of an aligned bracket into a radiance map, per Bayer plane, with its noise.
 
     Every frame estimates the same light, E_j = z_j / Δt_j (z = DN above black), so a weighted
-    mean of the frames is (Prof. McNames, Lecture 14 and notebook A, part 3)
+    mean of the frames is (Prof. James McNames, Lecture 14 and notebook A, part 3; the
+    weighted-average radiance map of Debevec and Malik 1997, here on linear raw values, so no
+    response curve is needed)
         Ê = sum_j w_j z_j / sum_j w_j Δt_j,
     over the frames where the block is not clipped (w_j = 0 there). Two weightings:
       "notebook"          w_j = taper_j: notebook A's sum z / sum Δt, with merge_taper at the top.
@@ -1214,7 +1242,10 @@ REC709 = np.array([0.2126, 0.7152, 0.0722], np.float32)   # linear sRGB -> lumin
 
 
 def log_average(Y, eps=1e-9):
-    """Geometric mean of the positive values of Y: exp(mean(log Y)). Reinhard et al.'s "key" of the scene."""
+    """Geometric mean of the positive values of Y: exp(mean(log Y)). Reinhard et al.'s "key" of the scene.
+
+    Reinhard et al. 2002; as in Prof. James McNames' notebook A, part 4.
+    """
     Y = np.asarray(Y, np.float64)
     return float(np.exp(np.mean(np.log(Y[Y > 0] + eps))))
 
@@ -1273,7 +1304,10 @@ def tone_slope(L, white_L=None):
 
 
 def linear_display(rgb, Y_white):
-    """Linear scaling so luminance Y_white reaches display 1 (notebook A's "linear, set for ..." panels)."""
+    """Linear scaling so luminance Y_white reaches display 1.
+
+    Prof. James McNames' notebook A, part 4 (the "linear, set for the window / the room" panels).
+    """
     return np.clip(np.asarray(rgb, np.float32) / Y_white, 0, 1)
 
 
@@ -1287,7 +1321,8 @@ LUMA601 = np.array([0.299, 0.587, 0.114], np.float32)    # gray of gamma-encoded
 def gaussian_pyramid(img, levels):
     """[G_0 = img, G_1, ..., G_{levels-1}], each the last smoothed by the 5-tap binomial kernel and halved (cv2.pyrDown).
 
-    Attribution: Prof. James McNames, notebook 14_computational_photography_a, part 1.
+    Burt and Adelson 1983. Attribution: Prof. James McNames, notebook
+    14_computational_photography_a, part 1.
     """
     g = [img]
     for _ in range(levels - 1):
@@ -1299,7 +1334,8 @@ def laplacian_pyramid(img, levels):
     """L_l = G_l - expand(G_{l+1}) for l < levels - 1, and L_top = G_top; expand = cv2.pyrUp.
 
     The pyramid holds 4/3 as many numbers as the image and rebuilds it exactly (collapse), so a
-    band-by-band blend loses nothing. Attribution: Prof. James McNames, notebook A, part 1.
+    band-by-band blend loses nothing (Burt and Adelson 1983). Attribution: Prof. James McNames,
+    notebook A, part 1.
     """
     g = gaussian_pyramid(img, levels)
     expand = lambda small, big: cv2.pyrUp(small, dstsize=(big.shape[1], big.shape[0]))
@@ -1309,7 +1345,7 @@ def laplacian_pyramid(img, levels):
 def collapse(lap):
     """Rebuild an image from its Laplacian pyramid: start at L_top = G_top, then G_l = L_l + expand(G_{l+1}).
 
-    Attribution: Prof. James McNames, notebook A, part 1.
+    Burt and Adelson 1983. Attribution: Prof. James McNames, notebook A, part 1.
     """
     img = lap[-1]
     for L in reversed(lap[:-1]):
@@ -1423,10 +1459,10 @@ def virtual_exposure_stops(Y, key=0.18, step=2.0, lo_pct=1.0, hi_pct=99.9, targe
     the hi_pct percentile there. Between them, one exposure every `step` stops, ends included, so
     every part of the scene is mid-gray in at least one exposure to within step / 2 stops.
 
-    target = None: sRGB mid-gray, srgb_to_linear(0.5) = 0.214 linear. Mid-gray here means where
-    mertens_weight's well-exposedness peaks, and it is computed on the gamma-encoded image, at
-    encoded 0.5; a linear 0.5 encodes to 0.735, about 1.2 stops brighter, where that weight is
-    already down to 0.5.
+    target = None: sRGB mid-gray, srgb_to_linear(0.5) = 0.214 linear (psu.srgb_to_linear, Prof.
+    James McNames' psu_imaging). Mid-gray here means where mertens_weight's well-exposedness
+    peaks, and it is computed on the gamma-encoded image, at encoded 0.5; a linear 0.5 encodes
+    to 0.735, about 1.2 stops brighter, where that weight is already down to 0.5.
 
     Returns
     -------
@@ -1443,6 +1479,9 @@ def virtual_exposure_stops(Y, key=0.18, step=2.0, lo_pct=1.0, hi_pct=99.9, targe
 
 def virtual_exposure(rgb, s, k):
     """One virtual exposure of a linear radiance image: sRGB(clip(s 2^k rgb, 0, 1)), float32 0..1.
+
+    The sRGB curve is psu.linear_to_srgb (Prof. James McNames' psu_imaging); the exposure is
+    notebook A's display(z / FULL), applied to the radiance map at scale s 2^k.
 
     Unlike a real frame it has the merge's low noise, no misalignment and no clip mismatch between
     channels; it clips only where s 2^k rgb passes 1, as a camera would at that exposure.
@@ -1522,7 +1561,7 @@ def frame_display(planes, black, span, gains, A):
     (planes - black) / span puts the clip threshold at 1; white balance with the cap at 1
     (isp.white_balance_planes: clipped highlights stay neutral, not pink), bilinear demosaic, the
     camera -> linear sRGB matrix A, clip to 0..1, then the sRGB curve (psu.linear_to_srgb), as
-    notebook A's I_j = display(z / FULL) but in color.
+    Prof. James McNames' notebook A (part 5), I_j = display(z / FULL), but in color.
 
     Returns
     -------
@@ -1598,7 +1637,9 @@ def merged_snr(E, times, K, c_dn2, span_dn):
     With every frame j where E Δt_j is under the clip span usable, and inverse-variance weights
     (merge_radiance), var(Ê) = 1 / sum_j (Δt_j^2 / var_j), var_j = K E Δt_j + c (shot + read, DN^2),
     so SNR = E sqrt(sum_j Δt_j^2 / var_j). The taper near the top of the range and resampling
-    are left out: this is the bracket's capability, not one pixel's history.
+    are left out: this is the bracket's capability, not one pixel's history. Extends Prof. James
+    McNames' merged noise (notebook A, part 3: sqrt(sum z + n read^2) / sum z for the plain sum)
+    to inverse-variance weights.
 
     Parameters
     ----------
@@ -1983,6 +2024,9 @@ def detail_kept_ci(Y_scene, Y_display, bands, sigma=4.0, tile=64, n_boot=500, se
 def window_scores(score, size, stride=None):
     """Mean of `score` over every size = (h, w) window on a grid (stride default h / 4, w / 4).
 
+    After Prof. James McNames' window choices in notebook A: part 6's zoom (a box filter of a score
+    map, then its largest value) and part 7's busiest (a grid of boxes).
+
     Returns
     -------
     (means (ny, nx), row0s (ny,), col0s (nx,)): the window at [i, j] starts at (row0s[i], col0s[j]).
@@ -2000,6 +2044,9 @@ def window_scores(score, size, stride=None):
 
 def pick_window(score, size, exclude=(), valid=None):
     """The size = (h, w) window with the largest mean score, not overlapping any `exclude` window.
+
+    After Prof. James McNames' busiest (notebook A, part 7): the box mostly inside a valid region
+    with the largest score.
 
     valid : optional bool map; a window counts only if at least 90% of it is valid.
     Returns (row, col, h, w), or None if no window qualifies.

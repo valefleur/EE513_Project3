@@ -1,9 +1,11 @@
 """Figures for the HDR bracket: frames with clipped and dim pixels marked, focus check, crop
 locations, and the bracket linearity check.
 
-Attribution: plot_bracket adapts the bracket figure of Professor James McNames'
-14_computational_photography_a.ipynb (part 2, function marked): each exposure shown with gamma
-alone, scaled so its own clip level is white, clipped pixels orange and dim pixels blue.
+Attribution: adapted from Professor James McNames' 14_computational_photography_a.ipynb (EE 513,
+Portland State University, Fall 2026): plot_bracket and plot_focus_frames from part 2 (function
+marked: each exposure shown with gamma alone, scaled so its own clip level is white, clipped
+pixels orange and dim pixels blue); plot_radiance from part 3; plot_tonemap from part 4;
+plot_fusion and plot_fusion_crops from part 6; plot_methods_grid from part 7.
 Written with help from Claude Opus 5.5 (Anthropic).
 """
 import math
@@ -51,7 +53,8 @@ def plot_bracket(planes, frames, levels, black, K, path, thumb_width=400, cols=5
     """Save every frame of the bracket as a thumbnail with clipped (orange) and dim (blue) pixels.
 
     Each panel is the green planes, gamma 1/2.2, scaled so that frame's own clip level is white
-    (notebook A, part 2). Clipped: any Bayer plane at or above hdr.clip_threshold.
+    (Prof. James McNames' notebook A, part 2).
+    Clipped: any Bayer plane at or above hdr.clip_threshold.
     Dim: under hdr.DIM_ELECTRONS electrons per pixel. Titles give the shutter time and both
     percentages, computed at full resolution. `clipped`: optional (N, h, w) masks
     (hdr.ladder_clipped_masks); default hdr.clipped_mask per frame.
@@ -93,9 +96,10 @@ def plot_focus_frames(planes, frames, black, levels, K, rect, path, factor=1, ra
 
     One window for all frames (tracker Q14), so a frame that lost focus stands out against its
     neighbors. Each panel is scaled to its own clip level with gamma 1/2.2, like plot_bracket;
-    clipped blocks orange, dim blocks blue. factor=1 draws one plane pixel (2 x 2 sensor block)
-    per data pixel, so the zoom figure is at full resolution. With `ratios` (hdr.focus_ratios),
-    each panel's title also gives the sharpness ratio to the next longer frame and its flag.
+    clipped blocks orange, dim blocks blue (Prof. James McNames' marked, notebook A, part 2).
+    factor=1 draws one plane pixel (2 x 2 sensor block) per data pixel, so the zoom figure is
+    at full resolution. With `ratios` (hdr.focus_ratios), each panel's title also gives the
+    sharpness ratio to the next longer frame and its flag.
 
     Parameters
     ----------
@@ -397,7 +401,8 @@ def plot_alignment(pairs, shifts, frames, ref, path, step_sd=0.05, show=False):
 
 
 def plot_radiance(merged, rgb, frames, path, factor=4, show=False):
-    """Four panels for the radiance map (notebook A, part 3, extended), with a caption.
+    """Four panels for the radiance map (Prof. James McNames' notebook A, part 3, extended),
+    with a caption.
 
     (a) Ê (mean green) on a log scale, 0.1 to 99.9 percentile. (b) the longest exposure used at
     each block (weight > 0): the frame holding the most electrons there. (c) a quick color look:
@@ -587,6 +592,9 @@ def plot_reference_registration(img_a, img_b, reg, path, show=False):
 def plot_tonemap(panels, curves, Y, path, width=900, caption=None, show=False):
     """Display images side by side, then the display curves against scene luminance.
 
+    Layout after Prof. James McNames' notebook A, part 4: two linear scalings and sE / (1 + sE)
+    side by side, then the curves on a log axis.
+
     panels : {title: display-linear rgb (h, w, 3), 0..1}; each is shrunk to `width` px by area
     averaging and shown through the sRGB curve (psu.linear_to_srgb).
     curves : {label: callable Y -> display-linear luminance}, drawn over the 0.01-99.99 percentile
@@ -630,7 +638,8 @@ def plot_tonemap(panels, curves, Y, path, width=900, caption=None, show=False):
 
 
 def plot_fusion(res, labels, zoom, path, width=900, show=False):
-    """Notebook A part 6 in color: which exposure weighs most, then three blends; whole image and a zoom.
+    """Prof. James McNames' notebook A, part 6, in color: which exposure weighs most, then three
+    blends; whole image and a zoom.
 
     Row 1, whole image (shrunk to `width` px): (a) index of the largest weight per pixel, colored
     from the shortest exposure (dark) to the longest (bright); (b) pixel by pixel; (c) weights
@@ -701,6 +710,8 @@ def plot_side_by_side(images, path, caption, show=False):
 def plot_fusion_crops(res, labels, crops, path, show=False):
     """plot_fusion for crops only (no whole image), for a public README: one row per crop.
 
+    Layout after Prof. James McNames' notebook A, part 6, as plot_fusion.
+
     Columns: (a) the exposure with the largest weight, (b) pixel by pixel, (c) weights smoothed,
     (d) band by band (the fusion). crops : {name: (row, col, h, w)} in image pixels; crops that do
     not fit the image are left out (none left: nothing is drawn, returns None). Each row's
@@ -754,6 +765,8 @@ def plot_fusion_crops(res, labels, crops, path, show=False):
 
 def plot_methods_grid(images, regions, path, caption, max_px=900, show=False):
     """Display images side by side (columns) for each region (rows), each panel titled.
+
+    After Prof. James McNames' notebook A, part 7 (each output whole and on chosen crops).
 
     images : {title: (H, W, 3) gamma-encoded display image, 0..1}, all the same size.
     regions : {row label: (row, col, h, w)} in image pixels; a region wider than max_px is shrunk
